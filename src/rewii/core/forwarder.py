@@ -67,9 +67,10 @@ def asset(name: str) -> bytes:
 
 
 def channel_id_for(game_id: str) -> str:
-    """Title ID of a Wii game's channel: 'U' + the game ID's 2nd-4th characters.
-    Two games that differ only in the first letter share one (see
-    :func:`rewii.core.channels.channel_id_collisions`)."""
+    """The usual title ID of a Wii game's channel: 'U' + the game ID's 2nd-4th
+    characters. Games that share those characters would clash, so channels built
+    through :func:`rewii.core.channels.build_channel` get a registered, unique ID
+    instead (see :class:`rewii.core.channels.ChannelIdRegistry`)."""
     return "U" + game_id[1:4]
 
 
@@ -352,8 +353,13 @@ def save_channel(wad: bytes, out_dir: Path, title: str, channel_id: str, game_id
 
 def make_channel(game_path: Path, out_dir: Path, *, style: str = "cover", fat: bool = True,
                  cover_png: bytes | None = None, allow_risky: bool = False,
-                 title: str | None = None, cert_chain: bytes) -> ChannelInfo:
+                 title: str | None = None, cert_chain: bytes,
+                 channel_id: str | None = None) -> ChannelInfo:
     """Build a channel WAD for a Wii game image (WBFS/ISO/CISO).
+
+    ``channel_id`` is the 4-character title ID to give the channel (default: the
+    usual 'U' + ID characters 2-4; pass a unique one from
+    :func:`rewii.core.channels.assign_channel_id`).
 
     ``title`` (e.g. from GameTDB) is only used for the output file name. Works
     offline: the cover art and the certificate chain are passed in (see
@@ -375,9 +381,10 @@ def make_channel(game_path: Path, out_dir: Path, *, style: str = "cover", fat: b
     except DiscError as e:
         raise ForwarderError(f"{Path(game_path).name} can't be read: {e}") from e
     dol = build_loader_dol(gid, fat=fat, style=style, cover_png=cover_png)
-    wad = build_wad(banner, dol, gid, cert_chain=cert_chain)
-    out = save_channel(wad, out_dir, title, channel_id_for(gid), gid)
-    return ChannelInfo(gid, title, channel_id_for(gid), style, out, len(wad))
+    chan = channel_id or channel_id_for(gid)
+    wad = build_wad(banner, dol, gid, cert_chain=cert_chain, channel_id=chan)
+    out = save_channel(wad, out_dir, title, chan, gid)
+    return ChannelInfo(gid, title, chan, style, out, len(wad))
 
 
 # --------------------------------------------------------------------------- verify

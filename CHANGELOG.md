@@ -5,6 +5,14 @@ while the version is 0.x, releases are marked as pre-releases.
 
 ## [Unreleased]
 
+### Fixed
+- Two games whose IDs share characters 2–4 (for example Mario Kart Wii `RMCE01` and a
+  mod of it, `RMCEA2`) got the same channel ID, so installing one channel replaced the
+  other on the Wii Menu. Every game now gets a channel ID no other game in the library
+  uses: the usual one when it's free (`UMCE`), otherwise the next free one (`VMCE`...).
+  A game keeps its ID when its channel is rebuilt, and channels that already exist in
+  the library or the drive's `wad/` folder keep theirs.
+
 ## [0.1.0] - 2026-11-27
 
 First release. **Pre-release:** everything is tested automatically on Windows, macOS

@@ -581,12 +581,44 @@ def test_cached_tool_is_only_used_if_unchanged(tmp_path, monkeypatch):
     assert convert.find_tool("RVZ") is None and not convert.tool_available()
 
 
-def test_channel_id_collisions():
-    assert CH.channel_id_collisions(["RMCE01", "RSPE01", "GALE01"]) == {}
-    assert CH.channel_id_collisions(["RMCE01", "SMCE01", "RSPE01", "RMCE01"]) == {"UMCE": ["RMCE01", "SMCE01"]}
-    got = CH.channel_id_collisions([("GALE01", "gc"), ("DALE01", "gc"), ("RALE01", "wii")])
-    assert got == {"GALE": ["GALE01", "DALE01"]}
+def test_channel_ids_never_clash(tmp_path):
+    """Games whose IDs share characters 2-4 (a game and its mod: RMCE01/RMCEA2; or a
+    different first letter: RMCE01/SMCE01) each get their own channel ID, and a game
+    keeps its ID across rebuilds."""
+    reg = CH.ChannelIdRegistry(tmp_path / CH.REGISTRY_NAME)
+    assert reg.assign("RMCE01") == "UMCE"                  # the usual ID when it's free
+    assert reg.assign("RMCEA2") == "VMCE"                  # same "MCE": next free letter
+    assert reg.assign("SMCE01") == "YMCE"
+    assert reg.assign("GALE01", "gc") == "GALE" and reg.assign("DALE01", "gc") == "KALE"
+    assert reg.assign("RMCEA2") == "VMCE"                  # rebuilding reuses the game's ID
+    reg.save()
+    again = CH.ChannelIdRegistry(tmp_path / CH.REGISTRY_NAME)
+    assert again.assign("RMCEA2") == "VMCE" and again.assign("ZMCE01") == "ZMCE"
+    # once every letter is used, IDs come from a hash of the whole game ID - still unique
+    tail = again.assign("QMCE01")
+    assert len(tail) == 4 and tail[0] in CH.WII_PREFIXES and tail not in {"UMCE", "VMCE", "YMCE", "ZMCE"}
+    assert len(set(again.ids.values())) == len(again.ids)
+    # Wii and GameCube channels can never take each other's IDs
+    assert not set(CH.WII_PREFIXES) & set(CH.GC_PREFIXES)
     assert CH.channel_problem("gc", 0, "GTST01", True) is None
+
+
+def test_existing_channels_keep_their_ids_and_block_others(tmp_path, monkeypatch):
+    """A channel WAD built before the registry existed (or by CRAP) still owns its ID."""
+    from rewii.core.config import Settings
+    from test_wad import CERTS          # a structurally valid (unsigned) certificate chain
+    s = Settings(library_dir=str(tmp_path / "lib"))
+    s.ensure_library()
+    old = F.make_channel(make_wii_iso(tmp_path / "a.iso", "RMCE01", "KART"), s.channels_dir,
+                         style="classic", cert_chain=CERTS)               # an old channel: UMCE
+    assert old.channel_id == "UMCE" and not (s.channels_dir / CH.REGISTRY_NAME).exists()
+    assert CH.assign_channel_id(s, "RMCEA2") == "VMCE"
+    assert CH.assign_channel_id(s, "RMCE01") == "UMCE"
+    # end to end through build_channel: the mod's channel really carries the new ID
+    mod = CH.build_channel(make_wii_iso(tmp_path / "b.iso", "RMCEA2", "KART MOD"), s, cert_chain=CERTS)
+    assert mod.channel_id == "VMCE" and "VMCE" in mod.path.name
+    from rewii.core import wad as W
+    assert W.inspect_wad(mod.path).title_ascii == "VMCE"
 
 
 def test_scrubbed_retail_layout_game_verifies(tmp_path):
