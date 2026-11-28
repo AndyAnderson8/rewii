@@ -151,16 +151,6 @@ def test_duplicate_copies_get_their_own_rows():
     assert not next(r for r in rows if r.any.game_id == "RBBE01").duplicate
 
 
-def test_channel_id_collision_warning():
-    from rewii.tui.panes._channels import collision_warning
-    a, b, c = (_game("RMCE01", "/d/a", "drive", "Kart"), _game("SMCE01", "/d/b", "drive", "Other"),
-               _game("RZZE01", "/d/c", "drive", "Lonely"))
-    w = collision_warning([a], [a, b, c])
-    assert "Kart" in w and "Other" in w and "Lonely" not in w
-    assert collision_warning([c], [a, b, c]) == ""       # a clash between games not being made is not shown
-    assert collision_warning([c], []) == ""
-
-
 async def test_delete_failure_is_reported_not_fatal(tmp_path, monkeypatch):
     drive_game(tmp_path, "RAAE01", "Alpha")
 

@@ -17,7 +17,7 @@ from ...core.layout import DriveLayout
 from ...core.progress import UNIT_STEPS, Cancelled, Reporter
 from ..base import FAILED, Pane, titles
 from ..widgets import MarkTable, human_size
-from ._channels import build_channels, collision_warning
+from ._channels import build_channels
 
 GAME_EXTS = set(PICKABLE_EXTS)
 
@@ -459,9 +459,6 @@ class GamesPane(Pane):
         body = (f"Make {len(games)} channel(s):\n" + titles([g.title for g in games])
                 + (f"\n\nWii games: launch screen '{s.forwarder_style}'." if n_gc < len(games) else "")
                 + ("\nGameCube games start straight in Nintendont." if n_gc else ""))
-        warn = collision_warning(games, [r.any for r in self.rows.values()])
-        if warn:
-            body += "\n\n" + warn
         stage = False
         if layout is not None:
             ch = await self.choose("Channels", body + "\n\nAlso put them in the drive's wad/ folder so you can "

@@ -13,7 +13,7 @@ from textual.widgets import Button, DataTable, Label, Static
 from ...core import wad as W
 from ..base import FAILED, Pane, titles
 from ..widgets import MarkTable, human_size
-from ._channels import build_channels, collision_warning
+from ._channels import build_channels
 
 
 class Item:
@@ -279,9 +279,6 @@ class ChannelsPane(Pane):
         body = (f"Make channels for {len(games)} game(s) (launch screen: {s.forwarder_style}) and copy them "
                 "to the drive's wad/ folder?\n\n" + titles([g.title for g in games])
                 + ("\n\nThe Wii Menu holds about 48 channels." if len(games) > 20 else ""))
-        warn = collision_warning(games, on_drive)
-        if warn:
-            body += "\n\n" + warn
         if not await self.confirm("Make channels", body, yes="Make channels"):
             return
         res = await self.job("Making channels", lambda p, c: build_channels(
