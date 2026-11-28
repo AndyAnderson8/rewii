@@ -42,11 +42,12 @@ def test_disc_ids_are_defined_once_and_lowercase_is_accepted():
 
 def test_platform_guess_is_one_rule():
     from rewii.core import ids
-    from rewii.core.channels import channel_id_collisions
+    from rewii.core.channels import channel_id_of
     assert [ids.platform_guess(x) for x in ("GALE01", "DOLE01", "PZLE01", "RMCE01", "SMNE01", "")] == [
         "gc", "gc", "gc", "wii", "wii", "wii"]
     # a bare ID is guessed the same way everywhere (GameCube 'G' channel vs Wii 'U' channel)
-    assert channel_id_collisions(["GALE01", "RALE01"]) == {}
+    assert channel_id_of("GALE01", ids.platform_guess("GALE01")) == "GALE"
+    assert channel_id_of("RALE01", ids.platform_guess("RALE01")) == "UALE"
 
 
 def test_safe_name_never_returns_a_windows_device_name():
