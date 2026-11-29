@@ -1,7 +1,9 @@
 """Shared HTTP helpers: one client, a polite User-Agent, on-disk caching, downloads."""
 from __future__ import annotations
 
+import errno
 import hashlib
+import shutil
 import re
 import json
 import os
@@ -143,6 +145,9 @@ class ChecksumMismatch(NetError):
     """A download finished but isn't the file that was expected (nothing was kept)."""
 
 
+DOWNLOAD_SPACE_MARGIN = 16 * 1024 * 1024     # leave some room for whatever else is writing
+
+
 def download(url: str, dest: Path, *, md5: str | None = None, sha256: str | None = None,
              progress: ProgressFn | None = None,
              cancel: CancelToken | None = None, max_bytes: int | None = None) -> Path:
@@ -169,6 +174,12 @@ def download(url: str, dest: Path, *, md5: str | None = None, sha256: str | None
                 length = 0
             if max_bytes is not None and length > max_bytes:
                 raise NetError(f"{dest.name}: the download is larger than expected")
+            if length:
+                # fail before downloading anything rather than after filling the disk
+                free = shutil.disk_usage(dest.parent).free
+                if free < length + DOWNLOAD_SPACE_MARGIN:
+                    raise OSError(errno.ENOSPC, f"needs {length:,} bytes but only {free:,} are free",
+                                  str(dest))
             rep.set_total(length)
             with open(tmp, "wb") as f:
                 for chunk in r.iter_bytes(256 * 1024):

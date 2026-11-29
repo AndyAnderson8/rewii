@@ -421,6 +421,48 @@ def _replace_files(tmp_paths: list[Path], final_main: Path) -> list[Path]:
     return out
 
 
+def _set_aside(files: list[Path]) -> list[tuple[Path, Path]]:
+    """Rename a game's files to ``*.rewii-old`` so a new copy can take their place.
+    If the computer stops before the swap finishes, the drive health check puts them
+    back (see ``fileops.settle_leftover``)."""
+    pairs: list[tuple[Path, Path]] = []
+    try:
+        for f in files:
+            if f.exists():
+                aside = f.with_name(f.name + fileops.OLD_SUFFIX)
+                remove_quietly([aside])
+                os.replace(f, aside)
+                pairs.append((f, aside))
+    except BaseException:
+        _put_back(pairs)
+        raise
+    return pairs
+
+
+def _put_back(pairs: list[tuple[Path, Path]]) -> None:
+    for orig, aside in reversed(pairs):
+        with contextlib.suppress(OSError):
+            if not orig.exists():
+                os.replace(aside, orig)
+
+
+def _replace_game(old: Optional[Game], swap_in: Callable[[], list[Path]], layout: DriveLayout,
+                  keep: Path) -> list[Path]:
+    """Put a new copy of a game in place of ``old`` without ever having neither: the old
+    files are set aside first, ``swap_in()`` moves the new ones in, and only then are the
+    old ones deleted. If ``swap_in`` fails the old copy is restored."""
+    pairs = _set_aside(old.files or [old.path]) if old else []
+    try:
+        files = swap_in()
+    except BaseException:
+        _put_back(pairs)
+        raise
+    remove_quietly([aside for _orig, aside in pairs])
+    if old is not None and not _same_file(old.path.parent, keep):
+        _rmdir_if_empty(old.path.parent, layout.wbfs, layout.gc_games, keep)
+    return files
+
+
 def _rmdir_if_empty(folder: Path, *keep: Path) -> None:
     """Remove a game folder that only has macOS "._" droppings left in it."""
     try:
@@ -467,9 +509,7 @@ def install_game(layout: DriveLayout, src: Path, *, title: str | None = None, sc
                     rep.note(f"Writing {t}")
                     staged = write_wbfs(d, layout.wbfs / f"{TMP_PREFIX}{info.game_id}.wbfs", scrub=scrub,
                                         split=FAT32_SPLIT, progress=progress, cancel=cancel)
-                if existing:
-                    remove_game(layout, existing)
-                files = _replace_files(staged, dest)
+                files = _replace_game(existing, lambda: _replace_files(staged, dest), layout, dest.parent)
             else:
                 dest = layout.gc_game_file(t, info.game_id, info.disc_number,
                                            ".ciso" if info.fmt == "CISO" else ".iso")
@@ -492,11 +532,11 @@ def install_game(layout: DriveLayout, src: Path, *, title: str | None = None, sc
                 staged = [tmp]
                 rep.set_total(real.stat().st_size, f"Copying {t}")
                 copy_file(real, tmp, rep=rep)
-                if existing and not _same_file(existing.path, dest):
-                    existing.path.unlink(missing_ok=True)
-                    _rmdir_if_empty(existing.path.parent, layout.gc_games, dest.parent)
-                tmp.replace(dest)
-                files = [dest]
+
+                def swap_gc() -> list[Path]:
+                    tmp.replace(dest)
+                    return [dest]
+                files = _replace_game(existing, swap_gc, layout, dest.parent)
         except DiscError as e:
             remove_quietly(staged)
             raise GameError(str(e)) from e

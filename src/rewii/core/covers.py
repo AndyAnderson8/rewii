@@ -10,12 +10,15 @@ the game ID picks the first region to try, then US, EN and the remaining regions
 """
 from __future__ import annotations
 
+import contextlib
+import json
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
 from . import config, net
 from .config import Settings
@@ -186,6 +189,45 @@ def _targets(layout: DriveLayout, game_id: str, kind: str, gx: bool, wiiflow: bo
     return out
 
 
+MISSING_RECHECK_SECONDS = 7 * 86400      # GameTDB keeps adding covers: look again after a week
+
+
+class MissingCovers:
+    """Covers GameTDB doesn't have (every region answered 404), remembered for a week so
+    each run doesn't send dozens of requests that are sure to fail again."""
+
+    def __init__(self, path: Path, seen: dict[str, float]) -> None:
+        self.path, self.seen, self.changed = path, seen, False
+
+    @classmethod
+    def load(cls) -> "MissingCovers":
+        path = config.cache_dir() / "covers" / "missing.json"
+        seen: dict[str, float] = {}
+        try:
+            data = json.loads(path.read_text("utf-8"))
+            if isinstance(data, dict):
+                seen = {str(k): float(v) for k, v in data.items() if isinstance(v, (int, float))}
+        except (OSError, ValueError):
+            pass
+        return cls(path, seen)
+
+    def known(self, game_id: str, kind: str) -> bool:
+        t = self.seen.get(f"{game_id}/{kind}")
+        return t is not None and time.time() - t < MISSING_RECHECK_SECONDS
+
+    def add(self, game_id: str, kind: str) -> None:
+        self.seen[f"{game_id}/{kind}"] = time.time()
+        self.changed = True
+
+    def save(self) -> None:
+        if not self.changed:
+            return
+        now = time.time()
+        keep = {k: v for k, v in self.seen.items() if now - v < MISSING_RECHECK_SECONDS}
+        with contextlib.suppress(OSError):
+            write_atomic(self.path, json.dumps(keep).encode("utf-8"))
+
+
 def fetch_covers(layout: DriveLayout, game_ids: Iterable[str],
                  kinds: Optional[Iterable[str]], settings: Settings,
                  progress: Optional[ProgressFn] = None, cancel: Optional[CancelToken] = None,
@@ -212,6 +254,7 @@ def fetch_covers(layout: DriveLayout, game_ids: Iterable[str],
     rep.set_total(len(jobs))
     write_lock = threading.Lock()
     tok = cancel
+    missing = MissingCovers.load()
 
     def work(gid: str, kind: str) -> tuple[str, str]:
         if not valid_game_id(gid):
@@ -224,6 +267,8 @@ def fetch_covers(layout: DriveLayout, game_ids: Iterable[str],
         data: Optional[bytes] = None
         if not refresh and _png_file_ok(cp):
             data = cp.read_bytes()
+        elif not refresh and missing.known(gid, kind):
+            return MISSING, ""          # GameTDB had none a few days ago: don't ask again yet
         else:
             try:
                 data, _region = download_cover(gid, kind, lang, tok)
@@ -233,6 +278,8 @@ def fetch_covers(layout: DriveLayout, game_ids: Iterable[str],
                 else:
                     return ERROR, str(e)
             if data is None:
+                with write_lock:
+                    missing.add(gid, kind)
                 return MISSING, ""
             with write_lock:
                 _write(cp, data)
@@ -244,6 +291,14 @@ def fetch_covers(layout: DriveLayout, game_ids: Iterable[str],
 
     if not jobs:
         return report
+    try:
+        return _run(jobs, work, report, layout, rep, workers)
+    finally:
+        missing.save()
+
+
+def _run(jobs: list[tuple[str, str]], work: Callable[[str, str], tuple[str, str]], report: CoverReport,
+         layout: DriveLayout, rep: Reporter, workers: int) -> CoverReport:
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         futs = {pool.submit(work, g, k): (g, k) for g, k in jobs}
         try:

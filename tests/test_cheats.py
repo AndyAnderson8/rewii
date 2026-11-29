@@ -172,3 +172,13 @@ def test_invalid_ids_never_reach_urls_or_paths(tmp_path, cache):
             assert p.parent.name in ("txtcodes", "codes", "gct") and ".." not in p.parts
     assert log == []
     assert cheats.txt_path(lay, "rmce01").name == "RMCE01.txt"
+
+
+def test_two_cheats_with_the_same_name_keep_their_own_values():
+    from rewii.core.cheats import Cheat, gct_bytes
+    a = Cheat("Moon jump", [("04100000", "000000XX")])
+    b = Cheat("Moon jump", [("04200000", "000000XX")])          # same name, different code
+    data = gct_bytes([a, b], {0: {"X": "11"}, 1: {"X": "22"}})
+    assert bytes.fromhex("0410000000000011") in data and bytes.fromhex("0420000000000022") in data
+    # older callers keyed by name still work
+    assert bytes.fromhex("0410000000000033") in gct_bytes([a], {"Moon jump": {"X": "33"}})
