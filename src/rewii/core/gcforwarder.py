@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+from . import lz77 as fast_lz77
 from .disc import open_disc, parse_fst, parse_header
 from .disc import DiscError
 from .layout import DriveLayout
@@ -214,8 +215,7 @@ def _imd5_unwrap(data: bytes) -> bytes:
 
 
 def _imd5_wrap(raw: bytes) -> bytes:
-    from libWiiPy.archive import lz77
-    comp = lz77.compress_lz77(raw, 1)
+    comp = fast_lz77.compress(raw)     # libWiiPy's takes ~6 s per part
     return b"IMD5" + struct.pack(">I", len(comp)) + bytes(8) + hashlib.md5(comp).digest() + comp
 
 
