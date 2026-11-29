@@ -241,3 +241,33 @@ def test_case_insensitive_sources_and_odd_xml(tmp_path: Path) -> None:
         R.parse_xml(bad)
     (drive / "riivolution" / "odd.xml").write_bytes(bad)
     assert "odd" in [m.name for m in R.list_installed_mods(drive)]
+
+
+def test_two_different_mods_in_same_named_zips_keep_separate(tmp_path: Path) -> None:
+    """Lots of mods ship as "riivolution.zip": the second must not overwrite the first's
+    record and library copy; reinstalling the same mod still replaces it."""
+    from rewii.core.config import Settings
+    s = Settings(library_dir=str(tmp_path / "lib"))
+    s.ensure_library()
+    drive = tmp_path / "drive"
+    drive.mkdir()
+
+    def zip_with(folder: str, xml_name: str) -> Path:
+        z = tmp_path / folder / "riivolution.zip"
+        z.parent.mkdir()
+        with zipfile.ZipFile(z, "w") as zf:
+            zf.writestr(f"riivolution/{xml_name}",
+                        f'<wiidisc version="1"><id game="RMC"/><patch id="p"><file disc="/a" '
+                        f'external="/{folder}/x.bin"/></patch></wiidisc>')
+            zf.writestr(f"{folder}/x.bin", folder)
+        return z
+
+    first = R.install_mod(zip_with("ModOne", "one.xml"), drive, s)
+    second = R.install_mod(zip_with("ModTwo", "two.xml"), drive, s)
+    assert (first.name, second.name) == ("riivolution", "riivolution (2)")
+    assert sorted(m.name for m in R.list_installed_mods(drive)) == ["riivolution", "riivolution (2)"]
+    assert (s.mods_dir / "riivolution").exists() and (s.mods_dir / "riivolution (2)").exists()
+    # reinstalling the first mod (same XMLs) replaces it instead of adding a third
+    again = R.install_mod(tmp_path / "ModOne" / "riivolution.zip", drive, s, overwrite=True)
+    assert again.name == "riivolution"
+    assert len(R.list_installed_mods(drive)) == 2

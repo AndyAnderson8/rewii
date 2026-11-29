@@ -242,6 +242,25 @@ class DrivePane(Pane):
             return
         self.action_format(d)
 
+    async def _format_in_terminal(self, d: DR.Drive) -> Any:
+        """Run the elevated formatter with the terminal handed to ``sudo`` (the app is
+        suspended meanwhile). Returns True, or FAILED after telling the user."""
+        try:
+            with self.app.suspend():
+                print("\nReWii needs administrator rights to format the drive.")
+                print("Type your password for sudo below (nothing appears while you type).\n")
+                rc = FM.run_elevated(FM.helper_args(d.id))
+                if rc != 0:
+                    input("\nFormatting didn't finish. Press Enter to go back to ReWii.")
+        except Exception as e:  # noqa: BLE001 - e.g. a terminal that can't be suspended
+            await self.message("Formatting failed", self.explain(e), error=True)
+            return FAILED
+        if rc != 0:
+            await self.message("Formatting failed", "Formatting was cancelled or failed"
+                               + (f" (code {rc})." if rc > 0 else "."), error=True)
+            return FAILED
+        return True
+
     @work(exclusive=True, group="drv")
     async def action_format(self, d: DR.Drive) -> None:
         try:
@@ -277,7 +296,14 @@ class DrivePane(Pane):
                 raise FM.FormatFailed("Formatting was cancelled or failed" + (f" (code {rc})" if rc > 0 else ""))
             return True
 
-        res = await self.job("Formatting", run, cancellable=plan.is_image or FM.is_admin())
+        needs_terminal = (not (plan.is_image or not plan.requires_admin or FM.is_admin())
+                          and FM.relaunch_elevated_command(FM.helper_args(d.id))[0] == "sudo")
+        if needs_terminal:
+            # no graphical password prompt (pkexec) on this system: sudo asks in the terminal,
+            # so hand the terminal over to it instead of drawing the app on top of the prompt
+            res = await self._format_in_terminal(d)
+        else:
+            res = await self.job("Formatting", run, cancellable=plan.is_image or FM.is_admin())
         if res is FAILED:
             return
         # find the freshly mounted volume

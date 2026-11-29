@@ -103,6 +103,7 @@ class Drive:
     media_removable: bool = False     # OS says "removable media" (typical of flash sticks)
     notes: list[str] = field(default_factory=list)
     selected_volume: Optional[str] = None  # device of the volume to treat as main (drive_for_path)
+    sector_size: Optional[int] = None      # logical sector size in bytes (None = unknown)
 
     # main-volume shortcuts ---------------------------------------------------
     @property
@@ -223,8 +224,8 @@ def _as_int(v: Any) -> int:
 
 
 # --------------------------------------------------------------------------- Linux
-LSBLK_COLUMNS = "NAME,PATH,SIZE,TYPE,FSTYPE,FSVER,LABEL,MOUNTPOINTS,RM,HOTPLUG,TRAN,MODEL,SERIAL,PTTYPE,PKNAME"
-LSBLK_COLUMNS_OLD = "NAME,PATH,SIZE,TYPE,FSTYPE,LABEL,MOUNTPOINT,RM,HOTPLUG,TRAN,MODEL,PTTYPE,PKNAME"
+LSBLK_COLUMNS = "NAME,PATH,SIZE,TYPE,FSTYPE,FSVER,LABEL,MOUNTPOINTS,RM,HOTPLUG,TRAN,MODEL,SERIAL,PTTYPE,PKNAME,LOG-SEC"
+LSBLK_COLUMNS_OLD = "NAME,PATH,SIZE,TYPE,FSTYPE,LABEL,MOUNTPOINT,RM,HOTPLUG,TRAN,MODEL,PTTYPE,PKNAME,LOG-SEC"
 
 
 def _lsblk_mounts(node: dict) -> list[str]:
@@ -291,6 +292,7 @@ def parse_lsblk(data: str | dict) -> list[Drive]:
         if not is_usb and not rm and (set(_lsblk_fstypes(node)) & _MEMBER_FS):
             system = True      # internal disk in an LVM/ZFS/RAID/LUKS/btrfs set, mounted or not
         drives.append(Drive(
+            sector_size=_as_int(node.get("log-sec")) or None,
             id=f"{name}:{serial or '-'}:{size}",
             device=path,
             size=size,
@@ -394,6 +396,7 @@ def parse_diskutil(list_data: bytes | str | dict,
             info.get("RemovableMediaOrExternalDevice", False))
         serial = str(info.get("DiskUUID") or info.get("MediaUUID") or "")
         drives.append(Drive(
+            sector_size=_as_int(info.get("DeviceBlockSize")) or None,
             id=f"{ident}:{serial or '-'}:{size}",
             device="/dev/" + ident,
             size=size,
@@ -444,7 +447,7 @@ def _list_macos(run_bytes: Callable[[Sequence[str]], bytes], include_fixed: bool
 # --------------------------------------------------------------------------- Windows
 WINDOWS_PS = r"""
 $ErrorActionPreference = 'SilentlyContinue'
-$d = @(Get-Disk | Select-Object Number,FriendlyName,Model,SerialNumber,UniqueId,Size,
+$d = @(Get-Disk | Select-Object Number,FriendlyName,Model,SerialNumber,UniqueId,Size,LogicalSectorSize,
     @{n='PartitionStyle';e={[string]$_.PartitionStyle}},@{n='BusType';e={[string]$_.BusType}},
     IsBoot,IsSystem,IsOffline,IsReadOnly,BootFromDisk)
 $p = @(Get-Partition | Select-Object DiskNumber,PartitionNumber,
@@ -545,6 +548,7 @@ def parse_windows(data: str | dict) -> list[Drive]:
         serial = str(d.get("SerialNumber") or "").strip()
         model = str(d.get("FriendlyName") or d.get("Model") or "").strip()
         drives.append(Drive(
+            sector_size=_as_int(d.get("LogicalSectorSize")) or None,
             id=f"PhysicalDrive{num}:{serial or d.get('UniqueId') or '-'}:{size}",
             device=f"\\\\.\\PhysicalDrive{num}",
             size=size,
