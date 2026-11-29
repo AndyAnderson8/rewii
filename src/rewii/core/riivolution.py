@@ -7,7 +7,10 @@ github.com/AerialX/rawksd ``launcher/source/riivolution_config.cpp``):
 * the XML's own folder (``/riivolution``) is the starting root;
 * ``<wiidisc root=...>`` then ``<patch root=...>`` are combined onto it -
   a value starting with ``/`` is absolute from the drive root, otherwise relative;
-* every ``external`` / ``valuefile`` is combined onto its patch root the same way.
+* every ``external`` / ``valuefile`` is combined onto its patch root the same way;
+* ``{$name}`` in those paths is replaced when the game boots: ``__gameid``,
+  ``__region`` and ``__maker`` come from the game's ID, other names from the
+  ``<param>`` values of the chosen options, and anything unset becomes empty.
 
 ReWii copies the mod's XMLs to ``riivolution/`` and each referenced data
 folder to where those rules point, records what it placed in
@@ -17,14 +20,16 @@ from __future__ import annotations
 
 import filecmp
 import json
+import itertools
 import posixpath
+import re
 import shutil
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Optional
+from typing import Callable, Optional
 
 from . import archive, fileops
 from .config import Settings
@@ -75,6 +80,10 @@ class RiivoXml:
     patches: dict[str, str]                       # patch id -> resolved root (drive path)
     externals: list[str]                          # resolved drive paths (POSIX, absolute)
     savegame_paths: list[str] = field(default_factory=list)
+    param_externals: list[list[str]] = field(default_factory=list)
+    """Paths that use ``{$params}``: for each, every way it can expand (a name
+    whose value can't be known in advance is left as ``{$name}``). The mod
+    needs at least one of them."""
 
     @property
     def game_ids(self) -> list[str]:
@@ -124,19 +133,75 @@ def parse_xml(source: Path | str | bytes, xml_dir: str = "/riivolution") -> Riiv
     for idel in root.findall("id"):
         regions = [r.get("type", "").upper() for r in idel.findall("region") if r.get("type")]
         targets.append(GameTarget(idel.get("game", ""), regions, idel.get("developer", "")))
+    values = _param_values(root, targets)
     patches: dict[str, str] = {}
     externals: list[str] = []
     saves: list[str] = []
+    param_externals: list[list[str]] = []
     for p in root.findall("patch"):
         proot = combine(xmlroot, p.get("root", "")) if p.get("root") else xmlroot
         patches[p.get("id", "")] = proot
         for el in p:
             for attr in ("external", "valuefile"):
                 v = el.get(attr)
-                if v and "{$" not in v:
-                    full = combine(proot, v)
-                    (saves if el.tag == "savegame" else externals).append(full)
-    return RiivoXml(path, targets, patches, externals, saves)
+                if not v:
+                    continue
+                full = combine(proot, v)
+                if el.tag in ("savegame", "dlc"):
+                    # folders the game creates/writes at runtime, not files the mod ships
+                    if "{$" not in full:
+                        saves.append(full)
+                elif "{$" in full:
+                    param_externals.append(_expand(full, values))
+                else:
+                    externals.append(full)
+    return RiivoXml(path, targets, patches, externals, saves, param_externals)
+
+
+_PARAM = re.compile(r"\{\$([^}]*)\}")
+
+
+def _param_values(root: ET.Element, targets: list[GameTarget]) -> dict[str, set[str]]:
+    """Every value each ``{$name}`` can take for this XML. Missing names (and
+    ``__ngid``, which differs per console) can't be known in advance."""
+    vals: dict[str, set[str]] = {}
+    for t in targets:
+        g = t.game.upper()
+        if len(g) >= 3:
+            vals.setdefault("__gameid", set()).add(g[:3])
+        regions = t.regions or ([g[3]] if len(g) >= 4 else [])
+        if regions:
+            vals.setdefault("__region", set()).update(regions)
+        maker = t.developer.upper() or (g[4:6] if len(g) >= 6 else "")
+        if maker:
+            vals.setdefault("__maker", set()).add(maker)
+    if targets and not all(len(t.game) >= 3 for t in targets):
+        vals.pop("__gameid", None)        # a target matching any game: unknown
+    if targets and not all(t.regions or len(t.game) >= 4 for t in targets):
+        vals.pop("__region", None)
+    if targets and not all(t.developer or len(t.game) >= 6 for t in targets):
+        vals.pop("__maker", None)
+    for prm in root.iter("param"):
+        name = prm.get("name")
+        if name and not name.startswith("__"):
+            vals.setdefault(name, set()).add(prm.get("value", ""))
+    return vals
+
+
+def _replacer(sub: dict[str, str]) -> Callable[[re.Match[str]], str]:
+    return lambda m: sub.get(m.group(1), m.group(0))
+
+
+def _expand(path: str, values: dict[str, set[str]]) -> list[str]:
+    """All the drive paths ``path`` can become; unknown names stay ``{$name}``."""
+    names = sorted({n for n in _PARAM.findall(path) if n in values})
+    out: list[str] = []
+    for combo in itertools.product(*(sorted(values[n]) for n in names)):
+        sub = dict(zip(names, combo))
+        p = combine("/", _PARAM.sub(_replacer(sub), path))
+        if p not in out:
+            out.append(p)
+    return out
 
 
 # --------------------------------------------------------------------------- sources
@@ -199,6 +264,38 @@ def _resolve_src(base: Path, xml_folder: Path, drive_path: str) -> Optional[Path
     if rel.parts and rel.parts[0].lower() == RIIVOLUTION_DIR:
         return _walk_ci(xml_folder, rel.parts[1:])
     return None
+
+
+def _match_ci(folder: Path, parts: tuple[str, ...]) -> list[tuple[tuple[str, ...], Path]]:
+    """Entries under ``folder`` matching ``parts``, where an unknown ``{$name}``
+    matches anything (it can be any text, even nothing, on the console)."""
+    if not parts:
+        return [((), folder)]
+    head, rest = parts[0], parts[1:]
+    if "{$" not in head:
+        c = _child_ci(folder, head) if folder.is_dir() else None
+        return [((c.name,) + r, q) for r, q in _match_ci(c, rest)] if c is not None else []
+    rx = re.compile("".join(".*" if i % 2 else re.escape(x)
+                            for i, x in enumerate(_PARAM.split(head))), re.IGNORECASE | re.DOTALL)
+    out: list[tuple[tuple[str, ...], Path]] = []
+    if folder.is_dir():
+        for c in sorted(folder.iterdir()):
+            if c.name.lower() not in JUNK and rx.fullmatch(c.name):
+                out += [((c.name,) + r, q) for r, q in _match_ci(c, rest)]
+    return out
+
+
+def _resolve_pattern(base: Path, xml_folder: Path, drive_path: str) -> list[tuple[str, Path]]:
+    """``(drive path, source)`` for each entry in the mod a ``{$name}`` path can mean."""
+    if "{$" not in drive_path:
+        src = _resolve_src(base, xml_folder, drive_path)
+        return [(drive_path, src)] if src is not None else []
+    parts = PurePosixPath(drive_path).parts[1:]
+    found = {"/" + "/".join(r): q for r, q in _match_ci(base, parts)}
+    if parts and parts[0].lower() == RIIVOLUTION_DIR:
+        for r, q in _match_ci(xml_folder, parts[1:]):
+            found.setdefault("/" + "/".join((RIIVOLUTION_DIR,) + r), q)
+    return sorted(found.items())
 
 
 def _check_drive_path(drive_path: str) -> None:
@@ -353,6 +450,13 @@ def _resolve_externals(xmls: list[RiivoXml], base: Path, xml_folder: Path) -> tu
             else:
                 _check_drive_path(ext)
                 copies[ext] = src
+        for group in x.param_externals:
+            hits = [h for cand in group for h in _resolve_pattern(base, xml_folder, cand)]
+            if not hits:
+                missing.append(group[0])
+            for ext, src in hits:
+                _check_drive_path(ext)
+                copies.setdefault(ext, src)
     return copies, missing
 
 
@@ -368,7 +472,7 @@ def _build_plan(layout: DriveLayout, base: Path, xml_folder: Path, xml_files: li
             raise ModError(str(e)) from e
         plan += _plan_tree(p, layout.riivolution / p.name)
     # copy whole top-level referenced folders when the mod ships them (keeps
-    # files referenced through {$params} we can't resolve)
+    # files the XML reaches in ways we don't follow, e.g. from a game's own code)
     done: set[str] = set()
     for ext, src in sorted(copies.items()):
         parts = PurePosixPath(ext).parts
