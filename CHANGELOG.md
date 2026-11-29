@@ -12,6 +12,14 @@ while the version is 0.x, releases are marked as pre-releases.
   uses: the usual one when it's free (`UMCE`), otherwise the next free one (`VMCE`...).
   A game keeps its ID when its channel is rebuilt, and channels that already exist in
   the library or the drive's `wad/` folder keep theirs.
+- Renaming or moving a GameCube game broke its Wii Menu channel without any sign (the
+  channel opens the game by its folder). Now, after a rename, "Fix drive layout", a
+  drive health fix, `rewii games fix-layout` or `rewii health --fix`, ReWii rebuilds the
+  affected channels for the game's new place, with the same channel ID, and puts them
+  in `wad/` - installing them with YAWMME replaces the broken ones. The Channels screen
+  marks such channels "game moved" and has a "Fix moved GameCube channels" button.
+- Building a GameCube channel took about 12 seconds (slow banner compression); it now
+  takes well under a second.
 
 ## [0.1.0] - 2026-11-27
 

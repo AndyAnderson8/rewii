@@ -10,10 +10,11 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal
 from textual.widgets import Button, DataTable, Label, Static
 
+from ...core import channels as CH
 from ...core import wad as W
 from ..base import FAILED, Pane, titles
 from ..widgets import MarkTable, human_size
-from ._channels import build_channels
+from ._channels import build_channels, offer_moved_channel_rebuild
 
 
 class Item:
@@ -24,6 +25,7 @@ class Item:
         self.info = info
         self.path = path
         self.game_id = game_id          # game a ReWii channel boots, if it is one
+        self.moved = False              # a GameCube channel whose game isn't where it looks
 
     @property
     def name(self) -> str:
@@ -52,6 +54,7 @@ class ChannelsPane(Pane):
             yield Button("Remove from drive", id="unstage")
             yield Button("Details", id="inspect")
             yield Button("Delete from PC", id="delete")
+            yield Button("Fix moved GameCube channels", id="moved")
         yield MarkTable(id="t")
         yield Static("", id="summary", markup=False)
 
@@ -61,7 +64,7 @@ class ChannelsPane(Pane):
     def button_actions(self) -> dict[str, Callable[[], Any]]:
         return {"import": self.action_import, "allch": self.action_allch, "stage": self.action_stage,
                 "unstage": self.action_unstage, "inspect": self.action_inspect,
-                "delete": self.action_delete}
+                "delete": self.action_delete, "moved": self.action_moved}
 
     def reload(self) -> None:
         self._scan()
@@ -81,6 +84,11 @@ class ChannelsPane(Pane):
                     continue
                 # worked out here, off the UI thread; reads only the WAD's loader (see WadInfo)
                 items[str(w.path)] = Item(where, w, w.path, w.forwarder_game_id)
+            if lay:
+                for m in CH.find_moved_gamecube_channels(self.settings, lay):
+                    for p in m.wads:
+                        if str(p) in items:
+                            items[str(p)].moved = True
         except Exception as e:  # noqa: BLE001 - an unreadable folder must not close the app
             self.scan_failed("Reading the WAD list", e)
             return
@@ -95,6 +103,8 @@ class ChannelsPane(Pane):
             risks = W.classify_risk(w, self.settings)
             flag = "BLOCKED" if W.is_blocked(risks) else ("warn" if any(r.level == "warning" for r in risks)
                                                           else "ok")
+            if it.moved:
+                flag = "game moved"
             risks_cnt += flag != "ok"
             rows.append((key, [it.name, w.title_ascii, w.title_type, w.region,
                                "PC" if it.where == "PC" else "drive wad/", human_size(w.file_size), flag]))
@@ -102,6 +112,13 @@ class ChannelsPane(Pane):
         staged = sum(1 for it in items.values() if it.where == "drive")
         self.query_one("#summary", Static).update(
             f"{len(items)} WADs · {staged} ready on the drive" + (f" · {risks_cnt} need attention" if risks_cnt else ""))
+
+    @work(exclusive=True, group="ch")
+    async def action_moved(self) -> None:
+        if self.need_drive() is None:
+            return
+        await offer_moved_channel_rebuild(self, quiet_if_none=False)
+        self.reload()
 
     def _sel(self, where: Optional[str] = None) -> list[Item]:
         return [self.items[k] for k in self.table.selected_keys()
