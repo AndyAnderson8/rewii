@@ -79,7 +79,7 @@ ReWii's channels carry their own copy of Configurable USB Loader in "direct star
 **GameCube channels** contain their own copy of Nintendont (v6.509 or newer, taken from the Open Shop Channel). It's started with an autoboot config pointing at the game's folder on the USB drive, and with AHB access in the channel's TMD. The channel banner is built from USB Loader GX's GameCube banner template: the disc's own banner picture becomes the channel picture and icon, and the title, publisher, year and description from GameTDB fill the template's text. Your `nincfg.bin` settings (video mode, memory card size…) are carried over.
 
 - Make the channel for disc 1; Nintendont switches to `disc2.iso` itself.
-- The channel points at the game's folder on the drive. If you rename or move the game, make the channel again.
+- The channel points at the game's folder on the drive. If the game is renamed or moved, ReWii rebuilds the channel for you (same channel ID), and you reinstall it with YAWMME.
 
 ## License
 

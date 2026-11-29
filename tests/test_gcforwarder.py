@@ -170,3 +170,77 @@ def test_gc_channel_uses_cheat_file(drive, tmp_path, certs, nin):
     config = struct.unpack(">I", cfg[8:12])[0]
     assert config & GC.CFG_CHEATS and config & GC.CFG_CHEAT_PATH
     assert cfg[275:300].split(b"\0")[0] == b"/codes/GTST01.gct"
+
+
+# --------------------------------------------------------------------------- moved games
+@pytest.fixture
+def gc_env(drive, tmp_path, monkeypatch, nin):
+    """A drive with a GameCube game and a library; channel builds work offline."""
+    from test_wad import CERTS as VALID_CERTS        # parseable, so the WAD scan can read the channels
+    monkeypatch.setattr("rewii.core.nus.cert_chain", lambda: VALID_CERTS)
+    monkeypatch.setattr(GC, "get_nintendont_dol", lambda layout, allow_download=True: nin)
+    s = Settings(library_dir=str(tmp_path / "lib"))
+    s.ensure_library()
+    lay, game = drive
+    return s, lay, game
+
+
+def test_renamed_gamecube_game_gets_its_channel_rebuilt(gc_env):
+    from rewii.core import channels as CH
+    from rewii.core import games as G
+    from rewii.core import wad as W
+    s, lay, game = gc_env
+    ci = build_channel(game, s, layout=lay, title="GC Test")
+    W.stage_wads(lay, [ci.path], settings=s)
+    assert CH.find_moved_gamecube_channels(s, lay) == []           # the channel finds its game
+    assert F.gamecube_channel_path(ci.path) == ("GTST01", "/games/GC TEST [GTST01]/game.iso")
+
+    g = next(x for x in G.scan_drive(lay) if x.game_id == "GTST01")
+    G.rename_game(lay, g, "Renamed Game")
+    moved = CH.find_moved_gamecube_channels(s, lay)
+    assert [m.game_id for m in moved] == ["GTST01"] and moved[0].can_rebuild
+    assert sorted(p.parent.name for p in moved[0].wads) == sorted([s.channels_dir.name, lay.wad.name])
+
+    built, problems = CH.rebuild_moved_channels(s, lay, moved)
+    assert problems == [] and len(built) == 1
+    new = built[0]
+    assert new.channel_id == ci.channel_id                          # same ID: reinstalling replaces it
+    assert F.gamecube_channel_path(new.path)[1] == "/games/Renamed Game [GTST01]/game.iso"
+    # exactly one channel for the game is left, in the library and in wad/
+    assert [p.name for p in s.channels_dir.glob("*.wad")] == [new.path.name]
+    assert [p.name for p in lay.wad.glob("*.wad")] == [new.path.name]
+    assert CH.find_moved_gamecube_channels(s, lay) == []
+
+
+def test_channel_for_a_removed_game_is_reported_not_rebuilt(gc_env):
+    from rewii.core import channels as CH
+    from rewii.core import games as G
+    s, lay, game = gc_env
+    build_channel(game, s, layout=lay)
+    G.remove_game(lay, next(x for x in G.scan_drive(lay) if x.game_id == "GTST01"))
+    moved = CH.find_moved_gamecube_channels(s, lay)
+    assert len(moved) == 1 and not moved[0].can_rebuild
+    built, problems = CH.rebuild_moved_channels(s, lay, moved)
+    assert built == [] and "isn't on the drive any more" in problems[0]
+
+
+def test_cli_fix_layout_rebuilds_moved_channels(gc_env, capsys, monkeypatch):
+    from rewii import __main__ as entry
+    from rewii import cli
+    s, lay, game = gc_env
+    monkeypatch.setattr(Settings, "load", classmethod(lambda cls, path=None: s))
+    monkeypatch.setattr(cli, "_titles", lambda settings: {"GTST01": "Proper Title"}.get)
+    monkeypatch.setattr(cli, "_title_db", lambda settings: None)
+    ci = build_channel(game, s, layout=lay)
+    # the game ends up loose in games/ (as some other tool might leave it); fix-layout moves it
+    # into a folder named after its proper title - not where the channel looks
+    loose = lay.gc_games / "loose.iso"
+    game.rename(loose)
+    game.parent.rmdir()
+    assert entry.main(["games", "fix-layout", "--drive", str(lay.root)]) == 0
+    out = capsys.readouterr().out
+    assert "Proper Title [GTST01]" in out
+    assert "rebuilt channel" in out and ci.channel_id in out
+    # and when the game goes back to where the channel looks, nothing needs rebuilding
+    capsys.readouterr()
+    assert not __import__("rewii.core.channels", fromlist=["x"]).find_moved_gamecube_channels(s, lay)

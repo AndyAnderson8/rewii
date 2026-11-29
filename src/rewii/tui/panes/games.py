@@ -17,7 +17,7 @@ from ...core.layout import DriveLayout
 from ...core.progress import UNIT_STEPS, Cancelled, Reporter
 from ..base import FAILED, Pane, titles
 from ..widgets import MarkTable, human_size
-from ._channels import build_channels
+from ._channels import build_channels, offer_moved_channel_rebuild
 
 GAME_EXTS = set(PICKABLE_EXTS)
 
@@ -608,10 +608,9 @@ class GamesPane(Pane):
         if self.rapp.title_lookup(r.any.game_id):
             note += (" The list (and USB Loader GX) keep showing the official title for this game ID; "
                      "the new name is used for the folder on disk.")
-        if r.drive and not r.any.is_wii:
-            note += ("\n\nIf this game has a channel on the Wii Menu, make the channel again - "
-                     "GameCube channels open the game by its folder name.")
         await self.message("Renamed", note)
+        if r.drive and not r.any.is_wii:
+            await offer_moved_channel_rebuild(self)      # its channel opens the game by folder name
 
     @work(exclusive=True, group="games-act")
     async def action_normalize(self) -> None:
@@ -624,6 +623,8 @@ class GamesPane(Pane):
         if res is not FAILED:
             await self.message("Drive layout", "\n".join(res) or "Everything was already in the right place.")
             self.reload()
+            if res:
+                await offer_moved_channel_rebuild(self)
 
     @work(exclusive=True, group="games-act")
     async def action_migrate(self) -> None:
