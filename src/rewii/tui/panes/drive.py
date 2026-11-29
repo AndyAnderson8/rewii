@@ -230,6 +230,9 @@ class DrivePane(Pane):
         if log is not FAILED and log:
             await self.message("Done", "\n".join(log))
         self._check()
+        if any(f.fix_id == H.Fix.MOVE_GC_GAME for f in fs):
+            from ._channels import offer_moved_channel_rebuild
+            await offer_moved_channel_rebuild(self)      # moved games' channels look in the old place
 
     # ------------------------------------------------------------------ format
     def action_format_selected(self) -> None:

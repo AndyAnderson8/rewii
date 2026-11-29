@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
@@ -217,3 +218,94 @@ def build_channel(game_path: Path, settings: Settings, *, layout: DriveLayout | 
     return make_gc_channel(game_path, layout, settings.channels_dir, title=title, publisher=publisher,
                            year=year, synopsis=synopsis, nintendont=nintendont, cert_chain=cert_chain,
                            channel_id=cid)
+
+
+# --------------------------------------------------------------------------- moved GameCube games
+@dataclass
+class MovedChannel:
+    """A GameCube channel whose game is no longer where the channel looks for it
+    (renamed or moved after the channel was made). Such a channel shows on the Wii
+    Menu but doesn't start the game."""
+    wads: list[Path]                 # the channel's WAD files (library and/or drive wad/)
+    game_id: str
+    old_path: str                    # where the channel looks (drive-relative)
+    game: Optional[Any] = None       # where the game is now (games.Game), or None if it's gone
+
+    @property
+    def can_rebuild(self) -> bool:
+        return self.game is not None
+
+
+def find_moved_gamecube_channels(settings: Settings, layout: DriveLayout | Path,
+                                 games: Optional[list[Any]] = None) -> list[MovedChannel]:
+    """GameCube channels (in the library or the drive's ``wad/``) whose game isn't at the
+    path the channel was built with. ``games`` = the drive's games, if already scanned."""
+    from .forwarder import gamecube_channel_path
+    from . import games as G
+    lay = DriveLayout.of(layout)
+    if not lay.connected():
+        return []
+    found: dict[str, MovedChannel] = {}
+    folders = [settings.channels_dir, lay.wad]
+    for folder in folders:
+        try:
+            wads = sorted(folder.glob("*.wad")) + sorted(folder.glob("*.WAD"))
+        except OSError:
+            continue
+        for w in dict.fromkeys(wads):
+            target = gamecube_channel_path(w)
+            if target is None:
+                continue
+            gid, rel = target
+            if (lay.root / rel.lstrip("/")).is_file():
+                continue
+            mc = found.setdefault(gid, MovedChannel([], gid, rel))
+            mc.wads.append(w)
+    if not found:
+        return []
+    drive_games = games if games is not None else G.scan_drive(lay)
+    for gid, mc in found.items():
+        mc.game = next((g for g in drive_games if g.game_id == gid and g.disc_number == 0
+                        and not g.is_wii and not g.problem), None)
+    return sorted(found.values(), key=lambda m: m.game_id)
+
+
+def rebuild_moved_channels(settings: Settings, layout: DriveLayout | Path, moved: list[MovedChannel],
+                           info: Any = None, progress: ProgressFn | None = None,
+                           cancel: Any = None) -> tuple[list[ChannelInfo], list[str]]:
+    """Rebuild each moved channel for the game's current location and put it in the drive's
+    ``wad/``. The channel keeps its ID, so installing it with YAWMME replaces the broken
+    one on the Wii Menu. The old WAD files are removed. ``info``: game ID -> GameTDB entry.
+
+    Returns ``(rebuilt, problems)``; one failure doesn't stop the rest."""
+    from . import wad as W
+    from .progress import Cancelled
+    lay = DriveLayout.of(layout)
+    todo = [m for m in moved if m.can_rebuild]
+    rep = Reporter(progress, cancel, total=len(todo), unit="steps")
+    built: list[ChannelInfo] = []
+    problems = [f"{m.game_id}: the game isn't on the drive any more, so its channel can't be fixed "
+                "(put the game back on the drive, or uninstall the channel)" for m in moved if not m.can_rebuild]
+    for m in todo:
+        game = m.game
+        assert game is not None
+        rep.note(f"Rebuilding the channel for {game.title}")
+        try:
+            ci = build_channel(game.path, settings, layout=lay, title=game.title,
+                               info=info(m.game_id) if info else None)
+            W.stage_wads(lay, [ci.path], settings=settings)
+            for old in m.wads:
+                if old.resolve() == ci.path.resolve():
+                    continue
+                with contextlib.suppress(OSError):
+                    if old.parent.resolve() == lay.wad.resolve():
+                        W.unstage(lay, [old])
+                    elif old.parent.resolve() == settings.channels_dir.resolve():
+                        old.unlink()
+            built.append(ci)
+        except Cancelled:
+            raise
+        except Exception as e:  # noqa: BLE001 - reported per game
+            problems.append(f"{game.title}: {e}")
+        rep.advance(1)
+    return built, problems

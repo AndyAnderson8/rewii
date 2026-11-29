@@ -496,6 +496,28 @@ def read_wad_content(path: Path, position: int, max_size: int = MAX_LOADER_DOL) 
     return None
 
 
+NIN_CFG_MAGIC = b"\x01\x07\x0c\xf6"
+
+
+def gamecube_channel_path(path: Path) -> Optional[tuple[str, str]]:
+    """``(game_id, game path on the drive)`` for a GameCube channel ReWii built (the path
+    Nintendont is told to boot, e.g. ``/games/Title [GKYE01]/game.iso``); None for any
+    other WAD."""
+    try:
+        dol = read_wad_content(Path(path), 1)
+        if dol is None:
+            return None
+        raw = read_argv_raw(dol)
+        j = raw.find(NIN_CFG_MAGIC)
+        if j < 0:
+            return None
+        game_path = raw[j + 20:j + 275].split(b"\0")[0].decode("utf-8", "replace")
+        gid = channel_game_id(path)
+        return (gid, game_path) if gid and game_path else None
+    except Exception:  # noqa: BLE001 - not one of our GameCube channels
+        return None
+
+
 def channel_game_id(path: Path) -> Optional[str]:
     """Which game a ReWii/CRAP channel boots (reads the patched loader, the WAD's
     second content - only that one is read and decrypted). None if it isn't one."""
@@ -504,7 +526,7 @@ def channel_game_id(path: Path) -> Optional[str]:
         if dol is None:
             return None
         raw = read_argv_raw(dol)               # GameCube channel: Nintendont autoboot config
-        j = raw.find(b"\x01\x07\x0c\xf6")
+        j = raw.find(NIN_CFG_MAGIC)
         if j >= 0:
             m = BRACKETED_ID_BYTES_RE.search(raw[j + 20:j + 275])
             return m.group(1).decode() if m else raw[j + 536:j + 540].decode("ascii", "replace")
