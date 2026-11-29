@@ -555,7 +555,7 @@ class PickPath(ModalScreen[Optional[list[Path]]]):
                             severity="warning")
 
 
-class CheatPicker(ModalScreen[Optional[tuple[list[int], dict[str, dict[str, str]]]]]):
+class CheatPicker(ModalScreen[Optional[tuple[list[int], dict[int, dict[str, str]]]]]):
     """Tick cheats for one game. Returns (selected indexes, placeholder values) or None.
 
     Values are keyed by cheat name, which is how ``cheats.build_gct`` looks them up.
@@ -647,15 +647,16 @@ class CheatPicker(ModalScreen[Optional[tuple[list[int], dict[str, dict[str, str]
     def _s(self) -> None:
         self._remember()
         sel = sorted(self.query_one("#list", SelectionList).selected)
-        values: dict[str, dict[str, str]] = {}
-        for i in sel:
+        # keyed by position in the selected list, not by name: two cheats can share a name
+        values: dict[int, dict[str, str]] = {}
+        for pos, i in enumerate(sel):
             c = self.cheats[i]
             for letter in c.placeholders:
                 v = self._typed.get((i, letter), "").strip()
                 if not v:
                     self.app.notify(f"Enter a value for {c.name}", severity="warning")
                     return
-                values.setdefault(c.name, {})[letter] = v
+                values.setdefault(pos, {})[letter] = v
         self.dismiss((sel, values))
 
     def key_escape(self) -> None:

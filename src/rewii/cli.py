@@ -215,6 +215,10 @@ def cmd_channel(a: Any) -> int:
     drive = _drive_at(a.drive) if a.drive else None
     drive_root = drive.root if drive else None
     out = Path(a.out).expanduser() if a.out else None
+    if out is not None and not out.parent.is_dir():
+        # --out is usually a folder on the Wii drive: if the drive isn't mounted, creating the
+        # whole path would quietly write the channels onto this computer instead
+        raise CliError(f"{out.parent} doesn't exist - is the drive plugged in?", 2)
     info_db = _title_db(s)
     rc = 0
     for p in a.files:
@@ -225,7 +229,7 @@ def cmd_channel(a: Any) -> int:
             ci = build_channel(Path(p), s, layout=drive, title=info.title if info else None,
                                info=info, fat=not a.wbfs_partition)
             if out is not None:
-                out.mkdir(parents=True, exist_ok=True)
+                out.mkdir(exist_ok=True)
                 dest = out / ci.path.name
                 if dest.resolve() != ci.path.resolve():
                     # --out is often the USB drive: copy under a temp name and swap it in, so
