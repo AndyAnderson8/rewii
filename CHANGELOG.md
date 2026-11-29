@@ -39,6 +39,17 @@ while the version is 0.x, releases are marked as pre-releases.
   cut-off `boot.elf`.
 - Downloads check for enough free space before they start.
 - Two cheats with the same name shared their typed-in values; each keeps its own now.
+- On Windows and macOS, reading games off a drive that still uses the old WBFS
+  partition format (to move them to the FAT32 layout) failed, because raw disks there
+  only allow reads in whole sectors. Raw reads are now always sector-aligned.
+- Listing channels and finding moved GameCube channels unpacked and decrypted every WAD
+  in the library and `wad/` folder each time. ReWii now reads only each WAD's header and
+  opens the loader only for channels it doesn't already know.
+- Riivolution mods whose XML uses `{$__region}`, `{$__gameid}`, `{$__maker}` or option
+  `<param>` values in file paths (Newer Super Mario Bros. Wii, CTGP-style packs) could be
+  installed without those files and with no warning. ReWii now works out every path the
+  target games can use, copies what the mod ships, and warns only when none of them are
+  in it. Save-game and DLC folders are no longer reported as missing files.
 
 ## [0.1.0] - 2026-11-27
 

@@ -668,3 +668,74 @@ def test_replacing_a_game_never_leaves_the_drive_without_it(tmp_path, monkeypatc
     # and a successful replacement leaves exactly one copy
     G.install_game(lay, make_wii_iso(tmp_path / "w3.iso", "RTST01", "Test"), title="Test", overwrite=True)
     assert [q.name for q in (lay.wbfs / "Test [RTST01]").iterdir()] == ["RTST01.wbfs"]
+
+
+class _StrictDisk:
+    """Behaves like a raw disk on Windows/macOS: every seek and read must be sector-aligned."""
+
+    def __init__(self, path, mode="rb", buffering=-1):
+        self.f = open(path, "rb")
+
+    def seek(self, pos, whence=0):
+        if whence == 0 and pos % 512:
+            raise OSError(22, f"unaligned seek to {pos}")
+        return self.f.seek(pos, whence)
+
+    def read(self, n=-1):
+        if n % 512:
+            raise OSError(22, f"unaligned read of {n} bytes")
+        return self.f.read(n)
+
+    def close(self):
+        self.f.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        self.close()
+
+
+def test_old_wbfs_drive_is_read_with_sector_aligned_reads(wii, tmp_path, monkeypatch):
+    """Importing straight from a WBFS-formatted USB drive must work on Windows and macOS,
+    where raw disks refuse reads that don't start and end on a sector boundary."""
+    with D.open_disc(wii) as d:
+        one = W.write_wbfs(d, tmp_path / "one.wbfs")[0]
+    data = bytearray(one.read_bytes())
+    data[12] = 1                                                   # slot 0 holds a game
+    disk = bytearray(1024 * 1024) + data                           # MBR, partition at 1 MiB
+    disk[446 + 8:446 + 12] = struct.pack("<I", 2048)
+    disk[446 + 4] = 0x07
+    disk[510:512] = b"\x55\xaa"
+    img = tmp_path / "disk.img"
+    img.write_bytes(bytes(disk))
+    monkeypatch.setattr(W, "open", _StrictDisk, raising=False)
+    off = W.find_wbfs_partition(img)
+    assert off == 1024 * 1024
+    part = W.WbfsPartition(img, off)
+    try:
+        assert [g.game_id for g in part.games()] == ["RTST01"]
+        with part.open_game(0) as game:
+            assert D.read_wii_file(game, "data.bin") == b"\x5A" * 70000
+    finally:
+        part.close()
+
+
+def test_channel_registry_only_reads_wad_headers_for_known_channels(tmp_path, monkeypatch):
+    """Building a channel looks at every existing channel WAD; that must stay cheap with
+    many WADs: a channel already in the registry is identified from its header alone."""
+    from rewii.core.config import Settings
+    from test_wad import CERTS
+    s = Settings(library_dir=str(tmp_path / "lib"))
+    s.ensure_library()
+    for i, gid in enumerate(("RAAE01", "RBBE01", "RCCE01")):
+        CH.build_channel(make_wii_iso(tmp_path / f"{i}.iso", gid, gid), s, cert_chain=CERTS)
+    decrypted = []
+    real = F.channel_game_id
+    monkeypatch.setattr(F, "channel_game_id", lambda p: decrypted.append(p) or real(p))
+    assert CH.assign_channel_id(s, "RDDE01") == "UDDE"
+    assert decrypted == []                       # all three were known: headers only
+    # a WAD the registry has never seen (e.g. made by CRAP) is still identified
+    (s.channels_dir / CH.REGISTRY_NAME).unlink()
+    assert CH.assign_channel_id(s, "SAAE01") == "VAAE"   # UAAE belongs to RAAE01's WAD
+    assert len(decrypted) == 3                    # with no registry, each WAD on disk is read once

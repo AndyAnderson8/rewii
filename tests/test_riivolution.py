@@ -229,6 +229,8 @@ def test_case_insensitive_sources_and_odd_xml(tmp_path: Path) -> None:
     (src / "mymod" / "course" / "a.szs").write_bytes(b"a")
     (src / "MYMODEXTRA").mkdir()
     (src / "MYMODEXTRA" / "MENU.SZS").write_bytes(b"m")
+    (src / "mymod" / "p").mkdir()                             # XML says /MyMod/{$__region}/x.szs
+    (src / "mymod" / "p" / "x.szs").write_bytes(b"x")
     drive = tmp_path / "drive"
     drive.mkdir(parents=True, exist_ok=True)   # the drive is plugged in
     res = R.install_mod(src, drive)
@@ -271,3 +273,77 @@ def test_two_different_mods_in_same_named_zips_keep_separate(tmp_path: Path) -> 
     again = R.install_mod(tmp_path / "ModOne" / "riivolution.zip", drive, s, overwrite=True)
     assert again.name == "riivolution"
     assert len(R.list_installed_mods(drive)) == 2
+
+
+def test_param_paths_are_expanded_per_target_game(tmp_path: Path) -> None:
+    """``{$__region}`` / ``{$__gameid}`` / option ``<param>`` paths are copied, not dropped."""
+    xml = """<wiidisc version="1" root="/Newer">
+      <id game="SMN"><region type="E"/><region type="P"/></id>
+      <options><section name="Newer"><option name="Lang">
+        <choice name="EN"><patch id="lang"><param name="lang" value="EN"/></patch></choice>
+        <choice name="FR"><patch id="lang"><param name="lang" value="FR"/></patch></choice>
+      </option></section></options>
+      <patch id="main">
+        <folder external="Others{$__region}" disc="/" create="true"/>
+        <file external="/Newer/{$__gameid}{$__region}.bin" disc="/code.bin"/>
+        <savegame external="/riivolution/save/{$__gameid}{$__region}"/>
+      </patch>
+      <patch id="lang" root="/Newer/Lang"><folder external="{$lang}" disc="/Text"/></patch>
+      <patch id="ngid"><file external="/Newer/nand/{$__ngid}.dat" disc="/n.dat"/></patch>
+    </wiidisc>"""
+    x = R.parse_xml(xml)
+    assert x.externals == []
+    assert x.param_externals == [["/Newer/OthersE", "/Newer/OthersP"],
+                                 ["/Newer/SMNE.bin", "/Newer/SMNP.bin"],
+                                 ["/Newer/Lang/EN", "/Newer/Lang/FR"],
+                                 ["/Newer/nand/{$__ngid}.dat"]]
+    assert x.savegame_paths == []               # created by the game, not shipped
+    src = tmp_path / "Newer"
+    (src / "riivolution").mkdir(parents=True)
+    (src / "riivolution" / "newer.xml").write_text(xml)
+    for rel in ("Newer/OthersE/a.arc", "Newer/OthersP/a.arc", "Newer/SMNE.bin",
+                "Newer/lang/EN/t.bmg", "Newer/lang/FR/t.bmg", "Newer/nand/12345678.dat"):
+        (src / rel).parent.mkdir(parents=True, exist_ok=True)
+        (src / rel).write_bytes(rel.encode())
+    drive = tmp_path / "drive"
+    drive.mkdir()
+    res = R.install_mod(src, drive)
+    assert not any("aren't in the mod" in w for w in res.warnings), res.warnings
+    for rel in ("Newer/OthersE/a.arc", "Newer/OthersP/a.arc", "Newer/SMNE.bin",
+                "Newer/lang/EN/t.bmg", "Newer/lang/FR/t.bmg", "Newer/nand/12345678.dat"):
+        assert (drive / rel).read_bytes() == rel.encode()
+
+
+def test_param_paths_only_copy_what_the_game_can_reach(tmp_path: Path) -> None:
+    """A CTGP-style ``/pack/{$__region}`` mod: the folder for the target regions is
+    copied; a missing one is reported only if no expansion exists."""
+    xml = """<wiidisc version="1"><id game="RMCE"/>
+      <patch id="p"><folder external="/pack/{$__region}" disc="/"/>
+        <file external="/pack/{$__gameid}.szs" disc="/a.szs"/></patch></wiidisc>"""
+    src = tmp_path / "Pack"
+    (src / "riivolution").mkdir(parents=True)
+    (src / "riivolution" / "pack.xml").write_text(xml)
+    (src / "pack" / "E").mkdir(parents=True)
+    (src / "pack" / "E" / "x").write_bytes(b"x")
+    drive = tmp_path / "drive"
+    drive.mkdir()
+    res = R.install_mod(src, drive)
+    assert (drive / "pack" / "E" / "x").read_bytes() == b"x"
+    assert [w for w in res.warnings if "aren't in the mod" in w] == [
+        "1 file(s) the XML refers to aren't in the mod, e.g. /pack/RMC.szs"]
+
+
+def test_param_path_cannot_escape_into_protected_folders(tmp_path: Path) -> None:
+    xml = """<wiidisc version="1"><id game="RMC"/><options><section name="s"><option name="o">
+      <choice name="c"><patch id="p"><param name="d" value="rewii"/></patch></choice>
+      </option></section></options>
+      <patch id="p"><file external="/{$d}/riivolution.json" disc="/a"/></patch></wiidisc>"""
+    src = tmp_path / "Evil"
+    (src / "riivolution").mkdir(parents=True)
+    (src / "riivolution" / "e.xml").write_text(xml)
+    (src / "rewii").mkdir()
+    (src / "rewii" / "riivolution.json").write_text("{}")
+    drive = tmp_path / "drive"
+    drive.mkdir()
+    with pytest.raises(R.ModError):
+        R.install_mod(src, drive)
