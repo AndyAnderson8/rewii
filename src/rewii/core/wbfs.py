@@ -193,9 +193,28 @@ def copy_file(src: Path, dest: Path, progress: ProgressFn | None = None,
 
 
 # --------------------------------------------------------------------------- legacy partitions
+#: Raw disks on Windows (\\.\PhysicalDriveN) and macOS (/dev/rdiskN) only accept reads that
+#: start and end on a sector boundary; 4096 covers both 512-byte and 4K-sector drives.
+RAW_ALIGN = 4096
+
+
+def read_aligned(f: BinaryIO, pos: int, size: int, align: int = RAW_ALIGN) -> bytes:
+    """Read ``size`` bytes at ``pos`` from ``f`` using only sector-aligned reads (needed for
+    raw disks on Windows/macOS; harmless for files). Short at the end of the device."""
+    if size <= 0:
+        return b""
+    start = pos - pos % align
+    end = -(-(pos + size) // align) * align
+    f.seek(start)
+    buf = f.read(end - start)
+    return buf[pos - start:pos - start + size]
+
+
 class _RawFile:
+    """A WBFS partition inside a disk image or on a raw disk."""
+
     def __init__(self, path: Path, offset: int = 0):
-        self.f = open(path, "rb")
+        self.f = open(path, "rb", buffering=0)
         self.offset = offset
         try:                                   # works for image files and block devices
             end = self.f.seek(0, os.SEEK_END)
@@ -204,8 +223,7 @@ class _RawFile:
         self.total: Optional[int] = end - offset if end > offset else None
 
     def read(self, off: int, size: int) -> bytes:
-        self.f.seek(self.offset + off)
-        b = self.f.read(size)
+        b = read_aligned(self.f, self.offset + off, size)
         return b + bytes(size - len(b))
 
     def close(self) -> None:
@@ -279,8 +297,8 @@ class WbfsPartition:
 
 def find_wbfs_partition(path: Path | str) -> int | None:
     """Locate a WBFS partition in a whole-disk image/device via the MBR. Returns byte offset."""
-    with open(path, "rb") as f:
-        head = f.read(512)
+    with open(path, "rb", buffering=0) as f:
+        head = read_aligned(f, 0, 512)
         if head[:4] == b"WBFS":
             return 0
         if head[510:512] != b"\x55\xaa":
@@ -288,8 +306,6 @@ def find_wbfs_partition(path: Path | str) -> int | None:
         for i in range(4):
             e = head[446 + i * 16:462 + i * 16]
             lba = struct.unpack("<I", e[8:12])[0]
-            if lba:
-                f.seek(lba * 512)
-                if f.read(4) == b"WBFS":
-                    return lba * 512
+            if lba and read_aligned(f, lba * 512, 4) == b"WBFS":
+                return lba * 512
     return None
