@@ -593,7 +593,9 @@ def read_first_sector(device: str) -> bytes | None:
     """Read the first 512 bytes of a volume device; None if access is denied/unsupported."""
     try:
         with open(device, "rb", buffering=0) as f:
-            return f.read(512)
+            # a whole 4 KiB: raw volumes on Windows/macOS refuse reads that aren't a whole
+            # number of sectors, and 4K-sector drives have no 512-byte sectors at all
+            return f.read(4096)[:512]
     except (PermissionError, OSError):
         return None
 

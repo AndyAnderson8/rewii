@@ -91,17 +91,33 @@ class ChannelIdRegistry:
 
     def learn_from_wads(self, *folders: Path) -> dict[str, Optional[str]]:
         """Note the IDs of channel WADs that already exist. Returns channel ID -> the
-        game it boots (None when that can't be told, e.g. not a game channel)."""
-        from . import wad as W
+        game it boots (None when that can't be told, e.g. not a game channel).
+
+        Cheap: only each WAD's header is read; a WAD's loader is decrypted (to see which
+        game it boots) only when its channel ID isn't already in the registry."""
+        from .forwarder import channel_game_id, read_wad_header
+        known = {cid: gid for gid, cid in self.ids.items()}
         seen: dict[str, Optional[str]] = {}
         for folder in folders:
-            for info in W.scan_wads(folder).wads:
-                if info.title_type != W.T_CHANNEL or len(info.title_ascii) != 4:
+            try:
+                wads = [p for p in folder.iterdir() if p.is_file() and p.suffix.lower() == ".wad"]
+            except OSError:
+                continue
+            for w in sorted(wads):
+                hdr = read_wad_header(w)
+                if hdr is None or not hdr.is_channel:
                     continue
-                gid = info.forwarder_game_id
-                seen.setdefault(info.title_ascii, gid)
+                cid = hdr.title_ascii
+                if len(cid) != 4 or cid in seen:
+                    continue
+                if cid in known:
+                    seen[cid] = known[cid]
+                    continue
+                gid = channel_game_id(w) if hdr.num_contents >= 2 else None
+                seen[cid] = gid
                 if gid and gid not in self.ids:
-                    self.ids[gid] = info.title_ascii
+                    self.ids[gid] = cid
+                    known[cid] = gid
         return seen
 
     def assign(self, game_id: str, platform: str = "wii",
