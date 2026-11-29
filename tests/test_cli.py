@@ -131,6 +131,7 @@ def test_channel_out_is_moved_even_across_filesystems(capsys, tmp_path, monkeypa
     monkeypatch.setattr("os.rename", lambda *a, **k: no_rename(None, None))
     assert disc.disc_info                         # the real header reader is used
     out_dir = tmp_path / "usb" / "wad"
+    out_dir.parent.mkdir()                        # the drive is mounted; its wad/ is created
     rc, out, _ = run(capsys, "channel", str(drive / "wbfs" / "Alpha [RAAE01]" / "RAAE01.iso"),
                      "--style", "black", "--out", str(out_dir))
     assert rc == 0 and (out_dir / made.name).read_bytes() == b"wad" and not made.exists()
@@ -209,3 +210,12 @@ def test_version_comes_from_the_package_metadata():
     import rewii
     pyproject = tomllib.loads((Path(__file__).parent.parent / "pyproject.toml").read_text("utf-8"))
     assert rewii.__version__ == pyproject["project"]["version"]
+
+
+def test_channel_out_refuses_a_folder_whose_parent_is_missing(capsys, tmp_path, drive):
+    """`--out /media/WII/wad` while the drive isn't mounted must not create /media/WII/wad
+    on the computer."""
+    gone = tmp_path / "not-mounted" / "wad"
+    code, _out, err = run(capsys, "channel", "--out", str(gone), str(make_wii_iso(tmp_path / "g.iso")))
+    assert code == 2 and "is the drive plugged in" in err
+    assert not gone.parent.exists()

@@ -633,3 +633,38 @@ def test_scrubbed_retail_layout_game_verifies(tmp_path):
     assert g.size < 8 << 20                             # the 6 MB update file was dropped
     r = G.verify_game(g.path)
     assert r.ok, r.message
+
+
+def test_replacing_a_game_never_leaves_the_drive_without_it(tmp_path, monkeypatch):
+    """Putting a new copy of a game on the drive used to delete the old one first; if the
+    new one then failed to move into place, the game was gone. Now the old copy comes back."""
+    from rewii.core.layout import DriveLayout
+    lay = DriveLayout(tmp_path / "drive")
+    lay.root.mkdir()
+    wii = G.install_game(lay, make_wii_iso(tmp_path / "w.iso", "RTST01", "Test"), title="Test")
+    gc = G.install_game(lay, make_gc_iso(tmp_path / "g.iso", "GTST01", "Gc"), title="Gc")
+    before = {wii.path: wii.path.read_bytes(), gc.path: gc.path.read_bytes()}
+
+    def broken_move(*a, **k):
+        raise OSError(5, "Input/output error")
+    monkeypatch.setattr(G, "_replace_files", broken_move)
+    with pytest.raises(OSError):
+        G.install_game(lay, make_wii_iso(tmp_path / "w2.iso", "RTST01", "Test"), title="Test", overwrite=True)
+    monkeypatch.undo()
+    real_replace = os.replace
+
+    def fail_gc_swap(src, dst):
+        if str(dst).endswith("game.iso") and ".rewii-tmp" in str(src):
+            raise OSError(5, "Input/output error")
+        return real_replace(src, dst)
+    monkeypatch.setattr(G.os, "replace", fail_gc_swap)
+    monkeypatch.setattr(G.Path, "replace", lambda self, dst: fail_gc_swap(self, dst))
+    with pytest.raises(OSError):
+        G.install_game(lay, make_gc_iso(tmp_path / "g2.iso", "GTST01", "Gc"), title="Gc", overwrite=True)
+    monkeypatch.undo()
+    for p, data in before.items():
+        assert p.read_bytes() == data                       # the old copy is back, untouched
+    assert not any(".rewii-old" in q.name for q in lay.root.rglob("*"))
+    # and a successful replacement leaves exactly one copy
+    G.install_game(lay, make_wii_iso(tmp_path / "w3.iso", "RTST01", "Test"), title="Test", overwrite=True)
+    assert [q.name for q in (lay.wbfs / "Test [RTST01]").iterdir()] == ["RTST01.wbfs"]

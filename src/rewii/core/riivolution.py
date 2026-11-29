@@ -405,6 +405,46 @@ def _refuse_other_mods_files(plan: list[tuple[Path, Path]], drive_root: Path, re
                            "first if you want this mod instead.")
 
 
+def _same_mod(entry: object, xml_names: list[str]) -> bool:
+    """Is an installed mod (its record entry) the same mod as one with these XML files?
+    Reinstalling or updating a mod replaces it; a different mod that merely came in a
+    zip of the same name must not."""
+    return isinstance(entry, dict) and {x.lower() for x in _strs(entry.get("xmls"))} == \
+        {x.lower() for x in xml_names}
+
+
+def _library_xmls(lib: Path) -> list[str]:
+    """XML file names in a mod's library copy (a zip or a folder)."""
+    names: list[str] = []
+    try:
+        for p in lib.rglob("*"):
+            if p.suffix.lower() == ".xml":
+                names.append(p.name)
+            elif p.suffix.lower() == ".zip":
+                with zipfile.ZipFile(p) as z:
+                    names += [PurePosixPath(n).name for n in z.namelist() if n.lower().endswith(".xml")]
+    except (OSError, zipfile.BadZipFile):
+        pass
+    return names
+
+
+def _unique_mod_name(name: str, rec: dict, xml_names: list[str], settings: Settings | None) -> str:
+    """``name``, or ``name (2)``, ``name (3)``... if a *different* mod already uses it -
+    many mods ship as ``riivolution.zip`` or ``mod.zip``."""
+    lowered = {k.lower(): k for k in rec}
+    candidate, n = name, 1
+    while True:
+        key = lowered.get(candidate.lower())
+        taken_on_drive = key is not None and not _same_mod(rec[key], xml_names)
+        lib = settings.mods_dir / candidate if settings is not None else None
+        taken_in_library = (key is None and lib is not None and lib.exists()
+                            and {x.lower() for x in _library_xmls(lib)} != {x.lower() for x in xml_names})
+        if not taken_on_drive and not taken_in_library:
+            return candidate
+        n += 1
+        candidate = f"{name} ({n})"
+
+
 def install_mod(source: Path, layout: DriveLayout | Path, settings: Settings | None = None, *,
                 name: str | None = None, game_id: str | None = None,
                 overwrite: bool = False) -> InstallResult:
@@ -420,6 +460,7 @@ def install_mod(source: Path, layout: DriveLayout | Path, settings: Settings | N
     """
     layout = DriveLayout.of(layout)
     source, drive_root = Path(source), layout.require_root()
+    explicit_name = name is not None
     name = safe_name(name or source.stem)
     with tempfile.TemporaryDirectory(prefix="rewii-mod-") as td:
         folder = _open_mod(source, Path(td))
@@ -438,6 +479,8 @@ def install_mod(source: Path, layout: DriveLayout | Path, settings: Settings | N
                             + ", ".join(sorted(missing)[:3]))
         plan = _build_plan(layout, base, xml_folder, xml_files, copies)
         rec = _load_record(drive_root)
+        if not explicit_name:
+            name = _unique_mod_name(name, rec, [p.name for p in xml_files], settings)
         _refuse_other_mods_files(plan, drive_root, rec, name)
         placed = _copy_plan(plan, overwrite, drive_root)
         # record what is on the drive before anything else can fail

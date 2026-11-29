@@ -134,13 +134,23 @@ def test_throttling_is_an_error_not_missing(tmp_path, cache):
     serve({})                  # plain 404 everywhere is still "missing"
     rep = covers.fetch_covers(lay, ["RMCE01"], ["cover"], Settings(), wiiflow=False)
     assert rep.results["RMCE01"]["cover"] == "missing" and not rep.errors
+    # ...and is remembered: the next run sends no requests for it at all
+    asked = []
+
+    def counting(req):
+        asked.append(str(req.url))
+        return httpx.Response(404)
+    net.set_client(httpx.Client(transport=httpx.MockTransport(counting)))
+    rep = covers.fetch_covers(lay, ["RMCE01"], ["cover"], Settings(), wiiflow=False)
+    assert rep.results["RMCE01"]["cover"] == "missing" and asked == []
+    # a throttled answer was never remembered as "missing"; refresh asks again anyway
     # a cover found in a later region wins even if an earlier region failed
     def handler2(req):
         if "/US/" in str(req.url):
             return httpx.Response(500)
         return httpx.Response(200, content=PNG) if "/EN/" in str(req.url) else httpx.Response(404)
     net.set_client(httpx.Client(transport=httpx.MockTransport(handler2)))
-    rep = covers.fetch_covers(lay, ["RMCE01"], ["cover"], Settings(), wiiflow=False)
+    rep = covers.fetch_covers(lay, ["RMCE01"], ["cover"], Settings(), wiiflow=False, refresh=True)
     assert rep.results["RMCE01"]["cover"] == "ok"
 
 
@@ -181,3 +191,15 @@ def test_invalid_game_ids_never_reach_urls_or_paths(tmp_path, cache):
             assert p.resolve() != outside
         assert not any(covers.cover_status(lay, g).values())
     assert outside.exists()
+
+
+def test_missing_covers_are_asked_again_after_a_week(tmp_path, cache, monkeypatch):
+    lay = DriveLayout(tmp_path / "usb")
+    lay.root.mkdir(parents=True, exist_ok=True)
+    serve({})
+    covers.fetch_covers(lay, ["RMCE01"], ["cover"], Settings(), wiiflow=False)
+    serve({art("cover", "US", "RMCE01"): PNG})            # GameTDB has added it since
+    real = covers.time.time
+    monkeypatch.setattr(covers.time, "time", lambda: real() + covers.MISSING_RECHECK_SECONDS + 60)
+    rep = covers.fetch_covers(lay, ["RMCE01"], ["cover"], Settings(), wiiflow=False)
+    assert rep.results["RMCE01"]["cover"] == "ok"

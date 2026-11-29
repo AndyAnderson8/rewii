@@ -20,6 +20,25 @@ while the version is 0.x, releases are marked as pre-releases.
   marks such channels "game moved" and has a "Fix moved GameCube channels" button.
 - Building a GameCube channel took about 12 seconds (slow banner compression); it now
   takes well under a second.
+- Putting a new copy of a game on the drive deleted the old copy first, so a failure
+  half-way left neither. The old copy is now moved aside and only removed once the new
+  one is in place; if anything fails it comes back.
+- Two different Riivolution mods that came in zips with the same name (many are just
+  `riivolution.zip`) overwrote each other's record and library copy. The second now gets
+  its own name ("riivolution (2)"); reinstalling the same mod still replaces it.
+- Covers GameTDB doesn't have were asked for again on every run. They are now
+  remembered for a week.
+- On Linux without a graphical admin prompt (pkexec), sudo's password prompt and the app
+  fought over the terminal. ReWii now steps aside while sudo asks. The admin helper also
+  no longer loads Python modules from the current folder.
+- Drives with 4096-byte sectors would have been formatted with a broken layout. ReWii now
+  reads each drive's sector size and explains how to format such a drive instead.
+- `rewii channel --out` created missing folders, which could write the channels onto
+  the computer when the drive wasn't mounted. It now stops if the folder's parent is missing.
+- The HackMii installer files are written atomically, so an unplugged drive can't leave a
+  cut-off `boot.elf`.
+- Downloads check for enough free space before they start.
+- Two cheats with the same name shared their typed-in values; each keeps its own now.
 
 ## [0.1.0] - 2026-11-27
 
