@@ -41,7 +41,7 @@ from typing import Any, Optional
 from collections.abc import Callable, Sequence
 
 from .drives import Drive, human_size, list_drives
-from .fat32 import MAX_SIZE, Fat32Error, FormatResult, format_fat32, normalize_label, plan_fat32
+from .fat32 import MAX_SIZE, SECTOR, Fat32Error, FormatResult, format_fat32, normalize_label, plan_fat32
 from .progress import CancelToken, ProgressFn
 from .errors import ReWiiError
 
@@ -105,7 +105,9 @@ def self_command(args: Sequence[str] = ()) -> list[str]:
     """The command line that starts ReWii again (frozen exe or ``python -m rewii``)."""
     if getattr(sys, "frozen", False):
         return [sys.executable, *args]
-    return [sys.executable, "-m", "rewii", *args]
+    # -P: don't put the current folder on the module path - this runs as admin, and a stray
+    # rewii.py (or any module name) in whatever folder the user is in must not be loaded
+    return [sys.executable, "-P", "-m", "rewii", *args]
 
 
 def helper_args(drive_id: str, label: str = DEFAULT_LABEL,
@@ -218,6 +220,13 @@ def plan_format(drive: Drive, label: str = DEFAULT_LABEL, cluster_size: int = DE
         raise FormatRefused(
             f"{drive.display_name} is an internal drive, not a USB drive. ReWii only erases "
             "USB drives unless you explicitly force it.")
+    if drive.sector_size not in (None, SECTOR) and not _is_image(drive.device):
+        # ReWii's FAT32 layout is written in 512-byte sectors; on a "4Kn" drive every
+        # offset would be wrong and the drive unreadable
+        raise FormatRefused(
+            f"{drive.display_name} uses {drive.sector_size}-byte sectors, which ReWii's formatter "
+            "doesn't support. Format it as FAT32 (MBR, 32 KB clusters) with your computer's own disk "
+            "tool or a tool like Rufus, then use it with ReWii as normal.")
     try:
         lab = normalize_label(label)
     except Fat32Error as e:

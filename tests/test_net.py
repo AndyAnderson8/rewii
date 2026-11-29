@@ -82,3 +82,24 @@ def test_errors_become_neterror(cache):
         net.get_json("https://example.invalid/a")
     serve(b'{"a": 1}')
     assert net.get_json("https://example.invalid/a") == {"a": 1}
+
+
+def test_download_checks_free_space_first(tmp_path, monkeypatch):
+    import errno
+    import shutil
+    from collections import namedtuple
+    import httpx
+    from rewii.core import net
+    served = []
+
+    def handler(req):
+        served.append(1)
+        return httpx.Response(200, headers={"content-length": str(50 * 1024 ** 3)}, content=b"x" * 10)
+    net.set_client(httpx.Client(transport=httpx.MockTransport(handler)))
+    Usage = namedtuple("Usage", "total used free")
+    monkeypatch.setattr(shutil, "disk_usage", lambda p: Usage(10**12, 0, 1024 ** 3))
+    with pytest.raises(OSError) as e:
+        net.download("https://example.invalid/big.zip", tmp_path / "big.zip")
+    assert e.value.errno == errno.ENOSPC
+    assert not any(tmp_path.iterdir())                           # nothing was written
+    net.set_client(None)

@@ -2,16 +2,16 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
+import json
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
-from collections.abc import Iterable
 
 from .config import Settings
 from .disc import disc_info
 from .fileops import write_atomic
-from .forwarder import (BannerBrickRisk, ChannelInfo, ForwarderError, brick_risk, channel_id_for,
-                        make_channel)
-from .ids import platform_guess
+from .forwarder import (BannerBrickRisk, ChannelInfo, ForwarderError, brick_risk, make_channel)
 from .layout import DriveLayout
 from .progress import ProgressFn, Reporter
 
@@ -32,34 +32,127 @@ def channel_problem(platform: str, disc_number: int, game_id: str, on_drive: boo
     return None
 
 
+#: First letters a game channel's title ID may start with, in order of preference.
+#: The first is the usual convention ('U' + ID chars 2-4 for Wii games, as CRAP did);
+#: the others are used only when that ID already belongs to another game. None of them
+#: is a letter Nintendo uses for channels (H system, W WiiWare, C/E/F/J/L/M/N/P/Q/X
+#: Virtual Console, R/S disc channels), and the Wii and GameCube sets don't overlap.
+WII_PREFIXES = ("U", "V", "Y", "Z")
+GC_PREFIXES = ("G", "K", "O", "T")
+_HASH_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+REGISTRY_NAME = "channel-ids.json"
+
+
 def channel_id_of(game_id: str, platform: str = "wii") -> str:
-    """The Wii Menu title ID a game's channel gets ('U'/'G' + ID characters 2-4)."""
-    if platform == "gc":
-        from .gcforwarder import gc_channel_id
-        return gc_channel_id(game_id)
-    return channel_id_for(game_id)
+    """The *preferred* channel ID for a game ('U'/'G' + ID characters 2-4). The ID a
+    channel really gets comes from :func:`assign_channel_id`, which avoids clashes."""
+    return (GC_PREFIXES if platform == "gc" else WII_PREFIXES)[0] + game_id[1:4]
 
 
-def channel_id_collisions(game_ids: Iterable[str | tuple[str, str]]) -> dict[str, list[str]]:
-    """Channel IDs that more than one of these games would get.
+def channel_id_candidates(game_id: str, platform: str = "wii") -> list[str]:
+    """Every channel ID this game may get, best first: the usual one, the same with
+    another first letter, then IDs derived from a hash of the whole game ID."""
+    prefixes = GC_PREFIXES if platform == "gc" else WII_PREFIXES
+    out = [p + game_id[1:4] for p in prefixes]
+    digest = hashlib.sha1(game_id.encode("ascii", "replace")).digest()
+    for i in range(0, len(digest) - 2, 3):
+        tail = "".join(_HASH_ALPHABET[b % len(_HASH_ALPHABET)] for b in digest[i:i + 3])
+        out += [p + tail for p in prefixes]
+    return list(dict.fromkeys(out))
 
-    The channel ID keeps only characters 2-4 of the game ID, so two games that
-    differ in the first letter (or only in the 2-character maker code) collide:
-    installing the second channel replaces the first on the Wii Menu. Returns
-    ``{channel_id: [game_id, ...]}`` for the clashing ones only.
 
-    Items are game IDs, or ``(game_id, platform)`` pairs with platform "wii" or
-    "gc". For a bare ID the platform is guessed from its first letter (G, D and
-    P are GameCube); pass pairs when the platform is known."""
-    groups: dict[str, list[str]] = {}
-    for item in game_ids:
-        gid, platform = item if isinstance(item, tuple) else (item, platform_guess(item))
-        if len(gid) < 4:
-            continue
-        ids = groups.setdefault(channel_id_of(gid, platform), [])
-        if gid not in ids:
-            ids.append(gid)
-    return {chan: ids for chan, ids in groups.items() if len(ids) > 1}
+class ChannelIdRegistry:
+    """Which channel ID each game's channel has, so that
+
+    * two different games never share one (installing the second channel would
+      silently replace the first on the Wii Menu - e.g. Mario Kart Wii RMCE01 and a
+      mod of it, RMCEA2, would both be "UMCE"), and
+    * rebuilding a game's channel always reuses its ID, so the new channel replaces
+      the old one instead of appearing next to it.
+
+    Kept in the library's Channels folder (``channel-ids.json``: game ID -> channel ID).
+    Channels that already exist - in the library or the drive's wad/ folder, even ones
+    built before the registry or by other tools - are taken into account too."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = Path(path)
+        self.ids: dict[str, str] = {}
+        try:
+            data = json.loads(self.path.read_text("utf-8"))
+            if isinstance(data, dict):
+                self.ids = {str(k): str(v) for k, v in data.items()
+                            if isinstance(k, str) and isinstance(v, str) and len(v) == 4}
+        except (OSError, ValueError):
+            pass
+
+    @classmethod
+    def for_settings(cls, settings: Settings) -> "ChannelIdRegistry":
+        return cls(settings.channels_dir / REGISTRY_NAME)
+
+    def learn_from_wads(self, *folders: Path) -> dict[str, Optional[str]]:
+        """Note the IDs of channel WADs that already exist. Returns channel ID -> the
+        game it boots (None when that can't be told, e.g. not a game channel).
+
+        Cheap: only each WAD's header is read; a WAD's loader is decrypted (to see which
+        game it boots) only when its channel ID isn't already in the registry."""
+        from .forwarder import channel_game_id, read_wad_header
+        known = {cid: gid for gid, cid in self.ids.items()}
+        seen: dict[str, Optional[str]] = {}
+        for folder in folders:
+            try:
+                wads = [p for p in folder.iterdir() if p.is_file() and p.suffix.lower() == ".wad"]
+            except OSError:
+                continue
+            for w in sorted(wads):
+                hdr = read_wad_header(w)
+                if hdr is None or not hdr.is_channel:
+                    continue
+                cid = hdr.title_ascii
+                if len(cid) != 4 or cid in seen:
+                    continue
+                if cid in known:
+                    seen[cid] = known[cid]
+                    continue
+                gid = channel_game_id(w) if hdr.num_contents >= 2 else None
+                seen[cid] = gid
+                if gid and gid not in self.ids:
+                    self.ids[gid] = cid
+                    known[cid] = gid
+        return seen
+
+    def assign(self, game_id: str, platform: str = "wii",
+               other_wads: Optional[dict[str, Optional[str]]] = None) -> str:
+        """This game's channel ID: the one it already has, else the first free candidate.
+        ``other_wads`` are IDs seen in existing WADs (see :meth:`learn_from_wads`)."""
+        if game_id in self.ids:
+            return self.ids[game_id]
+        taken = {cid for gid, cid in self.ids.items() if gid != game_id}
+        taken |= {cid for cid, gid in (other_wads or {}).items() if gid != game_id}
+        for cid in channel_id_candidates(game_id, platform):
+            if cid not in taken:
+                self.ids[game_id] = cid
+                return cid
+        raise ForwarderError(f"no free channel ID left for {game_id}")
+
+    def save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        write_atomic(self.path, json.dumps(dict(sorted(self.ids.items())), indent=1).encode("utf-8"))
+
+
+def assign_channel_id(settings: Settings, game_id: str, platform: str = "wii",
+                      layout: DriveLayout | Path | None = None) -> str:
+    """The channel ID to build this game's channel with (recorded right away, so the
+    next game can't take it). See :class:`ChannelIdRegistry`."""
+    reg = ChannelIdRegistry.for_settings(settings)
+    folders = [settings.channels_dir]
+    if layout is not None:
+        lay = DriveLayout.of(layout)
+        if lay.connected():
+            folders.append(lay.wad)
+    seen = reg.learn_from_wads(*folders)
+    cid = reg.assign(game_id, platform, seen)
+    reg.save()
+    return cid
 
 
 def cover_for_channel(game_id: str, lang: str = "EN") -> bytes | None:
@@ -125,8 +218,9 @@ def build_channel(game_path: Path, settings: Settings, *, layout: DriveLayout | 
             rep.note("Getting the cover art")
             cov = cover_for_channel(di.game_id, settings.cover_lang)
         rep.note("Building the channel")
+        cid = assign_channel_id(settings, di.game_id, "wii", layout)
         return make_channel(game_path, settings.channels_dir, style=settings.forwarder_style,
-                            cover_png=cov, title=title, fat=fat, cert_chain=cert_chain)
+                            cover_png=cov, title=title, fat=fat, cert_chain=cert_chain, channel_id=cid)
     assert layout is not None
     from .gcforwarder import get_nintendont_dol, make_gc_channel
     if nintendont is None:
@@ -136,5 +230,98 @@ def build_channel(game_path: Path, settings: Settings, *, layout: DriveLayout | 
     year = str(getattr(info, "year", "") or "")
     synopsis = getattr(info, "synopsis", "") or ""
     rep.note("Building the channel")
+    cid = assign_channel_id(settings, di.game_id, "gc", layout)
     return make_gc_channel(game_path, layout, settings.channels_dir, title=title, publisher=publisher,
-                           year=year, synopsis=synopsis, nintendont=nintendont, cert_chain=cert_chain)
+                           year=year, synopsis=synopsis, nintendont=nintendont, cert_chain=cert_chain,
+                           channel_id=cid)
+
+
+# --------------------------------------------------------------------------- moved GameCube games
+@dataclass
+class MovedChannel:
+    """A GameCube channel whose game is no longer where the channel looks for it
+    (renamed or moved after the channel was made). Such a channel shows on the Wii
+    Menu but doesn't start the game."""
+    wads: list[Path]                 # the channel's WAD files (library and/or drive wad/)
+    game_id: str
+    old_path: str                    # where the channel looks (drive-relative)
+    game: Optional[Any] = None       # where the game is now (games.Game), or None if it's gone
+
+    @property
+    def can_rebuild(self) -> bool:
+        return self.game is not None
+
+
+def find_moved_gamecube_channels(settings: Settings, layout: DriveLayout | Path,
+                                 games: Optional[list[Any]] = None) -> list[MovedChannel]:
+    """GameCube channels (in the library or the drive's ``wad/``) whose game isn't at the
+    path the channel was built with. ``games`` = the drive's games, if already scanned."""
+    from .forwarder import gamecube_channel_path
+    from . import games as G
+    lay = DriveLayout.of(layout)
+    if not lay.connected():
+        return []
+    found: dict[str, MovedChannel] = {}
+    folders = [settings.channels_dir, lay.wad]
+    for folder in folders:
+        try:
+            wads = sorted(folder.glob("*.wad")) + sorted(folder.glob("*.WAD"))
+        except OSError:
+            continue
+        for w in dict.fromkeys(wads):
+            target = gamecube_channel_path(w)
+            if target is None:
+                continue
+            gid, rel = target
+            if (lay.root / rel.lstrip("/")).is_file():
+                continue
+            mc = found.setdefault(gid, MovedChannel([], gid, rel))
+            mc.wads.append(w)
+    if not found:
+        return []
+    drive_games = games if games is not None else G.scan_drive(lay)
+    for gid, mc in found.items():
+        mc.game = next((g for g in drive_games if g.game_id == gid and g.disc_number == 0
+                        and not g.is_wii and not g.problem), None)
+    return sorted(found.values(), key=lambda m: m.game_id)
+
+
+def rebuild_moved_channels(settings: Settings, layout: DriveLayout | Path, moved: list[MovedChannel],
+                           info: Any = None, progress: ProgressFn | None = None,
+                           cancel: Any = None) -> tuple[list[ChannelInfo], list[str]]:
+    """Rebuild each moved channel for the game's current location and put it in the drive's
+    ``wad/``. The channel keeps its ID, so installing it with YAWMME replaces the broken
+    one on the Wii Menu. The old WAD files are removed. ``info``: game ID -> GameTDB entry.
+
+    Returns ``(rebuilt, problems)``; one failure doesn't stop the rest."""
+    from . import wad as W
+    from .progress import Cancelled
+    lay = DriveLayout.of(layout)
+    todo = [m for m in moved if m.can_rebuild]
+    rep = Reporter(progress, cancel, total=len(todo), unit="steps")
+    built: list[ChannelInfo] = []
+    problems = [f"{m.game_id}: the game isn't on the drive any more, so its channel can't be fixed "
+                "(put the game back on the drive, or uninstall the channel)" for m in moved if not m.can_rebuild]
+    for m in todo:
+        game = m.game
+        assert game is not None
+        rep.note(f"Rebuilding the channel for {game.title}")
+        try:
+            ci = build_channel(game.path, settings, layout=lay, title=game.title,
+                               info=info(m.game_id) if info else None)
+            W.stage_wads(lay, [ci.path], settings=settings)
+            for old in m.wads:
+                if old.resolve() == ci.path.resolve():
+                    continue
+                with contextlib.suppress(OSError):
+                    if old.parent.resolve() == lay.wad.resolve():
+                        W.unstage(lay, [old])
+                    elif old.parent.resolve() == settings.channels_dir.resolve():
+                        old.unlink()
+            built.append(ci)
+        except Cancelled:
+            raise
+        except Exception as e:  # noqa: BLE001 - reported per game
+            problems.append(f"{game.title}: {e}")
+        rep.advance(1)
+    return built, problems

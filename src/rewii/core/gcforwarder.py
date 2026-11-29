@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+from . import lz77 as fast_lz77
 from .disc import open_disc, parse_fst, parse_header
 from .disc import DiscError
 from .layout import DriveLayout
@@ -52,7 +53,9 @@ MAX_GC_BANNER = 1024 * 1024             # a real opening.bnr is 6.5-8 KiB
 
 
 def gc_channel_id(game_id: str) -> str:
-    """Channel title ID for a GameCube game: 'G' + the game ID's 2nd-4th characters."""
+    """The usual channel title ID for a GameCube game: 'G' + the game ID's 2nd-4th
+    characters (channels built through ``channels.build_channel`` get a registered,
+    unique ID instead - see ``channels.ChannelIdRegistry``)."""
     return "G" + game_id[1:4]
 
 
@@ -212,8 +215,7 @@ def _imd5_unwrap(data: bytes) -> bytes:
 
 
 def _imd5_wrap(raw: bytes) -> bytes:
-    from libWiiPy.archive import lz77
-    comp = lz77.compress_lz77(raw, 1)
+    comp = fast_lz77.compress(raw)     # libWiiPy's takes ~6 s per part
     return b"IMD5" + struct.pack(">I", len(comp)) + bytes(8) + hashlib.md5(comp).digest() + comp
 
 
@@ -365,8 +367,11 @@ def build_gc_banner(title: str, banner: GcBanner | None, *, publisher: str = "",
 # --------------------------------------------------------------------------- WAD
 def make_gc_channel(game_path: Path, layout: DriveLayout | Path, out_dir: Path, *, title: str | None = None,
                     publisher: str = "", year: str = "", synopsis: str = "",
-                    nintendont: bytes, cert_chain: bytes) -> ChannelInfo:
+                    nintendont: bytes, cert_chain: bytes, channel_id: str | None = None) -> ChannelInfo:
     """Build a channel for a GameCube game that is already on the drive at ``game_path``.
+
+    ``channel_id``: the 4-character title ID to use (default: the usual 'G' + ID
+    characters 2-4; ``channels.build_channel`` passes a unique registered one).
 
     ``nintendont`` is Nintendont's boot.dol (:func:`get_nintendont_dol`) and
     ``cert_chain`` Nintendo's certificate chain; nothing here touches the network.
@@ -401,7 +406,7 @@ def make_gc_channel(game_path: Path, layout: DriveLayout | Path, out_dir: Path, 
     gct = layout.codes / f"{gid}.gct"
     dol = build_gc_dol(nintendont, rel, gid, base_cfg, f"/{layout.codes.name}/{gid}.gct" if gct.is_file() else None)
     banner = build_gc_banner(title, gb, publisher=publisher, year=year, game_id=gid, synopsis=synopsis)
-    chan = gc_channel_id(gid)
+    chan = channel_id or gc_channel_id(gid)
     wad = build_wad(banner, dol, gid, cert_chain=cert_chain, channel_id=chan, ios=IOS58, access_rights=TMD_ACCESS_AHB_DVD)
     out = save_channel(wad, out_dir, title, chan, gid)
     return ChannelInfo(gid, title, chan, "gamecube", out, len(wad))

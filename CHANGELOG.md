@@ -5,6 +5,54 @@ while the version is 0.x, releases are marked as pre-releases.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-11-28
+
+### Fixed
+- Two games whose IDs share characters 2–4 (for example Mario Kart Wii `RMCE01` and a
+  mod of it, `RMCEA2`) got the same channel ID, so installing one channel replaced the
+  other on the Wii Menu. Every game now gets a channel ID no other game in the library
+  uses: the usual one when it's free (`UMCE`), otherwise the next free one (`VMCE`...).
+  A game keeps its ID when its channel is rebuilt, and channels that already exist in
+  the library or the drive's `wad/` folder keep theirs.
+- Renaming or moving a GameCube game broke its Wii Menu channel without any sign (the
+  channel opens the game by its folder). Now, after a rename, "Fix drive layout", a
+  drive health fix, `rewii games fix-layout` or `rewii health --fix`, ReWii rebuilds the
+  affected channels for the game's new place, with the same channel ID, and puts them
+  in `wad/` - installing them with YAWMME replaces the broken ones. The Channels screen
+  marks such channels "game moved" and has a "Fix moved GameCube channels" button.
+- Building a GameCube channel took about 12 seconds (slow banner compression); it now
+  takes well under a second.
+- Putting a new copy of a game on the drive deleted the old copy first, so a failure
+  half-way left neither. The old copy is now moved aside and only removed once the new
+  one is in place; if anything fails it comes back.
+- Two different Riivolution mods that came in zips with the same name (many are just
+  `riivolution.zip`) overwrote each other's record and library copy. The second now gets
+  its own name ("riivolution (2)"); reinstalling the same mod still replaces it.
+- Covers GameTDB doesn't have were asked for again on every run. They are now
+  remembered for a week.
+- On Linux without a graphical admin prompt (pkexec), sudo's password prompt and the app
+  fought over the terminal. ReWii now steps aside while sudo asks. The admin helper also
+  no longer loads Python modules from the current folder.
+- Drives with 4096-byte sectors would have been formatted with a broken layout. ReWii now
+  reads each drive's sector size and explains how to format such a drive instead.
+- `rewii channel --out` created missing folders, which could write the channels onto
+  the computer when the drive wasn't mounted. It now stops if the folder's parent is missing.
+- The HackMii installer files are written atomically, so an unplugged drive can't leave a
+  cut-off `boot.elf`.
+- Downloads check for enough free space before they start.
+- Two cheats with the same name shared their typed-in values; each keeps its own now.
+- On Windows and macOS, reading games off a drive that still uses the old WBFS
+  partition format (to move them to the FAT32 layout) failed, because raw disks there
+  only allow reads in whole sectors. Raw reads are now always sector-aligned.
+- Listing channels and finding moved GameCube channels unpacked and decrypted every WAD
+  in the library and `wad/` folder each time. ReWii now reads only each WAD's header and
+  opens the loader only for channels it doesn't already know.
+- Riivolution mods whose XML uses `{$__region}`, `{$__gameid}`, `{$__maker}` or option
+  `<param>` values in file paths (Newer Super Mario Bros. Wii, CTGP-style packs) could be
+  installed without those files and with no warning. ReWii now works out every path the
+  target games can use, copies what the mod ships, and warns only when none of them are
+  in it. Save-game and DLC folders are no longer reported as missing files.
+
 ## [0.1.0] - 2026-11-27
 
 First release. **Pre-release:** everything is tested automatically on Windows, macOS
@@ -41,5 +89,6 @@ Single-file apps for Windows (x86-64), macOS (Apple silicon and Intel) and Linux
 (x86-64). `SHA256SUMS.txt` lists their checksums. On macOS the first launch needs
 right-click → Open (the app isn't signed).
 
-[Unreleased]: https://github.com/AndyAnderson8/rewii/compare/v0.1.0...dev
+[Unreleased]: https://github.com/AndyAnderson8/rewii/compare/v0.1.1...dev
+[0.1.1]: https://github.com/AndyAnderson8/rewii/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/AndyAnderson8/rewii/releases/tag/v0.1.0

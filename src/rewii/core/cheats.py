@@ -26,7 +26,7 @@ import re
 import struct
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 from collections.abc import Mapping, Sequence
 
 from . import config, net
@@ -282,16 +282,22 @@ def load_cheats(layout: DriveLayout, game_id: str) -> Optional[CheatFile]:
         return None
 
 
-def gct_bytes(cheats: Sequence[Cheat],
-              values: Optional[Mapping[str, Mapping[str, str | int]]] = None) -> bytes:
-    """GCT image for ``cheats``. ``values`` maps cheat name -> placeholder values."""
+# position (int) or cheat name (str) -> {placeholder letter: value}
+ValueMap = Mapping[Any, Mapping[str, Any]]
+
+
+def gct_bytes(cheats: Sequence[Cheat], values: Optional[ValueMap] = None) -> bytes:
+    """GCT image for ``cheats``. ``values`` gives each cheat's placeholder values, keyed
+    by its position in ``cheats`` (or, for older callers, by name - which can't tell
+    apart two cheats that share a name)."""
     values = values or {}
-    body = b"".join(c.to_bytes(values.get(c.name)) for c in cheats)
+    body = b"".join(c.to_bytes(values[pos] if pos in values else values.get(c.name))
+                    for pos, c in enumerate(cheats))
     return GCT_HEADER + body + GCT_FOOTER
 
 
 def build_gct(layout: DriveLayout, game_id: str, cheats: Sequence[Cheat],
-              values: Optional[Mapping[str, Mapping[str, str | int]]] = None, *,
+              values: Optional[ValueMap] = None, *,
               wiiflow: Optional[bool] = None) -> Path:
     """Write ``codes/<ID>.gct`` (and WiiFlow's ``wiiflow/codes/gct/<ID>.gct``) from the
     selected cheats. Raises :class:`CheatError` for missing placeholder values.

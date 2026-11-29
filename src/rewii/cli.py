@@ -215,6 +215,10 @@ def cmd_channel(a: Any) -> int:
     drive = _drive_at(a.drive) if a.drive else None
     drive_root = drive.root if drive else None
     out = Path(a.out).expanduser() if a.out else None
+    if out is not None and not out.parent.is_dir():
+        # --out is usually a folder on the Wii drive: if the drive isn't mounted, creating the
+        # whole path would quietly write the channels onto this computer instead
+        raise CliError(f"{out.parent} doesn't exist - is the drive plugged in?", 2)
     info_db = _title_db(s)
     rc = 0
     for p in a.files:
@@ -225,7 +229,7 @@ def cmd_channel(a: Any) -> int:
             ci = build_channel(Path(p), s, layout=drive, title=info.title if info else None,
                                info=info, fat=not a.wbfs_partition)
             if out is not None:
-                out.mkdir(parents=True, exist_ok=True)
+                out.mkdir(exist_ok=True)
                 dest = out / ci.path.name
                 if dest.resolve() != ci.path.resolve():
                     # --out is often the USB drive: copy under a temp name and swap it in, so
@@ -242,13 +246,34 @@ def cmd_channel(a: Any) -> int:
     return rc
 
 
+def _fix_moved_channels(lay: DriveLayout, settings: Settings) -> int:
+    """GameCube channels open their game by its folder path: after games were moved,
+    rebuild the channels that now look in the old place. Returns the number of problems."""
+    from .core import channels as CH
+    moved = CH.find_moved_gamecube_channels(settings, lay)
+    if not moved:
+        return 0
+    db = _title_db(settings) if any(m.can_rebuild for m in moved) else None
+    built, problems = CH.rebuild_moved_channels(settings, lay, moved,
+                                                (lambda gid: db.get(gid)) if db else None)
+    for c in built:
+        print(f"rebuilt channel {c.path.name} ({c.channel_id}) and put it in wad/ - "
+              "install it with YAWMME to replace the old one")
+    for p in problems:
+        print(f"channel not fixed: {p}", file=sys.stderr)
+    return len(problems)
+
+
 def cmd_normalize(a: Any) -> int:
     from .core.games import normalize_drive
+    s = Settings.load()
+    lay = _drive(a)
     # the same titles "games add" uses (GameTDB when available), so folder names agree
-    msgs = normalize_drive(_drive(a), _titles(Settings.load()))
+    msgs = normalize_drive(lay, _titles(s))
     for m in msgs:
         print(m)
-    return 1 if any(m.startswith("skipped") for m in msgs) else 0
+    bad = _fix_moved_channels(lay, s) if any(m.startswith("moved") for m in msgs) else 0
+    return 1 if bad or any(m.startswith("skipped") for m in msgs) else 0
 
 
 def cmd_migrate(a: Any) -> int:
@@ -326,6 +351,8 @@ def cmd_health(a: Any) -> int:
                     raise
                 failed += 1
                 print(f"  {health.NOT_FIXED} {_say(e, lay)}", file=sys.stderr)
+        if any(f.fix_id == health.Fix.MOVE_GC_GAME for f in findings):
+            failed += _fix_moved_channels(lay, Settings.load())
         findings = health.check(lay, drv)      # the exit code describes the drive as it is now
         left = [f for f in findings if f.severity == "error"]
         print(f"After fixing: {len(findings)} finding(s) left, {len(left)} of them errors."

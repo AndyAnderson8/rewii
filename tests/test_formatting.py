@@ -205,3 +205,27 @@ def test_post_write_step_failure_does_not_fail_the_format(monkeypatch):
         return subprocess.CompletedProcess(cmd, 0, "", "")
 
     assert execute_plan(plan, plan.drive.id, runner=runner, lister=lambda: [usb()]) == "ok"
+
+
+def test_drives_with_4k_sectors_are_refused():
+    with pytest.raises(FormatRefused, match="4096-byte sectors"):
+        plan_format(usb(sector_size=4096), platform="linux")
+    assert plan_format(usb(sector_size=512), platform="linux")
+    assert plan_format(usb(sector_size=None), platform="linux")      # unknown: as before
+
+
+def test_sector_size_is_read_on_every_os():
+    from rewii.core.drives import parse_lsblk, parse_windows
+    doc = {"blockdevices": [{"name": "sdb", "path": "/dev/sdb", "size": 10**10, "type": "disk",
+                             "tran": "usb", "rm": True, "log-sec": 4096}]}
+    assert parse_lsblk(doc)[0].sector_size == 4096
+    win = {"disks": [{"Number": 2, "FriendlyName": "Stick", "Size": 10**10, "BusType": "USB",
+                      "PartitionStyle": "MBR", "LogicalSectorSize": 512}],
+           "partitions": [], "volumes": [], "systemdrive": "C:"}
+    assert parse_windows(win)[0].sector_size == 512
+
+
+def test_elevated_helper_never_loads_modules_from_the_current_folder(monkeypatch):
+    monkeypatch.setattr(fm.sys, "frozen", False, raising=False)
+    cmd = fm.self_command(["format-drive"])
+    assert cmd[1:4] == ["-P", "-m", "rewii"]

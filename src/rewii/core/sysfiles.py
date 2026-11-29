@@ -22,7 +22,7 @@ from typing import Optional
 
 from . import net
 from . import config
-from .fileops import copy_atomic, is_temp_name, part_path
+from .fileops import copy_atomic, is_temp_name, part_path, write_atomic
 from .layout import APPS_DIR, DriveLayout
 from .progress import CancelToken, ProgressFn
 from .errors import ReWiiError
@@ -75,9 +75,13 @@ def stage_hackmii(layout: DriveLayout, progress: ProgressFn | None = None,
     dest = layout.app_dir("hackmii_installer")
     dest.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(io.BytesIO(data)) as zf:
-        (dest / "boot.elf").write_bytes(zf.read("hackmii_installer_v1.2/boot.elf"))
-        (dest / "README.txt").write_bytes(zf.read("hackmii_installer_v1.2/README.txt"))
-    (dest / "meta.xml").write_text(HACKMII_META, "utf-8")
+        files = {"boot.elf": zf.read("hackmii_installer_v1.2/boot.elf"),
+                 "README.txt": zf.read("hackmii_installer_v1.2/README.txt")}
+    files["meta.xml"] = HACKMII_META.encode("utf-8")
+    # each file goes in under a temp name and is renamed into place, so an unplugged or
+    # full drive never leaves a cut-off boot.elf that the Homebrew Channel would try to run
+    for name, blob in files.items():
+        write_atomic(dest / name, blob, fsync=True)
     return dest
 
 

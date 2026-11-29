@@ -67,9 +67,10 @@ def asset(name: str) -> bytes:
 
 
 def channel_id_for(game_id: str) -> str:
-    """Title ID of a Wii game's channel: 'U' + the game ID's 2nd-4th characters.
-    Two games that differ only in the first letter share one (see
-    :func:`rewii.core.channels.channel_id_collisions`)."""
+    """The usual title ID of a Wii game's channel: 'U' + the game ID's 2nd-4th
+    characters. Games that share those characters would clash, so channels built
+    through :func:`rewii.core.channels.build_channel` get a registered, unique ID
+    instead (see :class:`rewii.core.channels.ChannelIdRegistry`)."""
     return "U" + game_id[1:4]
 
 
@@ -352,8 +353,13 @@ def save_channel(wad: bytes, out_dir: Path, title: str, channel_id: str, game_id
 
 def make_channel(game_path: Path, out_dir: Path, *, style: str = "cover", fat: bool = True,
                  cover_png: bytes | None = None, allow_risky: bool = False,
-                 title: str | None = None, cert_chain: bytes) -> ChannelInfo:
+                 title: str | None = None, cert_chain: bytes,
+                 channel_id: str | None = None) -> ChannelInfo:
     """Build a channel WAD for a Wii game image (WBFS/ISO/CISO).
+
+    ``channel_id`` is the 4-character title ID to give the channel (default: the
+    usual 'U' + ID characters 2-4; pass a unique one from
+    :func:`rewii.core.channels.assign_channel_id`).
 
     ``title`` (e.g. from GameTDB) is only used for the output file name. Works
     offline: the cover art and the certificate chain are passed in (see
@@ -375,9 +381,10 @@ def make_channel(game_path: Path, out_dir: Path, *, style: str = "cover", fat: b
     except DiscError as e:
         raise ForwarderError(f"{Path(game_path).name} can't be read: {e}") from e
     dol = build_loader_dol(gid, fat=fat, style=style, cover_png=cover_png)
-    wad = build_wad(banner, dol, gid, cert_chain=cert_chain)
-    out = save_channel(wad, out_dir, title, channel_id_for(gid), gid)
-    return ChannelInfo(gid, title, channel_id_for(gid), style, out, len(wad))
+    chan = channel_id or channel_id_for(gid)
+    wad = build_wad(banner, dol, gid, cert_chain=cert_chain, channel_id=chan)
+    out = save_channel(wad, out_dir, title, chan, gid)
+    return ChannelInfo(gid, title, chan, style, out, len(wad))
 
 
 # --------------------------------------------------------------------------- verify
@@ -443,6 +450,53 @@ def verify_wad(path: Path) -> tuple[bool, str]:
 MAX_LOADER_DOL = 16 * 1024 * 1024       # a forwarder's loader is 1-2 MB; anything huge isn't one
 
 
+@dataclass
+class WadHeader:
+    """What a WAD's small header, ticket and TMD say - read without touching its contents."""
+    title_id: str            # 16 hex digits
+    ios: int                 # TMD system version (low word = IOS number)
+    access_rights: int
+    num_contents: int
+
+    @property
+    def title_ascii(self) -> str:
+        return bytes.fromhex(self.title_id[8:]).decode("ascii", "replace")
+
+    @property
+    def is_channel(self) -> bool:
+        return self.title_id[:8] == "00010001"
+
+    @property
+    def looks_like_gamecube_channel(self) -> bool:
+        """IOS58 + AHB access: how ReWii builds GameCube channels (a cheap first filter)."""
+        from .gcforwarder import IOS58, TMD_ACCESS_AHB_DVD
+        return self.is_channel and self.ios == IOS58 and self.access_rights == TMD_ACCESS_AHB_DVD
+
+
+def read_wad_header(path: Path) -> Optional[WadHeader]:
+    """The few fields ReWii needs to sort WADs, from the first few KiB of the file.
+    None if it isn't a readable WAD."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(0x20)
+            if len(head) < 0x20:
+                return None
+            hsz, _t, _v, csz, _r, tsz, msz, _dsz, _fsz = struct.unpack(">I2sHIIIIII", head)
+            if hsz != 0x20 or tsz > 0x10000 or msz > MAX_TMD_BYTES:
+                return None
+            pos = _align(_align(hsz, 64) + csz, 64)
+            f.seek(pos)
+            tik = f.read(tsz)
+            f.seek(_align(pos + tsz, 64))
+            tmd = f.read(min(msz, 0x1E4))
+    except OSError:
+        return None
+    if len(tik) < 0x2A4 or len(tmd) < 0x1E4:
+        return None
+    return WadHeader(tik[0x1DC:0x1E4].hex(), struct.unpack(">Q", tmd[0x184:0x18C])[0],
+                     struct.unpack(">I", tmd[0x1D8:0x1DC])[0], struct.unpack(">H", tmd[0x1DE:0x1E0])[0])
+
+
 def read_wad_content(path: Path, position: int, max_size: int = MAX_LOADER_DOL) -> Optional[bytes]:
     """Decrypt ONE content of a WAD file (the ``position``-th in the TMD), reading only
     the header, ticket, TMD and that content - not the whole file. None if the WAD has
@@ -489,15 +543,45 @@ def read_wad_content(path: Path, position: int, max_size: int = MAX_LOADER_DOL) 
     return None
 
 
+NIN_CFG_MAGIC = b"\x01\x07\x0c\xf6"
+
+
+def gamecube_channel_path(path: Path) -> Optional[tuple[str, str]]:
+    """``(game_id, game path on the drive)`` for a GameCube channel ReWii built (the path
+    Nintendont is told to boot, e.g. ``/games/Title [GKYE01]/game.iso``); None for any
+    other WAD. Only WADs that look like ReWii GameCube channels are decrypted at all."""
+    hdr = read_wad_header(Path(path))
+    if hdr is None or not hdr.looks_like_gamecube_channel:
+        return None
+    try:
+        dol = read_wad_content(Path(path), 1)
+        if dol is None:
+            return None
+        raw = read_argv_raw(dol)
+        j = raw.find(NIN_CFG_MAGIC)
+        if j < 0:
+            return None
+        game_path = raw[j + 20:j + 275].split(b"\0")[0].decode("utf-8", "replace")
+        gid = _game_id_from_loader(dol)
+        return (gid, game_path) if gid and game_path else None
+    except Exception:  # noqa: BLE001 - not one of our GameCube channels
+        return None
+
+
 def channel_game_id(path: Path) -> Optional[str]:
     """Which game a ReWii/CRAP channel boots (reads the patched loader, the WAD's
     second content - only that one is read and decrypted). None if it isn't one."""
     try:
         dol = read_wad_content(Path(path), 1)
-        if dol is None:
-            return None
+        return _game_id_from_loader(dol) if dol is not None else None
+    except Exception:  # noqa: BLE001 - whatever it is, it isn't one of our channels
+        return None
+
+
+def _game_id_from_loader(dol: bytes) -> Optional[str]:
+    try:
         raw = read_argv_raw(dol)               # GameCube channel: Nintendont autoboot config
-        j = raw.find(b"\x01\x07\x0c\xf6")
+        j = raw.find(NIN_CFG_MAGIC)
         if j >= 0:
             m = BRACKETED_ID_BYTES_RE.search(raw[j + 20:j + 275])
             return m.group(1).decode() if m else raw[j + 536:j + 540].decode("ascii", "replace")

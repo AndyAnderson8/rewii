@@ -1,6 +1,6 @@
 [project]
 name = "rewii"
-version = "0.1.0"
+version = "0.1.1"
 description = "All-in-one toolkit for softmodded Wiis: games, channels, homebrew, saves, backups."
 readme = "README.md"
 license = "GPL-3.0-or-later"

@@ -151,16 +151,6 @@ def test_duplicate_copies_get_their_own_rows():
     assert not next(r for r in rows if r.any.game_id == "RBBE01").duplicate
 
 
-def test_channel_id_collision_warning():
-    from rewii.tui.panes._channels import collision_warning
-    a, b, c = (_game("RMCE01", "/d/a", "drive", "Kart"), _game("SMCE01", "/d/b", "drive", "Other"),
-               _game("RZZE01", "/d/c", "drive", "Lonely"))
-    w = collision_warning([a], [a, b, c])
-    assert "Kart" in w and "Other" in w and "Lonely" not in w
-    assert collision_warning([c], [a, b, c]) == ""       # a clash between games not being made is not shown
-    assert collision_warning([c], []) == ""
-
-
 async def test_delete_failure_is_reported_not_fatal(tmp_path, monkeypatch):
     drive_game(tmp_path, "RAAE01", "Alpha")
 
@@ -336,7 +326,8 @@ async def test_cheatpicker_two_placeholder_cheats_keep_typed_values(tmp_path):
         assert [b.value for b in scr.query(Input)] == ["63", "1F4"]
         scr.query_one("#save", Button).press()
         await closed(pilot)
-    assert got == [([0, 1, 2], {"Inf lives": {"X": "63"}, "Speed": {"Y": "1F4"}})]
+    # values are keyed by position in the selection (two cheats may share a name)
+    assert got == [([0, 1, 2], {0: {"X": "63"}, 1: {"Y": "1F4"}})]
     assert app.return_code in (None, 0)
 
 
@@ -589,3 +580,26 @@ async def test_backups_list_newest_first_and_errors_are_plain(tmp_path):
                        str(tmp_path / "drive" / "wad" / "x.wad.rewii-part"))
         msg = pane.explain(Wd.JobFailed(full, ""))
         assert msg.startswith("The drive is full") and "Errno" not in msg and "rewii-part" not in msg
+
+
+async def test_sudo_password_prompt_gets_the_terminal(tmp_path, monkeypatch):
+    """Without a graphical admin prompt (pkexec), sudo asks in the terminal: the app must
+    step aside (suspend) while it does, instead of drawing over the prompt."""
+    import contextlib
+    from rewii.core import formatting as FM
+    app = make_app(tmp_path)
+    calls = []
+    async with app.run_test(size=SIZE) as pilot:
+        pane = app.pane("drive")
+
+        @contextlib.contextmanager
+        def fake_suspend():
+            calls.append("suspended")
+            yield
+            calls.append("resumed")
+        monkeypatch.setattr(app, "suspend", fake_suspend)
+        monkeypatch.setattr(FM, "run_elevated", lambda args, wait=True: calls.append("sudo") or 0)
+        d = DR.Drive(id="sdb:X:1", device="/dev/sdb", size=10**10, removable=True, is_usb=True)
+        assert await pane._format_in_terminal(d) is True
+        assert calls == ["suspended", "sudo", "resumed"]
+        await settle(pilot)
