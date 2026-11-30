@@ -20,7 +20,7 @@ from ...core.layout import DriveLayout
 from ...core.progress import UNIT_STEPS, Cancelled, Reporter
 from ..base import FAILED, Pane, titles
 from ..widgets import MarkTable, human_size
-from ._channels import build_channels, offer_moved_channel_rebuild
+from ._channels import build_channels
 
 GAME_EXTS = set(PICKABLE_EXTS)
 
@@ -116,11 +116,9 @@ def build_rows(games: list[G.Game], wads: list[W.WadInfo] | None = None,
 class GamesPane(Pane):
     BINDINGS = [
         ("a", "add", "Add games"),
-        ("delete", "remove", "Remove"),
-        ("w", "channel", "Make channel"),
+        ("delete", "remove", "Delete"),
+        ("w", "channel", "Make channels"),
         ("v", "verify", "Verify"),
-        ("c", "covers", "Covers"),
-        ("h", "cheats", "Cheats"),
     ]
 
     def __init__(self, **kw: Any) -> None:
@@ -136,20 +134,14 @@ class GamesPane(Pane):
 
     def compose(self) -> ComposeResult:
         yield Label("Games", classes="title")
-        yield Static("The games on the Wii's drive, and their channels for the Wii Menu. Space ticks "
-                     "several; the buttons act on the ticked rows (or the highlighted one). Enter shows "
-                     "details. Covers use every game when nothing is ticked.", classes="hint")
+        yield Static("The games on the Wii's drive, and their channels for the Wii Menu. Tick games with "
+                     "the boxes (the one at the top ticks all), then use the buttons. Click a game (or "
+                     "press Enter) for its details and cheats.", classes="hint")
         with Horizontal(classes="toolbar"):
             yield Button("Add games…", id="add", variant="primary")
-            yield Button("Add WADs…", id="addwads")
-            yield Button("Make channel…", id="channel")
-            yield Button("Remove…", id="remove")
-            yield Button("Rename…", id="rename")
-        with Horizontal(classes="toolbar"):
-            yield Button("Covers", id="covers")
-            yield Button("Cheats…", id="cheats")
-            yield Button("Verify", id="verify")
-            yield Button("Details", id="details")
+            yield Button("Make channels", id="channel", disabled=True)
+            yield Button("Delete", id="remove", disabled=True)
+            yield Button("Verify", id="verify", disabled=True)
             yield Input(placeholder="Filter…", id="filter")
         yield MarkTable(id="table")
         yield Static("", id="summary", markup=False)
@@ -158,9 +150,19 @@ class GamesPane(Pane):
         self.table.set_columns("Title", "ID", "Type", "Region", "Size", "Cover", "Channel", "Status")
 
     def button_actions(self) -> dict[str, Callable[[], Any]]:
-        return {"add": self.action_add, "addwads": self.action_addwads, "remove": self.action_remove,
-                "channel": self.action_channel, "covers": self.action_covers, "cheats": self.action_cheats,
-                "verify": self.action_verify, "details": self.action_details, "rename": self.action_rename}
+        return {"add": self.action_add, "remove": self.action_remove, "channel": self.action_channel,
+                "verify": self.action_verify}
+
+    @on(MarkTable.MarksChanged)
+    def _marks(self) -> None:
+        rows = self._selected()
+        games = [r for r in rows if r.game is not None]
+        chan = [r for r in games if r.channel != CH_NOT_POSSIBLE]
+        for bid, word, n in (("channel", "Make channels", len(chan)), ("remove", "Delete", len(rows)),
+                             ("verify", "Verify", len(games))):
+            b = self.query_one(f"#{bid}", Button)
+            b.label = f"{word} ({n})" if n else word
+            b.disabled = not n
 
     def reload(self) -> None:
         self._scan()
@@ -280,7 +282,14 @@ class GamesPane(Pane):
         layout = self.need_drive()
         if layout is None:
             return
-        paths = await self.pick("Add games to the drive", exts=GAME_EXTS, multiple=True)
+        picked = await self.pick("Add games to the drive (Wii and GameCube games, or channel WADs: "
+                                 "Virtual Console, WiiWare)", exts=GAME_EXTS | {".wad"}, multiple=True)
+        if not picked:
+            return
+        wads = [p for p in picked if p.suffix.lower() == ".wad"]
+        paths = [p for p in picked if p.suffix.lower() != ".wad"]
+        if wads:
+            await self._add_wads(layout, wads)
         if not paths:
             return
         # CleanRip dumps: picking .part0.iso is enough, the other parts are joined automatically
@@ -312,18 +321,11 @@ class GamesPane(Pane):
         self._done()
         if errs:
             await self.message("Some games were skipped", "\n".join(errs))
-        if ok and await self.confirm("Covers", f"Download cover art for the {len(ok)} new game(s) now?",
-                                     yes="Download", no="Later"):
+        if ok:
             await self._fetch_covers(layout, sorted(set(ok)))
 
-    @work(exclusive=True, group="games-act")
-    async def action_addwads(self) -> None:
-        layout = self.need_drive()
-        if layout is None:
-            return
-        paths = await self.pick("Add WAD files (channels) to the drive", exts={".wad"}, multiple=True)
-        if not paths:
-            return
+    async def _add_wads(self, layout: DriveLayout, paths: list[Path]) -> None:
+        """Check channel WADs (Virtual Console, WiiWare…) and copy them to the drive's wad/."""
         s = self.settings
         infos = await self.bg("Checking the WADs", lambda: [(p, W.inspect_wad(p)) for p in paths])
         if infos is FAILED:
@@ -354,10 +356,12 @@ class GamesPane(Pane):
                                + INSTALL_HINT)
 
     async def _fetch_covers(self, layout: DriveLayout, ids: list[str]) -> None:
+        """Get the cover art USB Loader GX shows, without asking. Offline is fine: the drive
+        check offers to download missing covers later."""
         from ...core import covers
         s = self.settings
-        res = await self.job(f"Downloading covers for {len(ids)} game(s)",
-                             lambda p, c: covers.fetch_covers(layout, ids, s.cover_types, s, p, c))
+        res = await self.job(f"Getting cover art for {len(ids)} game(s)",
+                             lambda p, c: covers.fetch_covers(layout, ids, s.cover_types, s, p, c), quiet=True)
         if res is not FAILED:
             self.reload()
 
@@ -422,26 +426,10 @@ class GamesPane(Pane):
         layout = self.need_drive()
         if layout is None:
             return
-        if self.table.marked:
-            rows = self._selected_games()
-        else:
-            cur = self.rows.get(self.table.current_key() or "")
-            without = [r for r in self.rows.values() if r.game is not None
-                       and r.channel in (CH_NONE, CH_MOVED) and not r.duplicate]
-            opts = []
-            if cur is not None and cur.game is not None:
-                opts.append(("one", f"For {cur.title}", "Make (or remake) this game's channel."))
-            if without:
-                opts.append(("all", f"For every game without one ({len(without)})",
-                             "Games that don't have a channel yet."))
-            if not opts:
-                self.app.notify("Every game on the drive that can have a channel already has one"
-                                if any(r.game for r in self.rows.values()) else "There are no games on the drive yet")
-                return
-            pick = await self.options("Make channels", "Channels put games on the Wii Menu.", opts)
-            if pick is None:
-                return
-            rows = [cur] if pick == "one" and cur is not None else without
+        rows = [r for r in self._selected_games() if r.channel != CH_NOT_POSSIBLE]
+        if not rows:
+            self.app.notify("Tick the games to make channels for", severity="warning")
+            return
         skipped, games = [], []
         for r in rows:
             g = r.any
@@ -475,7 +463,7 @@ class GamesPane(Pane):
         if built:
             await self.message("Channels ready", "\n".join(c.path.name for c in built) + "\n\n" + INSTALL_HINT
                                + ("\n\nGameCube channels open the game from where it is on the drive now. "
-                                  "If you rename it, ReWii offers to rebuild the channel." if n_gc else ""))
+                                  "If it is moved, the drive check offers to rebuild its channel." if n_gc else ""))
 
     # ------------------------------------------------------------------ details
     @work(exclusive=True, group="games-act")
@@ -499,7 +487,11 @@ class GamesPane(Pane):
             lines.append(f"Problem:   {g.problem}")
         if brick_risk(g.game_id):
             lines.append("\nThis game can't have a channel: its banner is known to crash the Wii Menu.")
-        await self.message(g.title, "\n".join(lines))
+        pick = await self.options(g.title, "\n".join(lines), [
+            ("cheats", "Cheats…", "Pick cheat codes (Ocarina/Gecko) for this game; turn them on in "
+             "USB Loader GX or its channel uses them.")])
+        if pick == "cheats" and lay is not None:
+            await self._pick_cheats(lay, g)
 
     async def _wad_details(self, r: Row) -> None:
         w = r.wad
@@ -548,64 +540,6 @@ class GamesPane(Pane):
             await self.message("Verify results", "\n".join(
                 f"{'OK ' if v.ok else 'BAD'}  {t}: {v.message}" for t, v in res), error=not all(v.ok for _, v in res))
 
-    def _drive_ids(self) -> list[str]:
-        """IDs of the ticked games, or of every game on the drive when nothing is ticked."""
-        rows = self._selected() if self.table.marked else list(self.rows.values())
-        return sorted({r.game.game_id for r in rows if r.game is not None})
-
-    @work(exclusive=True, group="games-act")
-    async def action_covers(self) -> None:
-        layout = self.need_drive()
-        if layout is None:
-            return
-        ids = self._drive_ids()
-        if not ids:
-            self.app.notify("No games on the drive to get covers for", severity="warning")
-            return
-        await self._fetch_covers(layout, ids)
-
-    @work(exclusive=True, group="games-act")
-    async def action_cheats(self) -> None:
-        """One game: pick its cheats. Several ticked: download their cheat lists so you can
-        pick on the Wii in USB Loader GX."""
-        layout = self.need_drive()
-        if layout is None:
-            return
-        rows = self._selected_games()
-        if not rows:
-            self.app.notify("Highlight a game", severity="warning")
-            return
-        if len(rows) == 1:
-            await self._pick_cheats(layout, rows[0].any)
-            return
-        ids = sorted({r.any.game_id for r in rows})
-        from ...core import cheats
-
-        def run(progress: Any, cancel: Any) -> tuple[int, list[str], list[str]]:
-            rep = Reporter(progress, cancel, total=len(ids), unit=UNIT_STEPS)
-            found, none, failed = 0, [], []
-            for gid in ids:
-                rep.note(f"Cheats for {gid}")
-                try:
-                    if cheats.fetch_cheats(layout, gid):
-                        found += 1
-                    else:
-                        none.append(gid)
-                except Exception as e:  # noqa: BLE001 - offline etc.; reported below
-                    failed.append(f"{gid}: {self.explain(e)}")
-                rep.advance(1)
-            return found, none, failed
-
-        res = await self.job(f"Downloading cheat codes for {len(ids)} game(s)", run, quiet=True)
-        if res is FAILED:
-            return
-        found, none, failed = res
-        if failed:
-            await self.message("Some cheats couldn't be downloaded", "\n".join(failed[:30]), error=True)
-        self.app.notify(f"Cheat lists saved for {found} game(s)" +
-                        (f"; none exist for {len(none)}" if none else "") +
-                        ". Turn cheats on per game in USB Loader GX, or highlight one game here to pick them.")
-
     async def _pick_cheats(self, layout: DriveLayout, g: G.Game) -> None:
         from ...core import cheats
         from ..widgets import CheatPicker
@@ -641,30 +575,3 @@ class GamesPane(Pane):
             await self.message("Cheats saved", f"{len(sel)} cheat(s) saved to codes/{g.game_id}.gct.\n\n"
                                "USB Loader GX: turn on Cheats in the game's Nintendont settings. "
                                "A GameCube channel picks them up if you make (or remake) it now.")
-
-    # ------------------------------------------------------------------ rename
-    @work(exclusive=True, group="games-act")
-    async def action_rename(self) -> None:
-        rows = self._selected_games()
-        if len(rows) != 1:
-            self.app.notify("Highlight one game", severity="warning")
-            return
-        r = rows[0]
-        new = await self.prompt("Rename game", "New name (the [ID] is kept automatically):", r.any.title)
-        if not new or not new.strip() or new.strip() == r.any.title:
-            return
-        name = new.strip()
-        layout = self.need_drive()
-        if layout is None:
-            return
-        res = await self.bg("Renaming", lambda: G.rename_game(layout, r.any, name))
-        self.reload()
-        if res is FAILED:
-            return
-        note = "The folder was renamed."
-        if self.rapp.title_lookup(r.any.game_id):
-            note += (" The list (and USB Loader GX) keep showing the official title for this game ID; "
-                     "the new name is used for the folder on the drive.")
-        await self.message("Renamed", note)
-        if not r.any.is_wii:
-            await offer_moved_channel_rebuild(self)      # its channel opens the game by folder name

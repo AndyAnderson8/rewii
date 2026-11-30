@@ -744,3 +744,17 @@ def test_backups_folder_is_only_asked_for_when_it_holds_nothing_yet(tmp_path):
     s.save(f)
     assert not Settings.load(f).backups_chosen                        # an explicit answer is kept
     assert not Settings().backups_chosen
+
+
+def test_drive_check_offers_missing_covers(tmp_path):
+    from rewii.core import health as H
+    from rewii.core.covers import gx_cover_path
+    from rewii.core.layout import DriveLayout
+    lay = DriveLayout(tmp_path / "drive")
+    for name in ("Alpha [RAAE01]", "Beta [RBBE01]"):
+        (lay.wbfs / name).mkdir(parents=True)
+    cov = gx_cover_path(lay, "RAAE01", "cover3D")
+    cov.parent.mkdir(parents=True, exist_ok=True)
+    cov.write_bytes(b"png")
+    f = {x.id: x for x in H.check_covers(lay)}["missing_covers"]
+    assert f.fix_id == "download_covers" and f.data["game_ids"] == ["RBBE01"] and f.fix_summary

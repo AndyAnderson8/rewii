@@ -526,9 +526,33 @@ def check(layout: DriveLayout, drive: Optional[Drive] = None) -> list[Finding]:
     out += check_wii_games(layout, fat32_target)
     out += check_gc_games(layout)
     out += check_channels(layout)
+    out += check_covers(layout)
     out += check_mac_junk(layout)
     out += check_temp_files(layout)
     return sorted(out, key=lambda f: f.severity.rank)
+
+
+def check_covers(layout: DriveLayout) -> list[Finding]:
+    """Games on the drive without the cover art USB Loader GX shows (left out: covers
+    GameTDB recently said it doesn't have)."""
+    from .covers import COVER_KINDS, MissingCovers, gx_cover_path
+    ids: list[str] = []
+    for top in (layout.wbfs, layout.gc_games):
+        try:
+            folders = [p for p in top.iterdir() if p.is_dir()]
+        except OSError:
+            continue
+        ids += [g for g in (id_from_folder(p.name) for p in folders) if g]
+    if not ids:
+        return []
+    gone = MissingCovers.load()
+    missing = [g for g in dict.fromkeys(ids)
+               if not any(gx_cover_path(layout, g, k).is_file() for k in COVER_KINDS)
+               and not all(gone.known(g, k) for k in ("cover3D", "cover"))]
+    if not missing:
+        return []
+    return [Finding("missing_covers", INFO, f"{len(missing)} game(s) have no cover art, so USB Loader GX "
+                    "shows a blank box for them.", Fix.DOWNLOAD_COVERS, data={"game_ids": missing})]
 
 
 def check_channels(layout: DriveLayout) -> list[Finding]:

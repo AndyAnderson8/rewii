@@ -9,13 +9,20 @@ import pytest
 
 from rewii.core.disc import GC_MAGIC, WII_DL_SECTORS, WII_MAGIC, WII_SECTOR
 from rewii.core.drives import Drive, Volume
-from rewii.core.health import (ERROR, INFO, WARN, Finding, FixError, check, check_drive, fix,
+from rewii.core.health import (ERROR, INFO, WARN, Finding, FixError, check_drive, fix,
                                split_file)
+from rewii.core import health as H
 from rewii.core.layout import DriveLayout
 from rewii.core.progress import Cancelled, CancelToken
 from rewii.core.fileops import make_sparse, set_length
 
 GiB = 1024 ** 3
+
+
+def check(*a, **k) -> list[Finding]:
+    """The drive check without the cover-art note (these tests' games have no covers;
+    ``check_covers`` has its own test)."""
+    return [f for f in H.check(*a, **k) if f.id != "missing_covers"]
 
 
 def disc_header(gid: str, title: str, wii: bool, disc: int = 0) -> bytes:

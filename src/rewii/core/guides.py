@@ -44,7 +44,7 @@ Your Wii already has the **Homebrew Channel**. With ReWii everything lives on **
 3. On the Wii: **Back up your NAND** (guide below). Do this before anything else.
 4. On the Wii: **Install Priiloader** (brick protection).
 5. On the Wii: **Install the d2x cIOS** (needed to play games from USB).
-6. **Games → Add games** (they go straight onto the drive), then **Covers**.
+6. **Games → Add games** – they go straight onto the drive, with their cover art.
 7. Optional: **Make channels** so games (Wii and GameCube) show up on the Wii Menu.
 
 Plug the drive into the **back USB port closest to the edge of the Wii** (port 0).
