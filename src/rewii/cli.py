@@ -16,6 +16,7 @@ from collections.abc import Callable
 
 from . import __version__
 from .core.config import Settings
+from .core.console import CONSOLE_TYPES
 from .core.layout import DriveLayout
 from .core.progress import Cancelled, ProgressEvent
 
@@ -358,7 +359,14 @@ def cmd_setup(a: Any) -> int:
     from .core import setup
     lay = _drive(a)
     s = Settings.load()
-    apps = setup.planned_apps(s)
+    if a.console:
+        s.console_type = a.console
+        s.save()
+    elif not s.console_type:
+        raise CliError("which console is this drive for? Add --console "
+                       + "|".join(CONSOLE_TYPES) + " (remembered for next time)")
+    which = "all" if a.all else (a.apps.split(",") if a.apps else "essential")
+    apps = setup.planned_apps(s, which)
     if not a.yes:
         print(f"This creates the ReWii folders on {lay.root} and installs:")
         for item in apps:
@@ -366,7 +374,7 @@ def cmd_setup(a: Any) -> int:
         raise CliError("add -y to go ahead")
     bar = _Bar()
     try:
-        rep = setup.setup_drive(lay, s, bar)
+        rep = setup.setup_drive(lay, s, bar, which=which)
     finally:
         bar.done()
     lines, bad = rep.lines()
@@ -456,6 +464,11 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("setup", help="make the ReWii folders on the drive and install the essential apps")
     p.add_argument("--drive")
     p.add_argument("-y", "--yes", action="store_true", help="don't ask, go ahead")
+    p.add_argument("--console", choices=CONSOLE_TYPES,
+                   help="the console the drive is for (needed once; picks the right cIOS installer)")
+    kit = p.add_mutually_exclusive_group()
+    kit.add_argument("--all", action="store_true", help="install the optional apps too")
+    kit.add_argument("--apps", metavar="SLUG,…", help="install exactly these apps (Open Shop Channel names)")
     p.set_defaults(fn=cmd_setup)
     p = sub.add_parser("format-drive", help="erase and format a drive FAT32 (needs admin)")
     p.add_argument("--drive-id", required=True)
