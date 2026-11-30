@@ -16,7 +16,6 @@ from collections.abc import Callable
 
 from . import __version__
 from .core.config import Settings
-from .core.fileops import copy_atomic
 from .core.layout import DriveLayout
 from .core.progress import Cancelled, ProgressEvent
 
@@ -126,11 +125,8 @@ def cmd_info(a: Any) -> int:
 def cmd_games_list(a: Any) -> int:
     from .core import games as G
     s = Settings.load()
-    if a.library:
-        rows = G.scan_library(s, _titles(s))
-    else:
-        lay = _drive(a)
-        rows = G.scan_drive(lay, _titles(s))
+    lay = _drive(a)
+    rows = G.scan_drive(lay, _titles(s))
     for g in rows:
         print(f"{g.game_id}  {'Wii' if g.is_wii else 'GC '}  {g.size / 1e9:6.2f} GB  {g.title}"
               f"{'  [' + g.problem + ']' if g.problem else ''}")
@@ -140,16 +136,13 @@ def cmd_games_list(a: Any) -> int:
 def cmd_games_add(a: Any) -> int:
     from .core import games as G
     s = Settings.load()
-    lay = _drive_at(a.drive) if a.drive and not a.library_only else None
+    lay = _drive(a)
     look = _titles(s)
     bar = _Bar()
     rc = 0
     for p in a.files:
         try:
-            if lay is None:
-                g = G.add_to_library(s, Path(p), scrub=s.scrub_games, lookup=look, progress=bar)
-            else:
-                g = G.install_game(lay, Path(p), scrub=s.scrub_games, lookup=look, progress=bar)
+            g = G.install_game(lay, Path(p), scrub=s.scrub_games, lookup=look, progress=bar)
             bar.done()
             print(f"added {g.title} [{g.game_id}] -> {g.path}")
         except Exception as e:  # noqa: BLE001
@@ -219,6 +212,8 @@ def cmd_channel(a: Any) -> int:
         # --out is usually a folder on the Wii drive: if the drive isn't mounted, creating the
         # whole path would quietly write the channels onto this computer instead
         raise CliError(f"{out.parent} doesn't exist - is the drive plugged in?", 2)
+    if out is None and drive is None:
+        raise CliError("say where to put the channels: --drive (its wad/ folder) or --out FOLDER")
     info_db = _title_db(s)
     rc = 0
     for p in a.files:
@@ -226,17 +221,10 @@ def cmd_channel(a: Any) -> int:
             from .core.disc import disc_info
             gid = disc_info(p).game_id
             info = info_db.get(gid) if info_db else None
-            ci = build_channel(Path(p), s, layout=drive, title=info.title if info else None,
+            # written under a temp name, checked, synced and then renamed, so a full or
+            # unplugged drive never leaves a cut-off WAD (or loses the old one)
+            ci = build_channel(Path(p), s, layout=drive, out_dir=out, title=info.title if info else None,
                                info=info, fat=not a.wbfs_partition)
-            if out is not None:
-                out.mkdir(exist_ok=True)
-                dest = out / ci.path.name
-                if dest.resolve() != ci.path.resolve():
-                    # --out is often the USB drive: copy under a temp name and swap it in, so
-                    # a full or unplugged drive never leaves a cut-off WAD (or loses the old one)
-                    copy_atomic(ci.path, dest, fsync=True)
-                    ci.path.unlink(missing_ok=True)
-                    ci.path = dest
             print(f"{ci.path}  ({ci.channel_id}, {ci.style})")
         except Exception as e:  # noqa: BLE001
             if not is_user_error(e):
@@ -281,9 +269,14 @@ def cmd_migrate(a: Any) -> int:
     from .core.wbfs import WbfsPartition, find_wbfs_partition
     src = Path(a.source)
     lay = _drive_at(a.drive) if a.drive else None
+    out = Path(a.out).expanduser() if a.out else None
     off = find_wbfs_partition(src)
     if off is None:
         raise CliError(f"{src}: no WBFS partition found", 1)
+    if not a.list and lay is None and out is None:
+        raise CliError("say where to copy the games: --out FOLDER and/or --drive")
+    if out is not None and not out.is_dir():
+        raise CliError(f"{out} isn't a folder")
     if a.list:
         part = WbfsPartition(src, off)
         try:
@@ -295,7 +288,7 @@ def cmd_migrate(a: Any) -> int:
     s = Settings.load()
     bar = _Bar()
     try:
-        res = migrate_wbfs_partition(src, lay, s, None, off, _titles(s), bar)
+        res = migrate_wbfs_partition(src, lay, out, None, off, _titles(s), bar)
     finally:
         bar.done()
     print("\n".join(res) if res else "Nothing new to copy.")
@@ -428,15 +421,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(fn=cmd_info)
 
     g = sub.add_parser("games", help="manage games").add_subparsers(dest="sub", required=True)
-    p = g.add_parser("list", help="list games on the drive (or --library)")
-    where = p.add_mutually_exclusive_group()
-    where.add_argument("--drive")
-    where.add_argument("--library", action="store_true", help="list the PC library instead of the drive")
+    p = g.add_parser("list", help="list the games on the drive")
+    p.add_argument("--drive")
     p.set_defaults(fn=cmd_games_list)
-    p = g.add_parser("add", help="add game files to the library, or to --drive")
+    p = g.add_parser("add", help="put game files on the drive (converted and split as the Wii needs)")
     p.add_argument("files", nargs="+")
     p.add_argument("--drive")
-    p.add_argument("--library-only", action="store_true")
     p.set_defaults(fn=cmd_games_add)
     p = g.add_parser("remove", help="remove games (by ID) from the drive")
     p.add_argument("ids", nargs="+")
@@ -447,9 +437,10 @@ def build_parser() -> argparse.ArgumentParser:
     p = g.add_parser("fix-layout", help="move misplaced games into the right folders")
     p.add_argument("--drive")
     p.set_defaults(fn=cmd_normalize)
-    p = g.add_parser("migrate", help="copy games out of an old WBFS-formatted drive/image into the library")
+    p = g.add_parser("migrate", help="copy games out of an old WBFS-formatted drive or disk image")
     p.add_argument("source")
-    p.add_argument("--drive", help="also copy them to this Wii drive")
+    p.add_argument("--out", help="copy them as .wbfs files into this folder")
+    p.add_argument("--drive", help="copy them onto this (FAT32) Wii drive")
     p.add_argument("--list", action="store_true")
     p.set_defaults(fn=cmd_migrate)
 
@@ -481,11 +472,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("channel", help="make a Wii Menu channel (WAD) for a game")
     p.add_argument("files", nargs="+")
-    p.add_argument("--style", choices=["cover", "black", "classic"])
+    p.add_argument("--style", choices=["cover", "black"])
     p.add_argument("--out")
     p.add_argument("--wbfs-partition", action="store_true",
                    help="for old WBFS-formatted drives instead of FAT32")
-    p.add_argument("--drive", help="the Wii drive (needed for GameCube games, which must be on it)")
+    p.add_argument("--drive", help="the Wii drive: channels go into its wad/ folder "
+                   "(GameCube games must be on it)")
     p.set_defaults(fn=cmd_channel)
     return ap
 

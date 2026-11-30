@@ -188,10 +188,9 @@ def gc_env(drive, tmp_path, monkeypatch, nin):
 def test_renamed_gamecube_game_gets_its_channel_rebuilt(gc_env):
     from rewii.core import channels as CH
     from rewii.core import games as G
-    from rewii.core import wad as W
     s, lay, game = gc_env
     ci = build_channel(game, s, layout=lay, title="GC Test")
-    W.stage_wads(lay, [ci.path], settings=s)
+    assert ci.path.parent == lay.wad                                # straight into wad/
     assert CH.find_moved_gamecube_channels(s, lay) == []           # the channel finds its game
     assert F.gamecube_channel_path(ci.path) == ("GTST01", "/games/GC TEST [GTST01]/game.iso")
 
@@ -199,15 +198,17 @@ def test_renamed_gamecube_game_gets_its_channel_rebuilt(gc_env):
     G.rename_game(lay, g, "Renamed Game")
     moved = CH.find_moved_gamecube_channels(s, lay)
     assert [m.game_id for m in moved] == ["GTST01"] and moved[0].can_rebuild
-    assert sorted(p.parent.name for p in moved[0].wads) == sorted([s.channels_dir.name, lay.wad.name])
+    assert [p.parent for p in moved[0].wads] == [lay.wad]
+    from rewii.core import health as H
+    found = {f.id: f for f in H.check(lay)}
+    assert found["gc_channel_moved"].fix_id == "rebuild_gc_channels"   # the drive check says so too
 
     built, problems = CH.rebuild_moved_channels(s, lay, moved)
     assert problems == [] and len(built) == 1
     new = built[0]
     assert new.channel_id == ci.channel_id                          # same ID: reinstalling replaces it
     assert F.gamecube_channel_path(new.path)[1] == "/games/Renamed Game [GTST01]/game.iso"
-    # exactly one channel for the game is left, in the library and in wad/
-    assert [p.name for p in s.channels_dir.glob("*.wad")] == [new.path.name]
+    # exactly one channel for the game is left in wad/
     assert [p.name for p in lay.wad.glob("*.wad")] == [new.path.name]
     assert CH.find_moved_gamecube_channels(s, lay) == []
 

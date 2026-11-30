@@ -80,8 +80,9 @@ def check_drive(drive: Drive) -> list[Finding]:
                            "reformatted to FAT32.", Fix.FORMAT_DRIVE))
     elif fs == WBFS:
         out.append(Finding("fs_wbfs", ERROR,
-                           "This is an old WBFS-formatted drive. Modern loaders use FAT32. Import "
-                           "your games to the computer first, then reformat the drive.", Fix.IMPORT_WBFS))
+                           "This drive uses the old WBFS format, which today's loaders and apps "
+                           "don't use. Format it as FAT32 and add your games again (formatting "
+                           "erases the games on it).", Fix.FORMAT_DRIVE))
     elif fs == FAT16:
         out.append(Finding("fs_fat16", ERROR,
                            "This drive uses FAT16, which is too small for Wii games. It needs to "
@@ -524,9 +525,36 @@ def check(layout: DriveLayout, drive: Optional[Drive] = None) -> list[Finding]:
     out += check_apps(layout)
     out += check_wii_games(layout, fat32_target)
     out += check_gc_games(layout)
+    out += check_channels(layout)
     out += check_mac_junk(layout)
     out += check_temp_files(layout)
     return sorted(out, key=lambda f: f.severity.rank)
+
+
+def check_channels(layout: DriveLayout) -> list[Finding]:
+    """GameCube channels in ``wad/`` that look for their game where it used to be (it was
+    renamed or moved since): they show on the Wii Menu but don't start the game."""
+    from .channels import find_moved_gamecube_channels
+    try:
+        moved = find_moved_gamecube_channels(None, layout)
+    except OSError:
+        return []
+    fixable = [m for m in moved if m.can_rebuild]
+    gone = [m for m in moved if not m.can_rebuild]
+    out: list[Finding] = []
+    if fixable:
+        names = ", ".join(m.game.title for m in fixable if m.game is not None)
+        out.append(Finding("gc_channel_moved", WARN,
+                           f"These GameCube channels won't start their game any more because it was "
+                           f"renamed or moved: {names}. ReWii can rebuild them for the game's new place.",
+                           Fix.REBUILD_GC_CHANNELS, data={"game_ids": [m.game_id for m in fixable]}))
+    if gone:
+        out.append(Finding("gc_channel_orphan", INFO,
+                           "These GameCube channels' games aren't on the drive any more: "
+                           + ", ".join(m.game_id for m in gone)
+                           + ". Put the game back, or uninstall the channel on the Wii.",
+                           data={"game_ids": [m.game_id for m in gone]}))
+    return out
 
 
 # --------------------------------------------------------------------------- fixes
