@@ -9,24 +9,50 @@ from collections.abc import Callable
 from textual import work
 from textual.app import ComposeResult
 from textual.containers import Horizontal
-from textual.widgets import Button, DataTable, Label, Static
+from rich.text import Text
+from textual.widgets import Button, DataTable, Label, ListItem, ListView, Static
 
 from ...core import drives as DR
 from ...core import formatting as FM
 from ...core import health as H
 from ...core.findings import Fix
+from ...core.findings import Severity
 from ..base import FAILED, Pane, severity_icon
 from ..widgets import cursor_key, human_size
 
-#: Health fixes that aren't automatic: what the "Fix" column says (see ``action_fix``).
-FIX_LABELS = {Fix.FORMAT_DRIVE: "Prepare", Fix.INSTALL_STARTER_APPS: "Set up",
-              Fix.CONVERT_GAME: "Games → Add", Fix.IMPORT_WBFS: "Games → Import"}
+#: Fixes done elsewhere in the app: the "Fix this" button takes you there (see ``action_fix``).
+ELSEWHERE_FIXES = {Fix.FORMAT_DRIVE, Fix.INSTALL_STARTER_APPS, Fix.CONVERT_GAME, Fix.IMPORT_WBFS}
+SEVERITY_STYLE = {Severity.ERROR: "bold red", Severity.WARNING: "bold yellow", Severity.INFO: "bold cyan"}
+SEVERITY_WORD = {Severity.ERROR: "Problem", Severity.WARNING: "Warning", Severity.INFO: "Note"}
+
+
+def finding_text(f: H.Finding) -> Text:
+    """A finding as wrapped text: severity and message, then what the fix does."""
+    sev = Severity(f.severity)
+    t = Text()
+    t.append(f"{SEVERITY_WORD[sev]}: ", style=SEVERITY_STYLE[sev])
+    t.append(f.message)
+    if f.fix_summary:
+        t.append("\nFix: ", style="bold")
+        t.append(f.fix_summary)
+    return t
+
+
+def finding_item(f: H.Finding) -> ListItem:
+    sev = Severity(f.severity)
+    return ListItem(Horizontal(Static(Text(severity_icon(sev), style=SEVERITY_STYLE[sev]), classes="icon"),
+                               Static(finding_text(f), classes="text")))
 
 
 class DrivePane(Pane):
     DEFAULT_CSS = """
     DrivePane #drives { height: 10; }
-    DrivePane #findings { height: 1fr; }
+    DrivePane #findings { height: 1fr; border: round $primary-darken-2; }
+    DrivePane #findings > ListItem { padding: 0 1; margin-bottom: 1; height: auto; }
+    DrivePane #findings Horizontal { height: auto; }
+    DrivePane #findings .icon { width: 2; }
+    DrivePane #findings .text { width: 1fr; height: auto; }
+    DrivePane #checked { width: 1fr; padding: 0 1 0 0; content-align: left middle; height: 100%; }
     """
 
     def __init__(self, **kw: Any) -> None:
@@ -36,8 +62,8 @@ class DrivePane(Pane):
 
     def compose(self) -> ComposeResult:
         yield Label("Drive", classes="title")
-        yield Static("Pick the USB drive you use in the Wii. ReWii checks it and can format it and "
-                     "install the essential apps.", classes="hint")
+        yield Static("Pick the USB drive you use in the Wii. ReWii checks it for problems every time "
+                     "and can format it and install the apps the Wii needs.", classes="hint")
         with Horizontal(classes="toolbar"):
             yield Button("Use this drive", id="use", variant="primary")
             yield Button("Use a folder…", id="folder")
@@ -46,16 +72,15 @@ class DrivePane(Pane):
             yield Button("Rescan", id="rescan")
         yield DataTable(id="drives", cursor_type="row")
         yield Label("", id="current")
-        with Horizontal(classes="toolbar"):
-            yield Button("Check drive", id="check")
-            yield Button("Fix selected", id="fix")
-            yield Button("Fix everything safe", id="fixall")
-        yield DataTable(id="findings", cursor_type="row")
+        with Horizontal(id="checkbar", classes="toolbar"):
+            yield Label("", id="checked")
+            yield Button("Fix this", id="fix", disabled=True)
+            yield Button("Fix all", id="fixall", disabled=True)
+        yield ListView(id="findings")
 
     def on_mount(self) -> None:
         self.query_one("#drives", DataTable).add_columns("Drive", "Size", "Format", "Partitions", "Mounted at",
                                                          "Free", "Notes")
-        self.query_one("#findings", DataTable).add_columns(" ", "Finding", "Fix")
 
     def reload(self) -> None:
         self._scan()
@@ -121,7 +146,7 @@ class DrivePane(Pane):
 
     def button_actions(self) -> dict[str, Callable[[], Any]]:
         return {"use": self.action_use, "folder": self.action_folder, "format": self.action_format_selected,
-                "setup": self.action_setup, "rescan": self._scan, "check": self._check,
+                "setup": self.action_setup, "rescan": self.reload,
                 "fix": self.action_fix, "fixall": self.action_fixall}
 
     def action_use(self) -> None:
@@ -162,18 +187,33 @@ class DrivePane(Pane):
         self.from_thread(self._fill_findings, fs)
 
     def _fill_findings(self, fs: list[H.Finding]) -> None:
-        self.findings = fs
-        t = self.query_one("#findings", DataTable)
-        t.clear()
-        if not fs and self.layout_:
-            t.add_row("✔", "Everything looks good.", "", key="ok")
-        for i, f in enumerate(fs):
-            fix = "auto" if f.auto_fixable else FIX_LABELS.get(f.fix_id or "", "")  # type: ignore[call-overload]
-            t.add_row(severity_icon(f.severity), f.message, fix, key=str(i))
+        self.findings = fs = sorted(fs, key=lambda f: Severity(f.severity).rank)
+        lv = self.query_one("#findings", ListView)
+        lv.clear()
+        lv.extend(finding_item(f) for f in fs)
+        if fs:
+            lv.index = 0
+        n = {s: sum(Severity(f.severity) == s for f in fs) for s in Severity}
+        parts = [f"{n[Severity.ERROR]} problem" + ("s" if n[Severity.ERROR] != 1 else "")] if n[Severity.ERROR] else []
+        parts += [f"{n[Severity.WARNING]} warning" + ("s" if n[Severity.WARNING] != 1 else "")] if n[Severity.WARNING] else []
+        parts += [f"{n[Severity.INFO]} note" + ("s" if n[Severity.INFO] != 1 else "")] if n[Severity.INFO] else []
+        self.query_one("#checked", Label).update(
+            "" if not self.layout_ else
+            "[b]Drive check:[/b] " + (", ".join(parts) if parts else "[green]✔ everything looks good.[/green]"))
+        self.query_one("#fixall", Button).disabled = not any(f.auto_fixable for f in fs)
+        self._sync_fix_button()
 
     def _sel_finding(self) -> H.Finding | None:
-        i = self.cursor_index("#findings")
+        i = self.query_one("#findings", ListView).index
         return self.findings[i] if i is not None and i < len(self.findings) else None
+
+    def _sync_fix_button(self) -> None:
+        f = self._sel_finding()
+        self.query_one("#fix", Button).disabled = not (f and (f.auto_fixable or f.fix_id in ELSEWHERE_FIXES))
+
+    def on_list_view_highlighted(self, ev: ListView.Highlighted) -> None:
+        if ev.list_view.id == "findings":
+            self._sync_fix_button()
 
     @work(exclusive=True, group="drv")
     async def action_fix(self) -> None:
@@ -196,8 +236,10 @@ class DrivePane(Pane):
         if f.fix_id == Fix.IMPORT_WBFS:
             self.rapp.action_section("games")
             return
+        if f.fix_id == Fix.CONVERT_GAME:
+            self.rapp.action_section("games")
+            return
         if not f.auto_fixable:
-            await self.message("Manual fix", f.message)
             return
         await self._apply([f])
 
@@ -207,7 +249,12 @@ class DrivePane(Pane):
         if not fs:
             self.app.notify("Nothing to fix automatically")
             return
-        if await self.confirm("Fix drive", "Apply these fixes?\n  " + "\n  ".join(f.message for f in fs)):
+        body = "ReWii will:\n" + "\n".join(f"  • {f.fix_summary}  ({f.message})" for f in fs)
+        rest = [f for f in self.findings if f.fix_id in ELSEWHERE_FIXES]
+        if rest:
+            body += ("\n\nNot included (they need you - pick one and press 'Fix this'):\n"
+                     + "\n".join(f"  • {f.message}" for f in rest))
+        if await self.confirm("Fix all", body, yes="Fix all"):
             await self._apply(fs)
 
     async def _apply(self, fs: list[H.Finding]) -> None:
@@ -317,7 +364,8 @@ class DrivePane(Pane):
                 break
         if new and new.mount_point:
             self.rapp.set_drive(Path(new.mount_point), new)
-            if await self.confirm("Formatted", f"{new.display_name} is ready. Install the essential apps now?",
+            if await self.confirm("Formatted", f"{new.display_name} is ready. Set it up now "
+                                  "(ReWii folders and the apps you pick)?",
                                   yes="Set up", no="Later"):
                 self.action_setup()
         else:
@@ -332,14 +380,16 @@ class DrivePane(Pane):
         if lay is None:
             return
         from ...core import setup
+        from ._kit import choose_apps
         s = self.settings
-        ess = setup.planned_apps(s)
-        if not await self.confirm("Set up the drive",
-                                  f"Creates the ReWii folders on {lay.root} and installs:\n  " +
-                                  "\n  ".join(f"{x.slug} – {x.why}" for x in ess) +
-                                  "\n\nand sets USB Loader GX's online server.", yes="Set up"):
+        picked = await choose_apps(
+            self, "Set up the drive",
+            f"Creates the ReWii folders on {lay.root}, sets USB Loader GX's online server "
+            "and installs the apps you tick. The essential ones are ticked already.", yes="Set up")
+        if picked is None:
             return
-        res = await self.job("Setting up the drive", lambda p, c: setup.setup_drive(lay, s, p, c), quiet=True)
+        res = await self.job("Setting up the drive",
+                             lambda p, c: setup.setup_drive(lay, s, p, c, which=picked), quiet=True)
         if res is not FAILED:
             lines, bad = res.lines()
             await self.message("Drive set up" if not bad else "Drive set up - with problems",

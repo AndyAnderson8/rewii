@@ -2,12 +2,14 @@
 ``rewii setup``.
 
 "Set up" = make ReWii's folders, record that in the drive's manifest, install the
-essential apps of the starter kit (:data:`rewii.core.osc.STARTER_KIT`) and point
+apps the user picked from the starter kit (:data:`rewii.core.osc.STARTER_KIT`;
+the essential ones by default) and point
 USB Loader GX at the online-play server chosen in Settings.
 """
 from __future__ import annotations
 
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from . import osc
@@ -35,18 +37,20 @@ class SetupReport:
         return lines, bad
 
 
-def planned_apps(settings: Settings) -> list[osc.StarterItem]:
-    """The apps :func:`setup_drive` will install for the console in ``settings``."""
-    return osc.starter_kit(settings.console_type, "essential")
+def planned_apps(settings: Settings, which: str | Iterable[str] = "essential") -> list[osc.StarterItem]:
+    """The apps :func:`setup_drive` will install for the console in ``settings``
+    (``which``: "essential", "all" or app slugs, as for :func:`osc.starter_kit`)."""
+    return osc.starter_kit(settings.console_type, which)
 
 
 def setup_drive(layout: DriveLayout, settings: Settings, progress: ProgressFn | None = None,
-                cancel: CancelToken | None = None) -> SetupReport:
+                cancel: CancelToken | None = None,
+                which: str | Iterable[str] = "essential") -> SetupReport:
     """Set the drive up (see the module docstring). Raises ``DriveNotConnected`` if the
     drive isn't there; a failing app or loader setting is reported, not raised."""
     layout.ensure_dirs()
     layout.write_manifest({"created_by": "ReWii", "updated": time.strftime("%Y-%m-%d %H:%M")})
-    kit = osc.install_starter_kit(layout, settings.console_type, "essential", progress, cancel)
+    kit = osc.install_starter_kit(layout, settings.console_type, which, progress, cancel)
     note = ""
     try:
         from .online import set_loader_private_server

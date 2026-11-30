@@ -9,16 +9,12 @@ while the version is 0.x, releases are marked as pre-releases.
 - ReWii has an icon (shown on the Windows app and in the README).
 
 ### Changed
-- "System & Guides" is now two sections. **Wii System** has the tools (read a SysCheck
-  report, get cIOS files, update the Homebrew Channel, Priiloader hacks, themes, mods…),
-  each with a short note on what it does. **Guides** has the step-by-step walkthroughs;
-  a guide that needs files on the drive has a "Get the files" button. Press `?` to open
-  Guides from anywhere.
-- Help buttons no longer sit among the action buttons. Saves and Backups now have one
-  small "How do I…?" button next to the title that opens the matching guide (it replaces
-  "How to get saves off the Wii" and "How to make one").
+
 
 ### Fixed
+- "Set up" left out the cIOS installer, saying the console type wasn't set, without ever
+  asking for it. It now asks which console you have first (and remembers it);
+  `rewii setup` asks for `--console`.
 - Two games whose IDs share characters 2–4 (for example Mario Kart Wii `RMCE01` and a
   mod of it, `RMCEA2`) got the same channel ID, so installing one channel replaced the
   other on the Wii Menu. Every game now gets a channel ID no other game in the library
@@ -63,6 +59,26 @@ while the version is 0.x, releases are marked as pre-releases.
   installed without those files and with no warning. ReWii now works out every path the
   target games can use, copies what the mod ships, and warns only when none of them are
   in it. Save-game and DLC folders are no longer reported as missing files.
+
+### - "Set up" (and Homebrew's "Recommended apps…", formerly "Starter kit") shows a checklist
+  of apps with what each is for: the essential ones are ticked, the extras aren't, and you
+  can change any of them. `rewii setup` takes `--all` or `--apps`.
+
+### - The drive check is easier to read: problems are listed worst first, with wrapped text
+  instead of a table you scroll sideways, and each says in plain words what its fix does.
+  The check runs whenever you open the Drive section or pick a drive (no "Check drive"
+  button). "Fix selected" is now "Fix this" (it takes you to the right place when the
+  fix is elsewhere, e.g. formatting); "Fix everything safe" is "Fix all" and lists what
+  it will do first.
+
+### - "System & Guides" is now two sections. **Wii System** has the tools (read a SysCheck
+  report, get cIOS files, update the Homebrew Channel, Priiloader hacks, themes, mods…),
+  each with a short note on what it does. **Guides** has the step-by-step walkthroughs;
+  a guide that needs files on the drive has a "Get the files" button. Press `?` to open
+  Guides from anywhere.
+- Help buttons no longer sit among the action buttons. Saves and Backups now have one
+  small "How do I…?" button next to the title that opens the matching guide (it replaces
+  "How to get saves off the Wii" and "How to make one").
 
 ## [0.1.0] - 2026-11-27
 
