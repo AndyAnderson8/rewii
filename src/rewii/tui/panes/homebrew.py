@@ -45,7 +45,7 @@ class HomebrewPane(Pane):
                      "They show up in the Homebrew Channel. Space ticks several; Enter shows details. "
                      "Nothing is installed or removed until you confirm.", classes="hint")
         with Horizontal(classes="toolbar"):
-            yield Button("Starter kit", id="kit", variant="primary")
+            yield Button("Recommended apps…", id="kit", variant="primary")
             yield Button("Install…", id="install")
             yield Button("Update all…", id="updall")
             yield Button("Remove…", id="remove")
@@ -334,25 +334,20 @@ class HomebrewPane(Pane):
         layout = self.need_drive()
         if layout is None:
             return
-        plat = self._platform()
-        ess = osc.starter_kit(plat, "essential")
-        rec = [x for x in osc.starter_kit(plat, "all") if x not in ess]
-        body = ("Essential:\n" + "\n".join(f"  {x.slug} – {x.why}" for x in ess) +
-                "\n\nRecommended extras:\n" + "\n".join(f"  {x.slug} – {x.why}" for x in rec))
-        if not plat:
-            body += "\n\n(Tip: set your console type in Settings for the right cIOS installer.)"
-        choice = await self.choose("Starter kit", body + "\n\nInstall onto the drive:",
-                                   a="Essential + extras", b="Essential only")
-        if choice is None:
+        from ._kit import choose_apps
+        which = await choose_apps(self, "Recommended apps",
+                                  "Tick the apps to install or update on the drive. Apps that are "
+                                  "already up to date are left alone.", yes="Install")
+        if not which:
             return
-        which = "all" if choice == "a" else "essential"
+        plat = self._platform()
         apps = self.apps or None
-        res = await self.job("Installing the starter kit",
+        res = await self.job("Installing apps",
                              lambda p, c: osc.install_starter_kit(layout, plat, which, p, c, apps=apps),
                              quiet=True)
         if res is not FAILED:
             lines, bad = kit_lines(res)
-            await self.message("Starter kit", "\n\n".join(lines), error=bad)
+            await self.message("Recommended apps", "\n\n".join(lines), error=bad)
         self._load(False)
 
     @work(exclusive=True, group="hb")

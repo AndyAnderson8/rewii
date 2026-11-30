@@ -317,7 +317,8 @@ class DrivePane(Pane):
                 break
         if new and new.mount_point:
             self.rapp.set_drive(Path(new.mount_point), new)
-            if await self.confirm("Formatted", f"{new.display_name} is ready. Install the essential apps now?",
+            if await self.confirm("Formatted", f"{new.display_name} is ready. Set it up now "
+                                  "(ReWii folders and the apps you pick)?",
                                   yes="Set up", no="Later"):
                 self.action_setup()
         else:
@@ -332,14 +333,16 @@ class DrivePane(Pane):
         if lay is None:
             return
         from ...core import setup
+        from ._kit import choose_apps
         s = self.settings
-        ess = setup.planned_apps(s)
-        if not await self.confirm("Set up the drive",
-                                  f"Creates the ReWii folders on {lay.root} and installs:\n  " +
-                                  "\n  ".join(f"{x.slug} – {x.why}" for x in ess) +
-                                  "\n\nand sets USB Loader GX's online server.", yes="Set up"):
+        picked = await choose_apps(
+            self, "Set up the drive",
+            f"Creates the ReWii folders on {lay.root}, sets USB Loader GX's online server "
+            "and installs the apps you tick. The essential ones are ticked already.", yes="Set up")
+        if picked is None:
             return
-        res = await self.job("Setting up the drive", lambda p, c: setup.setup_drive(lay, s, p, c), quiet=True)
+        res = await self.job("Setting up the drive",
+                             lambda p, c: setup.setup_drive(lay, s, p, c, which=picked), quiet=True)
         if res is not FAILED:
             lines, bad = res.lines()
             await self.message("Drive set up" if not bad else "Drive set up - with problems",
