@@ -242,13 +242,68 @@ async def test_escape_on_either_or_prompts_cancels_the_operation(tmp_path, monke
         app.action_section("homebrew")
         await settle(pilot)
         app.pane("homebrew").query_one("#kit", Button).press()
-        await dialog(pilot, Wd.Choice)
+        await dialog(pilot, Wd.Options)                  # which console? (not set yet)
         await pilot.press("escape")
         await closed(pilot)
         app.action_section("backups")
         await settle(pilot)
         app.pane("backups").query_one("#snap", Button).press()
         await dialog(pilot, Wd.Choice)
+        await pilot.press("escape")
+        await closed(pilot)
+        await settle(pilot)
+    assert calls == []
+
+
+async def test_setup_asks_the_console_then_installs_the_ticked_apps(tmp_path, monkeypatch):
+    """Set-up used to skip the cIOS installer because the console type was never asked."""
+    from rewii.core import online
+    calls = []
+
+    def fake_kit(layout, platform="", which="essential", progress=None, cancel=None, **k):
+        calls.append((platform, list(which)))
+        return osc.StarterKitReport(installed=list(which))
+    monkeypatch.setattr(osc, "install_starter_kit", fake_kit)
+    monkeypatch.setattr(online, "set_loader_private_server", lambda *a, **k: None)
+    app = make_app(tmp_path)
+    async with app.run_test(size=SIZE) as pilot:
+        app.action_section("drive")
+        await settle(pilot)
+        app.pane("drive").query_one("#setup", Button).press()
+        opts = await dialog(pilot, Wd.Options)
+        assert [o[0] for o in opts.options] == ["wii", "vwii", "mini", "family"]
+        opts.query_one("#opt0", Button).press()                     # a Wii
+        box = await dialog(pilot, Wd.Checklist)
+        lst = box.query_one("#list", SelectionList)
+        essential = {x.slug for x in osc.starter_kit("wii", "essential")}
+        assert set(lst.selected) == essential and "d2x-cios-installer" in essential
+        assert "d2x-cios-installer-vwii" not in [k for k, *_ in box.items]   # not for a Wii
+        lst.select("CleanRip")                                       # an optional extra
+        lst.deselect("wiixplorer")
+        box.query_one("#ok", Button).press()
+        await until(pilot, lambda: calls, "set-up")
+        await dialog(pilot, Wd.Message)
+    assert app.settings.console_type == "wii"
+    platform, which = calls[0]
+    assert platform == "wii" and "d2x-cios-installer" in which and "CleanRip" in which
+    assert "wiixplorer" not in which
+
+
+async def test_leaving_out_a_required_app_asks_first(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(osc, "install_starter_kit", lambda *a, **k: calls.append(a) or osc.StarterKitReport())
+    app = make_app(tmp_path, console_type="wii")
+    async with app.run_test(size=SIZE) as pilot:
+        app.action_section("drive")
+        await settle(pilot)
+        app.pane("drive").query_one("#setup", Button).press()
+        box = await dialog(pilot, Wd.Checklist)                     # console known: no question
+        box.query_one("#none", Button).press()
+        box.query_one("#ok", Button).press()
+        warn = await dialog(pilot, Wd.Confirm)
+        assert "Nintendont" in warn.body
+        warn.query_one("#no", Button).press()                       # go back
+        box = await dialog(pilot, Wd.Checklist)
         await pilot.press("escape")
         await closed(pilot)
         await settle(pilot)

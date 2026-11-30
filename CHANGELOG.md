@@ -5,6 +5,9 @@ while the version is 0.x, releases are marked as pre-releases.
 
 ## [Unreleased]
 
+### Added
+- ReWii has an icon (shown on the Windows app and in the README).
+
 ### Changed
 - Homebrew has two tabs, "Installed on the drive" and "Browse all apps", instead of a
   dropdown that was easy to miss; it opens on your installed apps (or the shop when there
@@ -12,9 +15,14 @@ while the version is 0.x, releases are marked as pre-releases.
   "Reinstall…") and always shows the apps, versions and sizes before anything happens;
   "Update all" shows how many updates there are and each version change.
 - Search boxes and dropdowns in toolbars are the same height.
+- "Set up" (and Homebrew's "Recommended apps…", formerly "Starter kit") shows a checklist
+  of apps with what each is for: the essential ones are ticked, the extras aren't, and you
+  can change any of them. `rewii setup` takes `--all` or `--apps`.
 
-### Added
-- ReWii has an icon (shown on the Windows app and in the README).
+### Fixed
+- "Set up" left out the cIOS installer, saying the console type wasn't set, without ever
+  asking for it. It now asks which console you have first (and remembers it);
+  `rewii setup` asks for `--console`.
 
 ## [0.1.1] - 2026-11-28
 
