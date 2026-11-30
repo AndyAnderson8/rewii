@@ -5,6 +5,14 @@ while the version is 0.x, releases are marked as pre-releases.
 
 ## [Unreleased]
 
+### Changed
+- The drive check is easier to read: problems are listed worst first, with wrapped text
+  instead of a table you scroll sideways, and each says in plain words what its fix does.
+  The check runs whenever you open the Drive section or pick a drive (no "Check drive"
+  button). "Fix selected" is now "Fix this" (it takes you to the right place when the
+  fix is elsewhere, e.g. formatting); "Fix everything safe" is "Fix all" and lists what
+  it will do first.
+
 ### Fixed
 - Two games whose IDs share characters 2–4 (for example Mario Kart Wii `RMCE01` and a
   mod of it, `RMCEA2`) got the same channel ID, so installing one channel replaced the

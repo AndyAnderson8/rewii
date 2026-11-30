@@ -9,7 +9,7 @@ from pathlib import Path
 import rewii.core.health as health
 import rewii.core.syscheck as syscheck
 from rewii.core import guides, osc
-from rewii.core.findings import SAFE_FIXES, Finding, Fix, Severity
+from rewii.core.findings import FIX_SUMMARY, SAFE_FIXES, Finding, Fix, Severity
 from rewii.core.wad import Risk
 from rewii.tui.base import SEVERITY_ICON, severity_icon
 from rewii.tui.panes import drive as drive_pane
@@ -38,8 +38,9 @@ def test_every_health_fix_is_automatic_or_has_a_ui_action():
     assert used, "health.py no longer names its fixes with Fix.X"
     assert set(health.FIXERS) == set(SAFE_FIXES) == set(health.SAFE_FIXES)
     for fix in used:
-        assert fix in SAFE_FIXES or fix in drive_pane.FIX_LABELS, f"{fix} has no handler"
-    assert not set(drive_pane.FIX_LABELS) & set(SAFE_FIXES)
+        assert fix in SAFE_FIXES or fix in drive_pane.ELSEWHERE_FIXES, f"{fix} has no handler"
+        assert FIX_SUMMARY.get(fix), f"{fix} doesn't say what it does"
+    assert not set(drive_pane.ELSEWHERE_FIXES) & set(SAFE_FIXES)
 
 
 def test_every_syscheck_fix_leads_to_a_guide():
