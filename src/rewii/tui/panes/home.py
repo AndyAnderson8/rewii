@@ -22,8 +22,8 @@ WELCOME = """\
 - **Wii System** – SysCheck, cIOS, Homebrew Channel and BootMii updates, Priiloader hacks, themes, mods
 - **Guides** – step-by-step help for the things done on the Wii itself
 
-**Typical first time:** Drive → choose your USB drive → *Prepare* (format FAT32) →
-*Set up* (installs USB Loader GX, Nintendont, YAWMME…) → Games → *Add games*.
+**Typical first time:** Drive → highlight your USB drive → *Use drive* (ReWii formats it and
+installs USB Loader GX, Nintendont, YAWMME… if needed) → Games → *Add games*.
 
 On the Wii, plug the drive into the **back USB port closest to the edge**.
 """

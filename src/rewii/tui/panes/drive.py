@@ -26,6 +26,11 @@ SEVERITY_STYLE = {Severity.ERROR: "bold red", Severity.WARNING: "bold yellow", S
 SEVERITY_WORD = {Severity.ERROR: "Problem", Severity.WARNING: "Warning", Severity.INFO: "Note"}
 
 
+def needs_format(d: DR.Drive) -> bool:
+    """The Wii can't use this drive as it is: not FAT32 (or not readable at all), or GPT."""
+    return not d.mount_point or d.filesystem != DR.FAT32 or d.partition_style == "GPT"
+
+
 def finding_text(f: H.Finding) -> Text:
     """A finding as wrapped text: severity and message, then what the fix does."""
     sev = Severity(f.severity)
@@ -62,13 +67,11 @@ class DrivePane(Pane):
 
     def compose(self) -> ComposeResult:
         yield Label("Drive", classes="title")
-        yield Static("Pick the USB drive you use in the Wii. ReWii checks it for problems every time "
-                     "and can format it and install the apps the Wii needs.", classes="hint")
+        yield Static("Plug in the USB drive you use in the Wii, highlight it and press 'Use drive'. "
+                     "ReWii offers to format it if the Wii can't read it, and to install the apps the "
+                     "Wii needs. It then checks the drive for problems every time.", classes="hint")
         with Horizontal(classes="toolbar"):
-            yield Button("Use this drive", id="use", variant="primary")
-            yield Button("Use a folder…", id="folder")
-            yield Button("Prepare (format FAT32)…", id="format", variant="error")
-            yield Button("Set up", id="setup")
+            yield Button("Use drive", id="use", variant="primary")
             yield Button("Rescan", id="rescan")
         yield DataTable(id="drives", cursor_type="row")
         yield Label("", id="current")
@@ -81,6 +84,11 @@ class DrivePane(Pane):
     def on_mount(self) -> None:
         self.query_one("#drives", DataTable).add_columns("Drive", "Size", "Format", "Partitions", "Mounted at",
                                                          "Free", "Notes")
+        self.set_interval(4, self._watch)      # notice drives being plugged in or out
+
+    def _watch(self) -> None:
+        if self.display and self.is_on_screen and not self.app.screen.is_modal:
+            self._scan()
 
     def reload(self) -> None:
         self._scan()
@@ -119,7 +127,7 @@ class DrivePane(Pane):
         self.query_one("#current", Label).update(
             f"Current drive: [b]{cur.root}[/b]" if cur else
             "No drive selected. Plug in the Wii's USB drive and pick it above"
-            + ("" if ds else " (none found - try Rescan, or 'Use a folder…')") + ".")
+            + ("" if ds else " (none found yet - plug it in; it shows up by itself)") + ".")
 
     def _cur_drive(self) -> DR.Drive | None:
         """The drive highlighted in the list."""
@@ -145,30 +153,49 @@ class DrivePane(Pane):
         return None
 
     def button_actions(self) -> dict[str, Callable[[], Any]]:
-        return {"use": self.action_use, "folder": self.action_folder, "format": self.action_format_selected,
-                "setup": self.action_setup, "rescan": self.reload,
+        return {"use": self.action_use, "rescan": self.reload,
                 "fix": self.action_fix, "fixall": self.action_fixall}
 
-    def action_use(self) -> None:
+    @work(exclusive=True, group="drv")
+    async def action_use(self) -> None:
         d = self._cur_drive()
         if not d:
+            self.app.notify("Plug in the Wii's USB drive and highlight it in the list", severity="warning")
             return
-        if not d.mount_point:
-            self.app.notify("The computer can't open this drive (it may be unformatted, or use the old "
-                            "WBFS format). Use 'Prepare' to format it as FAT32, then add your games again.",
-                            severity="warning")
-            return
+        if needs_format(d):
+            what = ("The computer can't open this drive" if not d.mount_point else
+                    f"This drive uses {d.filesystem or 'a format'}" + (" with GPT partitions"
+                                                                       if d.partition_style == "GPT" else ""))
+            body = (f"{what}, which the Wii can't use well. Formatting it as FAT32 fixes that - "
+                    "and erases everything on it.")
+            if not d.mount_point:
+                if await self.confirm("Format the drive?", body, yes="Format…", no="Cancel"):
+                    await self._format(d)
+                return
+            ch = await self.choose("Format the drive?", body + "\n\nOr use it as it is for now (the drive "
+                                   "check lists what won't work).", a="Format…", b="Use it as it is")
+            if ch is None:
+                return
+            if ch == "a":
+                await self._format(d)
+                return
+        assert d.mount_point
         self.rapp.set_drive(Path(d.mount_point), d)
         self.reload()
+        await self._offer_setup()
 
-    @work(exclusive=True, group="drv")
-    async def action_folder(self) -> None:
-        p = await self.pick("Choose the drive (or any folder to use as one)", folder=True)
-        if p:
-            root = p[0]
-            info = await self.bg("Looking at that folder", lambda: DR.drive_for_path(root))
-            self.rapp.set_drive(root, None if info is FAILED else info)
-            self.reload()
+    async def _offer_setup(self) -> None:
+        """A drive without the Wii's essential apps: offer to install them."""
+        lay = self.live_layout
+        if lay is None:
+            return
+        from ...core import health as H2
+        missing = await self.bg("Looking at the drive", lambda: [f for f in H2.check_apps(lay)
+                                                                 if f.fix_id == Fix.INSTALL_STARTER_APPS])
+        if missing is not FAILED and missing and await self.confirm(
+                "Set up the drive?", "This drive doesn't have the apps the Wii needs yet (USB Loader GX, "
+                "Nintendont…). Pick and install them now?", yes="Choose apps…", no="Later"):
+            await self._setup()
 
     # ------------------------------------------------------------------ health
     @work(thread=True, exclusive=True, group="drv-check")
@@ -226,7 +253,7 @@ class DrivePane(Pane):
             if d is None:
                 await self.message("Can't tell which drive this is",
                                    "ReWii can't match the folder in use to a drive in the list. Highlight the "
-                                   "drive in the list above and press 'Prepare (format FAT32)…' yourself.")
+                                   "drive in the list above and press 'Use drive'.")
                 return
             self.action_format(d)
             return
@@ -284,13 +311,6 @@ class DrivePane(Pane):
             await offer_moved_channel_rebuild(self)      # moved games' channels look in the old place
 
     # ------------------------------------------------------------------ format
-    def action_format_selected(self) -> None:
-        d = self._cur_drive()
-        if d is None:
-            self.app.notify("Highlight a drive in the list first", severity="warning")
-            return
-        self.action_format(d)
-
     async def _format_in_terminal(self, d: DR.Drive) -> Any:
         """Run the elevated formatter with the terminal handed to ``sudo`` (the app is
         suspended meanwhile). Returns True, or FAILED after telling the user."""
@@ -312,6 +332,9 @@ class DrivePane(Pane):
 
     @work(exclusive=True, group="drv")
     async def action_format(self, d: DR.Drive) -> None:
+        await self._format(d)
+
+    async def _format(self, d: DR.Drive) -> None:
         try:
             plan = FM.plan_format(d)
         except FM.FormatRefused as e:
@@ -366,18 +389,19 @@ class DrivePane(Pane):
                 break
         if new and new.mount_point:
             self.rapp.set_drive(Path(new.mount_point), new)
-            if await self.confirm("Formatted", f"{new.display_name} is ready. Set it up now "
-                                  "(ReWii folders and the apps you pick)?",
-                                  yes="Set up", no="Later"):
-                self.action_setup()
-        else:
-            await self.message("Formatted", "Done. If the drive doesn't show up, unplug it and plug it back in, "
-                               "then press Rescan and 'Use this drive'.")
+            self.reload()
+            await self._offer_setup()
+            return
+        await self.message("Formatted", "Done. If the drive doesn't show up, unplug it and plug it back in, "
+                           "then press Rescan and 'Use drive'.")
         self.reload()
 
     # ------------------------------------------------------------------ set up
     @work(exclusive=True, group="drv")
     async def action_setup(self) -> None:
+        await self._setup()
+
+    async def _setup(self) -> None:
         lay = self.need_drive()
         if lay is None:
             return

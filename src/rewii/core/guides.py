@@ -37,9 +37,10 @@ GUIDES: list[Guide] = [
         """\
 Your Wii already has the **Homebrew Channel**. With ReWii everything lives on **one USB drive**.
 
-1. **Drive → Prepare** – formats the drive FAT32 (erases it!). Skip if it's already FAT32.
-2. **Drive → Set up** – installs the starter apps (USB Loader GX, Nintendont, YAWMME,
-   SaveGame Manager GX, WiiXplorer, nanddumper, Priiloader, d2x cIOS installer, SysCheck).
+1. **Drive → Use drive** – ReWii offers to format the drive FAT32 if the Wii can't read it
+   (that erases it!), then offers to install the apps the Wii needs (USB Loader GX,
+   Nintendont, YAWMME, SaveGame Manager GX, WiiXplorer, nanddumper, Priiloader, d2x cIOS
+   installer, SysCheck).
 3. On the Wii: **Back up your NAND** (guide below). Do this before anything else.
 4. On the Wii: **Install Priiloader** (brick protection).
 5. On the Wii: **Install the d2x cIOS** (needed to play games from USB).
@@ -55,7 +56,7 @@ Hard drives and SSDs are more reliable than flash sticks. 3.5" drives need their
         """\
 **Do this first.** A NAND backup can save a bricked Wii.
 
-**Get the files:** ReWii puts *nanddumper@ios* on the drive (Drive → Set up includes it).
+**Get the files:** ReWii puts *nanddumper@ios* on the drive (setting up the drive includes it).
 
 On the Wii:
 1. Open the **Homebrew Channel** and start **nanddumper@ios**.
@@ -134,7 +135,7 @@ If games don't show up: make sure the drive is in the right USB port and the cIO
         "saves", "Back up and restore game saves",
         "Copy saves between the Wii and your computer.",
         """\
-**Wii saves** – use *SaveGame Manager GX* (installed by Drive → Set up):
+**Wii saves** – use *SaveGame Manager GX* (installed when ReWii sets up the drive):
 1. Homebrew Channel → **SaveGame Manager GX**.
 2. **Backup**: pick saves → *Extract*. They go to the drive's **savegames/** folder.
 3. On the computer: Saves → **Back up all** (or *Back up selected*).

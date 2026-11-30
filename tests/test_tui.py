@@ -287,7 +287,7 @@ async def test_setup_asks_the_console_then_installs_the_ticked_apps(tmp_path, mo
     async with app.run_test(size=SIZE) as pilot:
         app.action_section("drive")
         await settle(pilot)
-        app.pane("drive").query_one("#setup", Button).press()
+        app.pane("drive").action_setup()
         opts = await dialog(pilot, Wd.Options)
         assert [o[0] for o in opts.options] == ["wii", "vwii", "mini", "family"]
         opts.query_one("#opt0", Button).press()                     # a Wii
@@ -314,7 +314,7 @@ async def test_leaving_out_a_required_app_asks_first(tmp_path, monkeypatch):
     async with app.run_test(size=SIZE) as pilot:
         app.action_section("drive")
         await settle(pilot)
-        app.pane("drive").query_one("#setup", Button).press()
+        app.pane("drive").action_setup()
         box = await dialog(pilot, Wd.Checklist)                     # console known: no question
         box.query_one("#none", Button).press()
         box.query_one("#ok", Button).press()
@@ -674,7 +674,7 @@ async def test_a_vanished_drive_is_never_recreated_by_the_app(tmp_path, monkeypa
         app.action_section("drive")
         await settle(pilot)
         shutil.rmtree(tmp_path / "drive")                    # unplugged
-        app.pane("drive").query_one("#setup", Button).press()
+        app.pane("drive").action_setup()
         await settle(pilot, 10)
         assert len(app.screen_stack) == 1                    # no "Set up the drive?" dialog at all
         app.action_section("backups")
@@ -830,3 +830,51 @@ async def test_backups_folder_is_asked_for_once_when_first_backing_up(tmp_path, 
         await until(pilot, lambda: made, "the backup")
     assert made == [chosen] and app.settings.backups_chosen and app.settings.library == chosen
     assert (chosen / "Saves").is_dir()
+
+
+async def test_use_drive_offers_formatting_and_set_up(tmp_path, monkeypatch):
+    """Drive has just "Use drive" and "Rescan": using a drive the Wii can't read offers to
+    format it; a readable drive without the Wii's apps offers to set it up."""
+    from rewii.tui.panes import drive as DP
+    usb = tmp_path / "usb"
+    usb.mkdir()
+    fat = DR.Drive("fat", "/dev/sdx", 32 * 10 ** 9, model="Stick", partition_style="MBR",
+                   volumes=[DR.Volume("/dev/sdx1", 32 * 10 ** 9, DR.FAT32, mount_points=[str(usb)])])
+    ntfs = DR.Drive("ntfs", "/dev/sdy", 10 ** 12, model="Disk", partition_style="MBR",
+                    volumes=[DR.Volume("/dev/sdy1", 10 ** 12, DR.NTFS, mount_points=[str(tmp_path / "n")])])
+    raw = DR.Drive("raw", "/dev/sdz", 10 ** 12, model="Blank")
+    monkeypatch.setattr(DR, "list_drives", lambda *a, **k: [fat, ntfs, raw])
+    formatted, set_up = [], []
+
+    async def fake_format(self, d):
+        formatted.append(d.id)
+
+    async def fake_setup(self):
+        set_up.append(self.layout_.root)
+    monkeypatch.setattr(DP.DrivePane, "_format", fake_format)
+    monkeypatch.setattr(DP.DrivePane, "_setup", fake_setup)
+    app = make_app(tmp_path, drive=False)
+    async with app.run_test(size=SIZE) as pilot:
+        app.action_section("drive")
+        pane = app.pane("drive")
+        await until(pilot, lambda: pane.query_one("#drives").row_count == 3, "the drive list")
+        assert {b.id for b in pane.query(Button)} >= {"use", "rescan"}
+        assert not pane.query("#folder") and not pane.query("#setup") and not pane.query("#format")
+        t = pane.query_one("#drives")
+        t.move_cursor(row=2)                                              # unformatted
+        pane.query_one("#use", Button).press()
+        (await dialog(pilot, Wd.Confirm)).query_one("#yes", Button).press()
+        await until(pilot, lambda: formatted == ["raw"], "the format to start")
+        await closed(pilot)
+        t.move_cursor(row=1)                                              # NTFS: format, or use as is
+        pane.query_one("#use", Button).press()
+        (await dialog(pilot, Wd.Choice)).query_one("#cancel", Button).press()
+        await closed(pilot)
+        assert formatted == ["raw"] and app.drive_layout is None
+        t.move_cursor(row=0)                                              # FAT32, no apps yet
+        pane.query_one("#use", Button).press()
+        ask = await dialog(pilot, Wd.Confirm)
+        assert "Set up" in ask.t
+        ask.query_one("#yes", Button).press()
+        await until(pilot, lambda: set_up, "the set-up")
+    assert app.drive_layout.root == usb and set_up == [usb]
