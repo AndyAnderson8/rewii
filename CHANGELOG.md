@@ -16,6 +16,16 @@ while the version is 0.x, releases are marked as pre-releases.
   asking for it. It now asks which console you have first (and remembers it);
   `rewii setup` asks for `--console`.
 
+### - Homebrew has two tabs, "Installed on the drive" and "Browse all apps", instead of a
+  dropdown that was easy to miss; it opens on your installed apps (or the shop when there
+  are none). The install button says what it will do ("Install…", "Update…",
+  "Reinstall…") and always shows the apps, versions and sizes before anything happens;
+  "Update all" shows how many updates there are and each version change.
+- Search boxes and dropdowns in toolbars are the same height.
+- "Set up" (and Homebrew's "Recommended apps…", formerly "Starter kit") shows a checklist
+  of apps with what each is for: the essential ones are ticked, the extras aren't, and you
+  can change any of them. `rewii setup` takes `--all` or `--apps`.
+
 ### - "Set up" (and Homebrew's "Recommended apps…", formerly "Starter kit") shows a checklist
   of apps with what each is for: the essential ones are ticked, the extras aren't, and you
   can change any of them. `rewii setup` takes `--all` or `--apps`.
