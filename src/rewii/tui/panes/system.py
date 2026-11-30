@@ -110,7 +110,7 @@ class SystemPane(Pane):
         from ...core import nus
         from ...core.wad import Refused
         s, lay = self.settings, self.need_drive()
-        if lay is None:
+        if lay is None or not await self.ensure_profile("The cIOS files differ per console and region."):
             return
         if s.console_type == "mini":
             from ...core import sysfiles
@@ -124,7 +124,7 @@ class SystemPane(Pane):
         try:
             entries = nus.cios_entries(s)
         except Refused as e:
-            await self.message("Console needed", f"{e}\n\nSet your console type and region in Settings.", error=True)
+            await self.message("Not available", str(e), error=True)
             return
         if not await self.confirm("cIOS files", "Download these from Nintendo's servers to the drive:\n  " +
                                   "\n  ".join(e.filename for e in entries) +
@@ -151,6 +151,9 @@ class SystemPane(Pane):
         from ...core import nus
         from ...core.wad import Refused
         s = self.settings
+        if not await self.ensure_profile("The update differs per console and region.") \
+                or not await self.ensure_not_korean_changed():
+            return
         try:
             entries = nus.update_43_entries(s)
         except Refused as e:
@@ -281,8 +284,8 @@ class SystemPane(Pane):
         if changed:
             lines.append(f"\nSettings will be updated: console {ct}, region {rg}.")
             s.console_type, s.console_region = ct, rg
-        if changed or r.korean_region_changed != s.korean_region_changed:
-            s.korean_region_changed = r.korean_region_changed
+        if changed or r.korean_region_changed != s.korean_region_changed or not s.korean_known:
+            s.korean_region_changed, s.korean_known = r.korean_region_changed, True
             self.rapp.save_settings()
         await self.message("SysCheck report", "\n".join(lines))
         fixes = [f.fix for f in r.findings if f.fix in SYSCHECK_FIX_GUIDE]
@@ -335,6 +338,8 @@ class SystemPane(Pane):
         if not picked:
             return
         src, s = picked[0], self.settings
+        if not await self.ensure_profile("Themes are made for one Wii Menu version and region."):
+            return
         st = await self.bg("Checking the theme", lambda: TH.stage_theme(
             src, lay, console_type=s.console_type, region=s.console_region))
         if st is FAILED:

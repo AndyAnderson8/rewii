@@ -88,6 +88,7 @@ class Settings:
     console_region: str = ""        # see REGIONS
     # a Korean console changed to another region: system updates would brick it (Error 003)
     korean_region_changed: bool = False
+    korean_known: bool = False      # the above was answered (or read from a SysCheck report)
     # games
     scrub_games: bool = True        # drop unused sectors + update partition
     # channels (forwarders): "cover" shows the cover art while loading, "black" is a blank screen
