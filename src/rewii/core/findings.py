@@ -72,7 +72,7 @@ FIX_SUMMARY: dict[str, str] = {
     Fix.FORMAT_DRIVE: "Format the drive (erases everything on it).",
     Fix.INSTALL_STARTER_APPS: "Install the missing apps (Set up).",
     Fix.CONVERT_GAME: "Add the game again from the Games section.",
-    Fix.IMPORT_WBFS: "Copy the games off it (Games), then format it.",
+    Fix.REBUILD_GC_CHANNELS: "Rebuild those channels for the game's new place (then install them with YAWMME).",
 }
 
 

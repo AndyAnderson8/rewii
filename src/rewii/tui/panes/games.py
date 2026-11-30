@@ -28,7 +28,7 @@ GAME_EXTS = set(PICKABLE_EXTS)
 CH_READY = "ready to install"      # its WAD is in wad/, waiting for YAWMME
 CH_MADE = "made before"            # ReWii made one (probably installed on the Wii); no WAD in wad/
 CH_MOVED = "needs rebuild"         # GameCube channel whose game was renamed or moved
-CH_NONE = "-"
+CH_NONE = "none"
 CH_NOT_POSSIBLE = "not possible"
 INSTALL_HINT = ("On the Wii: open YAWMME from the Homebrew Channel, pick the WAD(s) and choose "
                 "Install. See Guides → Install channels and WADs.")
