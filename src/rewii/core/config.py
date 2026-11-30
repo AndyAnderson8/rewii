@@ -15,7 +15,7 @@ from .fileops import write_atomic
 
 APP = "ReWii"
 
-FORWARDER_STYLES = ("cover", "black", "classic")
+FORWARDER_STYLES = ("cover", "black")
 ONLINE_SERVERS = ("wiimmfi", "altwfc", "off")
 COVER_LANGS = ("EN", "US", "FR", "DE", "ES", "IT", "NL", "JA", "KO", "ZH")
 

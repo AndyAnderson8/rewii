@@ -10,7 +10,6 @@ Launch screen styles (Settings.forwarder_style):
                   (CFG's built-in splash image is replaced with the cover)
   * ``black``   - a plain black screen until the game starts
                   (``intro=0`` is passed to CFG through the DOL's argv area)
-  * ``classic`` - CFG's stock splash and loading text (what CRAP made)
 
 Ported from Andy's make_wad.py (which replaced CRAP).
 """
@@ -18,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import os
 import re
 import struct
 import time
@@ -32,7 +32,7 @@ from .fileops import part_path
 from .ids import BRACKETED_ID_BYTES_RE
 from .layout import safe_name
 
-STYLES = ("cover", "black", "classic")
+STYLES = ("cover", "black")
 
 # Games whose banners brick the Wii Menu when installed as a channel
 # (wii.hacks.guide/wiigsc). Matched on the first 3 characters of the game ID.
@@ -339,7 +339,10 @@ def save_channel(wad: bytes, out_dir: Path, title: str, channel_id: str, game_id
     out = out_dir / f"{safe_name(title)} - {channel_id} - {game_id}.wad"
     tmp = part_path(out)
     try:
-        tmp.write_bytes(wad)
+        with open(tmp, "wb") as f:           # usually straight onto the USB drive
+            f.write(wad)
+            f.flush()
+            os.fsync(f.fileno())
         ok, msg = verify_wad(tmp)
         if ok and verify_unpack(wad)["key_index"] != 0:
             ok, msg = False, "ticket does not use the standard common key"

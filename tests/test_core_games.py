@@ -136,16 +136,6 @@ def test_normalize(wii, lay):
     assert not G.scan_drive(lay)[0].problem
 
 
-def test_library(wii, settings, lay):
-    g = G.add_to_library(settings, wii)
-    assert g.path == settings.wii_games_dir / "TEST GAME [RTST01].wbfs"
-    assert [x.game_id for x in G.scan_library(settings)] == ["RTST01"]
-    d = G.install_game(lay, g.path)
-    G.delete_from_library(settings, g)
-    back = G.copy_to_library(settings, d)
-    assert back.path.exists()
-
-
 def test_wbfs_partition_migration(wii, lay, settings, tmp_path):
     # build a tiny raw WBFS partition with one disc in slot 0
     with D.open_disc(wii) as d:
@@ -157,9 +147,12 @@ def test_wbfs_partition_migration(wii, lay, settings, tmp_path):
     p = WbfsPartition(img)
     assert [g.game_id for g in p.games()] == ["RTST01"]
     p.close()
-    msgs = G.migrate_wbfs_partition(img, lay, settings)
+    out = tmp_path / "out"
+    out.mkdir()
+    msgs = G.migrate_wbfs_partition(img, lay, out)
     assert len(msgs) == 2
     assert G.scan_drive(lay)[0].game_id == "RTST01"
+    assert [p.name for p in out.iterdir()] == ["TEST GAME [RTST01].wbfs"]
 
 
 def test_layout_names():
@@ -211,13 +204,10 @@ def test_splash_fits():
     assert Image.open(io.BytesIO(png)).size == (640, 480)
 
 
-def test_rename_library_and_drive(wii, settings, lay, tmp_path):
-    g = G.add_to_library(settings, wii)
-    r = G.rename_library_game(settings, g, "New: Name")
-    assert r.path.name == "New Name [RTST01].wbfs" and r.path.exists()
-    d = G.install_game(lay, r.path)
-    r2 = G.rename_game(lay, d, "Other")
-    assert r2.path == lay.wbfs / "Other [RTST01]" / "RTST01.wbfs"
-    gc = G.add_to_library(settings, make_gc_iso(tmp_path / "gc.iso"))
-    r3 = G.rename_library_game(settings, gc, "GC Renamed")
+def test_rename_on_drive(wii, lay, tmp_path):
+    d = G.install_game(lay, wii)
+    r = G.rename_game(lay, d, "Other")
+    assert r.path == lay.wbfs / "Other [RTST01]" / "RTST01.wbfs"
+    gc = G.install_game(lay, make_gc_iso(tmp_path / "gc.iso"))
+    r3 = G.rename_game(lay, gc, "GC Renamed")
     assert r3.path.parent.name == "GC Renamed [GTST01]"
