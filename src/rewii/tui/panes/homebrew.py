@@ -41,17 +41,16 @@ class HomebrewPane(Pane):
 
     def compose(self) -> ComposeResult:
         yield Label("Homebrew", classes="title")
-        yield Static("Apps from the Open Shop Channel, installed into apps/ on the drive. "
-                     "They show up in the Homebrew Channel. Space ticks several; Enter shows details. "
-                     "Nothing is installed or removed until you confirm.", classes="hint")
+        yield Static("Apps from the Open Shop Channel, installed into apps/ on the drive. They show up "
+                     "in the Homebrew Channel. Tick apps with the boxes, then use the buttons; click an app "
+                     "(or press Enter) for its details. Nothing changes until you confirm.",
+                     classes="hint")
         with Horizontal(classes="toolbar"):
-            yield Button("Recommended apps…", id="kit", variant="primary")
-            yield Button("Install…", id="install")
-            yield Button("Update all…", id="updall")
-            yield Button("Remove…", id="remove")
-            yield Button("Details", id="details")
-            yield Button("Send to Wii…", id="wiiload")
-            yield Button("Refresh list", id="refresh")
+            yield Button("Install recommended apps…", id="kit", variant="primary")
+            yield Button("Install", id="install", disabled=True)
+            yield Button("Update", id="update", disabled=True)
+            yield Button("Uninstall", id="remove", disabled=True)
+            yield Button("Update all", id="updall", disabled=True)
         yield Tabs(Tab("Installed on the drive", id="inst"), Tab("Browse all apps", id="all"), id="show")
         with Horizontal(classes="toolbar"):
             yield Input(placeholder="Search apps…", id="q")
@@ -63,17 +62,11 @@ class HomebrewPane(Pane):
         self.table.set_columns("App", "Category", "Latest", "Installed", "Size", "By")
 
     def button_actions(self) -> dict[str, Callable[[], Any]]:
-        return {"kit": self.action_kit, "install": self.action_install, "updall": self.action_updall,
-                "remove": self.action_remove, "details": self.action_details,
-                "wiiload": self.action_wiiload, "refresh": self.refresh_data}
+        return {"kit": self.action_kit, "install": self.action_install, "update": self.action_update,
+                "updall": self.action_updall, "remove": self.action_remove}
 
     def reload(self) -> None:
         self._load(False)
-
-    def refresh_data(self) -> None:
-        """Download the app list again instead of using the copy cached for a day."""
-        self.app.notify("Downloading the app list…")
-        self._load(True)
 
     @work(thread=True, exclusive=True, group="hb-load")
     def _load(self, refresh: bool) -> None:
@@ -181,24 +174,28 @@ class HomebrewPane(Pane):
             self.only_installed = new
             self._refilter()
 
-    @on(DataTable.RowHighlighted)
-    def _hl(self) -> None:
+    @on(MarkTable.MarksChanged)
+    def _marks(self) -> None:
         self._sync_buttons()
 
-    def _targets(self) -> list[osc.App]:
-        """The ticked apps, or the highlighted one."""
-        return self._sel_apps() or [a for a in [self._cur_app()] if a]
+    def _to_install(self) -> list[osc.App]:
+        return [a for a in self._sel_apps() if a.slug not in self.installed]
+
+    def _to_update(self) -> list[osc.App]:
+        return [a for a in self._sel_apps() if a.slug in self.updates]
+
+    def _to_remove(self) -> list[osc.InstalledApp]:
+        return [self.installed[k] for k in self.table.selected_keys() if k in self.installed]
 
     def _sync_buttons(self) -> None:
-        """Say what the install button will do with the ticked (or highlighted) apps."""
-        apps = self._targets()
-        have = [a for a in apps if a.slug in self.installed]
-        label = ("Install…" if not apps or len(have) < len(apps) else
-                 "Update…" if any(a.slug in self.updates for a in apps) else "Reinstall…")
-        self.query_one("#install", Button).label = label
-        n = len(self.updates)
-        self.query_one("#updall", Button).label = f"Update all ({n})…" if n else "Update all…"
-        self.query_one("#updall", Button).disabled = not n
+        """Each button says how many of the ticked apps it would act on."""
+        for bid, word, n in (("install", "Install", len(self._to_install())),
+                             ("update", "Update", len(self._to_update())),
+                             ("remove", "Uninstall", len(self._to_remove())),
+                             ("updall", "Update all", len(self.updates))):
+            b = self.query_one(f"#{bid}", Button)
+            b.label = f"{word} ({n})" if n else word
+            b.disabled = not n
 
     def _sel_apps(self) -> list[osc.App]:
         return [a for a in (osc.find_app(self.apps, k) for k in self.table.selected_keys()) if a]
@@ -256,14 +253,19 @@ class HomebrewPane(Pane):
 
     @work(exclusive=True, group="hb")
     async def action_install(self) -> None:
-        apps = self._targets()
+        await self._confirm_install(self._to_install(), "Install")
+
+    @work(exclusive=True, group="hb")
+    async def action_update(self) -> None:
+        await self._confirm_install(self._to_update(), "Update")
+
+    async def _confirm_install(self, apps: list[osc.App], verb: str) -> None:
         if not apps:
-            self.app.notify("Highlight or tick an app first", severity="warning")
+            self.app.notify("Tick apps first", severity="warning")
             return
         layout = self.need_drive()
         if layout is None:
             return
-        verb = str(self.query_one("#install", Button).label).rstrip("…")
         lines = []
         for a in apps:
             inst = self.installed.get(a.slug)
@@ -295,7 +297,7 @@ class HomebrewPane(Pane):
         layout = self.need_drive()
         if layout is None:
             return
-        targets = [self.installed[k] for k in self.table.selected_keys() if k in self.installed]
+        targets = self._to_remove()
         if not targets:
             self.app.notify("Select installed apps", severity="warning")
             return
@@ -303,8 +305,8 @@ class HomebrewPane(Pane):
             self.app.notify("Misplaced copies are fixed in the Drive section, not removed here",
                             severity="warning")
             return
-        if not await self.confirm("Remove apps", f"Remove {len(targets)} app(s) from the drive?\n\n" +
-                                  titles([i.display_name for i in targets]), danger=True, yes="Remove"):
+        if not await self.confirm("Uninstall apps", f"Remove {len(targets)} app(s) from the drive?\n\n" +
+                                  titles([i.display_name for i in targets]), danger=True, yes="Uninstall"):
             return
 
         def run(progress: Any, cancel: Any) -> list[str]:
@@ -349,26 +351,3 @@ class HomebrewPane(Pane):
             lines, bad = kit_lines(res)
             await self.message("Recommended apps", "\n\n".join(lines), error=bad)
         self._load(False)
-
-    @work(exclusive=True, group="hb")
-    async def action_wiiload(self) -> None:
-        a = self._cur_app()
-        if not a:
-            self.app.notify("Highlight an app from the shop", severity="warning")
-            return
-        ip = await self.prompt("Send to Wii", f"Send {a.name} straight to the Wii over the network.\n"
-                               "Open the Homebrew Channel on the Wii, press HOME to see its "
-                               "IP address, and enter it here:", self.settings.wii_ip)
-        if not ip or not ip.strip():
-            return
-        host = ip.strip()
-        if host != self.settings.wii_ip:
-            self.settings.wii_ip = host
-            self.rapp.save_settings()
-        from ...core import wiiload
-
-        def run(progress: Any, cancel: Any) -> None:
-            z = osc.download_archive(a, progress, cancel)
-            wiiload.send(host, z, progress=progress, cancel=cancel)
-
-        await self.job(f"Sending {a.name} to the Wii", run)
