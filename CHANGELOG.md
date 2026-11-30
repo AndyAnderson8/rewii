@@ -5,6 +5,9 @@ while the version is 0.x, releases are marked as pre-releases.
 
 ## [Unreleased]
 
+### Added
+- ReWii has an icon (shown on the Windows app and in the README).
+
 ### Fixed
 - Two games whose IDs share characters 2–4 (for example Mario Kart Wii `RMCE01` and a
   mod of it, `RMCEA2`) got the same channel ID, so installing one channel replaced the
