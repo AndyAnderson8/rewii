@@ -63,7 +63,7 @@ On the Wii:
 2. Choose to dump to **USB** and wait (5–10 minutes). Don't turn the Wii off.
 3. When it's done, return to the Homebrew Channel and turn the Wii off.
 
-Back on the computer, plug the drive in and use **Backups → NAND → Collect from drive**.
+Back on the computer, plug the drive in and use **Wii System → Save NAND backup…**.
 ReWii checks the dump, names it by console and keeps it in your backups folder.
 Keep a second copy somewhere safe (cloud, another disk).
 
@@ -212,7 +212,7 @@ hack on → **Save settings**.
         """\
 - **Hold RESET while turning on** → Priiloader. From there you can start the Homebrew
   Channel and fix things (e.g. reinstall a WAD or remove a bad theme).
-- **BootMii restore** (needs an SD card): Backups → NAND → *Make SD rescue kit* puts your NAND
+- **BootMii restore** (needs an SD card): Wii System → *Make SD rescue kit…* puts your NAND
   backup and BootMii on an SD card. Never restore another Wii's backup.
 - Black screen after installing a channel: hold RESET → Priiloader → Homebrew Channel →
   YAWMME → uninstall that WAD.

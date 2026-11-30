@@ -1,7 +1,8 @@
 """Full drive backups: snapshot, list, diff, restore and drive-to-drive clone.
 
-Snapshots live in ``settings.drive_backups_dir/<label>/<timestamp>/`` as a
-``files/`` tree plus ``manifest.json``. Incremental snapshots hard-link files
+A snapshot is a folder with a ``files/`` tree plus ``manifest.json``. The app puts
+each one in a folder the user picks (``into``: ``ReWii backup <label> <date time>``);
+without ``into`` they go to ``settings.drive_backups_dir/<label>/<timestamp>/``. Incremental snapshots hard-link files
 that are unchanged (same size + mtime, or same SHA-1 when hashing) since the
 previous snapshot of the same label, falling back to a copy where the OS or
 filesystem can't hard-link.
@@ -203,11 +204,28 @@ def list_snapshots(settings: Settings, label: str | None = None) -> list[Snapsho
     return out
 
 
+BACKUP_PREFIX = "ReWii backup "
+
+
+def find_backups(folder: Path) -> list[Snapshot]:
+    """The drive backup ``folder`` is, or else the ones directly inside it; newest first."""
+    folder = Path(folder)
+    own = _load_snapshot(folder)
+    if own is not None:
+        return [own]
+    try:
+        subs = [d for d in folder.iterdir() if d.is_dir() and not d.name.endswith(PARTIAL_DIR_SUFFIX)]
+    except OSError:
+        return []
+    found = [s for s in (_load_snapshot(d) for d in subs) if s is not None]
+    return sorted(found, key=lambda s: (s.created, s.dir.name), reverse=True)
+
+
 def create_snapshot(source: Path, settings: Settings, label: str, *,
                     include_games: bool = True, hash_files: bool = False,
                     incremental: bool = True, now: datetime | None = None,
                     progress: ProgressFn | None = None,
-                    cancel: CancelToken | None = None) -> Snapshot:
+                    cancel: CancelToken | None = None, into: Path | None = None) -> Snapshot:
     """Snapshot ``source`` (a drive root or any folder) into the library.
 
     ``hash_files`` stores a SHA-1 per file (slower; otherwise size+mtime is the
@@ -218,17 +236,25 @@ def create_snapshot(source: Path, settings: Settings, label: str, *,
     source = Path(source)
     if not source.is_dir():
         raise BackupError(f"{source} is not a folder")
+    if into is not None and is_inside(Path(into), source):
+        raise BackupError("Choose a folder that isn't on the drive you're backing up.")
     rep = Reporter(progress, cancel, message="Scanning drive")
     entries = scan_tree(source, include_games=include_games, cancel=cancel)
     if is_inside(settings.library, source):
         # the library lives on the drive being backed up: never back up the backups
         lib_rel = settings.library.resolve().relative_to(source.resolve()).as_posix()
         entries = [e for e in entries if lib_rel and not (e.path == lib_rel or e.path.startswith(lib_rel + "/"))]
-    prev = list_snapshots(settings, label)[-1:] if incremental else []
+    if into is not None:
+        ldir = Path(into)
+        same = [b for b in find_backups(ldir) if b.label == label and b.dir.parent == ldir]
+        prev = same[:1] if incremental else []
+        stamp = BACKUP_PREFIX + f"{safe_name(label)} " + (now or datetime.now()).strftime("%Y-%m-%d %H.%M.%S")
+    else:
+        prev = list_snapshots(settings, label)[-1:] if incremental else []
+        ldir = settings.drive_backups_dir / safe_name(label)
+        stamp = (now or datetime.now()).strftime("%Y%m%d-%H%M%S")
     prev_map = prev[0].entry_map() if prev else {}
-    ldir = settings.drive_backups_dir / safe_name(label)
     ldir.mkdir(parents=True, exist_ok=True)
-    stamp = (now or datetime.now()).strftime("%Y%m%d-%H%M%S")
     final = ldir / stamp
     i = 2
     while final.exists():
