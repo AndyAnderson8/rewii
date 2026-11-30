@@ -8,7 +8,15 @@ while the version is 0.x, releases are marked as pre-releases.
 ### Added
 - ReWii has an icon (shown on the Windows app and in the README).
 
+### Changed
+- "Set up" (and Homebrew's "Recommended apps…", formerly "Starter kit") shows a checklist
+  of apps with what each is for: the essential ones are ticked, the extras aren't, and you
+  can change any of them. `rewii setup` takes `--all` or `--apps`.
+
 ### Fixed
+- "Set up" left out the cIOS installer, saying the console type wasn't set, without ever
+  asking for it. It now asks which console you have first (and remembers it);
+  `rewii setup` asks for `--console`.
 - Two games whose IDs share characters 2–4 (for example Mario Kart Wii `RMCE01` and a
   mod of it, `RMCEA2`) got the same channel ID, so installing one channel replaced the
   other on the Wii Menu. Every game now gets a channel ID no other game in the library

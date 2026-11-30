@@ -18,7 +18,8 @@ from ..core.fileops import explain_os_error
 from ..core.findings import Severity
 from ..core.layout import DriveLayout
 from ..core.progress import Cancelled
-from .widgets import Choice, Confirm, Job, JobFailed, Message, PickPath, Prompt, cursor_key
+from .widgets import (Checklist, Choice, Confirm, Job, JobFailed, Message, Options, PickPath, Prompt,
+                      cursor_key)
 
 if TYPE_CHECKING:
     from .app import ReWiiApp
@@ -191,6 +192,33 @@ class Pane(Vertical):
     async def choose(self, title: str, body: str, a: str, b: str) -> Optional[str]:
         """Either/or question: "a", "b", or None when the user cancelled."""
         return await self.app.push_screen_wait(Choice(title, body, a, b))
+
+    async def options(self, title: str, body: str, options: Sequence[tuple[str, str, str]]) -> Optional[str]:
+        """One of several answers (``(key, button, explanation)`` each), or None if cancelled."""
+        return await self.app.push_screen_wait(Options(title, body, options))
+
+    async def checklist(self, title: str, body: str, items: Sequence[tuple[str, str, str, bool]],
+                        yes: str = "Continue") -> Optional[list[str]]:
+        """Ticked keys of ``(key, label, explanation, ticked)`` items, or None if cancelled."""
+        return await self.app.push_screen_wait(Checklist(title, body, items, yes))
+
+    async def ensure_console(self, why: str) -> bool:
+        """Make sure the console type is known, asking (and saving) it if not.
+        False when the user cancelled."""
+        from ..core.console import CONSOLE_CHOICE_LABELS, CONSOLE_TYPES
+        if self.settings.console_type in CONSOLE_TYPES:
+            return True
+        hints = {"wii": "The usual Wii, white or black, with or without GameCube ports.",
+                 "family": "The sideways-standing Wii without GameCube ports (2011).",
+                 "mini": "The small red Wii with no internet or SD slot.",
+                 "vwii": "The Wii mode inside a Wii U."}
+        ct = await self.options("Which console?", why + "\n\nYou can change this later in Settings.",
+                                [(c, CONSOLE_CHOICE_LABELS[c], hints.get(c, "")) for c in CONSOLE_TYPES])
+        if ct is None:
+            return False
+        self.settings.console_type = ct
+        self.rapp.save_settings()
+        return True
 
     async def message(self, title: str, body: str, error: bool = False) -> None:
         await self.app.push_screen_wait(Message(title, body, error))
