@@ -480,7 +480,7 @@ class GamesPane(Pane):
             await self.message("Channels ready", "\n".join(c.path.name for c in built) +
                                f"\n\nSaved in {s.channels_dir}" +
                                ("\n\nOn the Wii: open YAWMME from the Homebrew Channel, pick the WAD(s) "
-                                "and choose Install. See System & Guides → Install channels and WADs." if stage else "")
+                                "and choose Install. See Guides → Install channels and WADs." if stage else "")
                                + ("\n\nGameCube channels open the game from where it is on the drive now - "
                                   "if you rename or move it, make the channel again." if n_gc else ""))
 
