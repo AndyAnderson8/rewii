@@ -40,7 +40,8 @@ def make_app(tmp_path: Path, drive: bool = True, **settings) -> ReWiiApp:
     (tmp_path / "drive").mkdir(exist_ok=True)
     settings.setdefault("backups_chosen", True)
     settings.setdefault("library_dir", str(tmp_path / "lib"))
-    s = Settings(first_run_done=True, **settings)
+    settings.setdefault("first_run_done", True)
+    s = Settings(**settings)
     return ReWiiApp(settings=s, drive=(tmp_path / "drive") if drive else None)
 
 
@@ -445,19 +446,42 @@ async def test_settings_rejects_empty_and_relative_library(tmp_path):
         assert app.settings.library_dir == str(new) and (new / "Saves").is_dir()
 
 
-async def test_settings_shows_and_clears_the_korean_region_flag(tmp_path):
-    from textual.widgets import Switch
-    app = make_app(tmp_path, console_type="wii", console_region="NTSC-U", korean_region_changed=True)
+async def test_first_start_asks_the_console_and_region(tmp_path):
+    app = make_app(tmp_path, first_run_done=False)
     async with app.run_test(size=SIZE) as pilot:
-        app.action_section("settings")
+        (await dialog(pilot, Wd.Message)).query_one("#ok", Button).press()
+        await until(pilot, lambda: isinstance(app.screen, Wd.Options), "the console question")
+        await settle(pilot, 2)
+        app.screen.query_one("#opt1", Button).press()                    # Wii U
+        await until(pilot, lambda: isinstance(app.screen, Wd.Options) and "region" in app.screen.t,
+                    "the region question")
+        await settle(pilot, 2)
+        regions = [o[0] for o in app.screen.options]
+        app.screen.query_one(f"#opt{regions.index('PAL')}", Button).press()
+        await until(pilot, lambda: app.settings.first_run_done, "the first start to finish")
+    s = Settings.load()
+    assert (s.console_type, s.console_region, s.first_run_done) == ("vwii", "PAL", True)
+
+
+async def test_korean_question_only_before_the_update_and_only_once(tmp_path, monkeypatch):
+    from rewii.core import nus
+    calls = []
+    monkeypatch.setattr(nus, "update_43_entries", lambda s: calls.append(s.korean_region_changed) or [])
+    app = make_app(tmp_path, console_type="wii", console_region="NTSC-U")
+    async with app.run_test(size=SIZE) as pilot:
+        app.action_section("system")
         await settle(pilot)
-        pane = app.pane("settings")
-        sw = pane.query_one("#korean", Switch)
-        assert sw.value is True
-        sw.value = False
-        pane.query_one("#save", Button).press()
-        await settle(pilot)
-        assert app.settings.korean_region_changed is False and Settings.load().korean_region_changed is False
+        pane = app.pane("system")
+        pane.query_one("#update", Button).press()
+        ask = await dialog(pilot, Wd.Options)
+        assert "Korea" in ask.t
+        ask.query_one("#opt0", Button).press()                             # no
+        await until(pilot, lambda: calls, "the update to be prepared")
+        await _dismiss_all(app)
+        pane.query_one("#update", Button).press()
+        await until(pilot, lambda: len(calls) == 2, "asked only once")
+        await _dismiss_all(app)
+    assert calls == [False, False] and app.settings.korean_known
 
 
 @pytest.mark.parametrize("section,guide_id", [("saves", "saves"), ("backups", "nand-backup")])
