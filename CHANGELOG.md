@@ -9,7 +9,18 @@ while the version is 0.x, releases are marked as pre-releases.
 - ReWii has an icon (shown on the Windows app and in the README).
 
 ### Changed
-- Games go straight onto the drive: "Add games…" converts and copies them there in one
+
+
+### Removed
+- The "Classic loader screen" channel style. Channels show the cover art or a black
+  screen; a setting of "classic" becomes "cover art".
+
+### Fixed
+- "Set up" left out the cIOS installer, saying the console type wasn't set, without ever
+  asking for it. It now asks which console you have first (and remembers it);
+  `rewii setup` asks for `--console`.
+
+### - Games go straight onto the drive: "Add games…" converts and copies them there in one
   step. ReWii no longer keeps its own copy of your games on the computer, so "Put on
   drive", "Copy to PC" and "Delete from library" are gone - keep your original game files.
 - The Channels & WADs section is part of Games. The list has a Channel column ("ready
@@ -25,15 +36,15 @@ while the version is 0.x, releases are marked as pre-releases.
   app (`rewii games migrate SOURCE --out FOLDER` still copies games out of one).
 - `rewii games add` and `rewii channel` need `--drive` (or `--out` for channels).
 
-
-### Removed
-- The "Classic loader screen" channel style. Channels show the cover art or a black
-  screen; a setting of "classic" becomes "cover art".
-
-### Fixed
-- "Set up" left out the cIOS installer, saying the console type wasn't set, without ever
-  asking for it. It now asks which console you have first (and remembers it);
-  `rewii setup` asks for `--console`.
+### - Homebrew has two tabs, "Installed on the drive" and "Browse all apps", instead of a
+  dropdown that was easy to miss; it opens on your installed apps (or the shop when there
+  are none). The install button says what it will do ("Install…", "Update…",
+  "Reinstall…") and always shows the apps, versions and sizes before anything happens;
+  "Update all" shows how many updates there are and each version change.
+- Search boxes and dropdowns in toolbars are the same height.
+- "Set up" (and Homebrew's "Recommended apps…", formerly "Starter kit") shows a checklist
+  of apps with what each is for: the essential ones are ticked, the extras aren't, and you
+  can change any of them. `rewii setup` takes `--all` or `--apps`.
 
 ### - "Set up" (and Homebrew's "Recommended apps…", formerly "Starter kit") shows a checklist
   of apps with what each is for: the essential ones are ticked, the extras aren't, and you
@@ -45,6 +56,15 @@ while the version is 0.x, releases are marked as pre-releases.
   button). "Fix selected" is now "Fix this" (it takes you to the right place when the
   fix is elsewhere, e.g. formatting); "Fix everything safe" is "Fix all" and lists what
   it will do first.
+
+### - "System & Guides" is now two sections. **Wii System** has the tools (read a SysCheck
+  report, get cIOS files, update the Homebrew Channel, Priiloader hacks, themes, mods…),
+  each with a short note on what it does. **Guides** has the step-by-step walkthroughs;
+  a guide that needs files on the drive has a "Get the files" button. Press `?` to open
+  Guides from anywhere.
+- Help buttons no longer sit among the action buttons. Saves and Backups now have one
+  small "How do I…?" button next to the title that opens the matching guide (it replaces
+  "How to get saves off the Wii" and "How to make one").
 
 ## [0.1.1] - 2026-11-28
 
