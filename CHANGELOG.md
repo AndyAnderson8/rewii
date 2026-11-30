@@ -5,6 +5,9 @@ while the version is 0.x, releases are marked as pre-releases.
 
 ## [Unreleased]
 
+### Added
+- ReWii has an icon (shown on the Windows app and in the README).
+
 ### Changed
 - "Set up" (and Homebrew's "Recommended apps…", formerly "Starter kit") shows a checklist
   of apps with what each is for: the essential ones are ticked, the extras aren't, and you
