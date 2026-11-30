@@ -221,6 +221,51 @@ class Pane(Vertical):
         self.rapp.save_settings()
         return True
 
+    async def ensure_region(self, why: str) -> bool:
+        """Make sure the console's region is known, asking (and saving) it if not."""
+        from ..core.console import REGIONS
+        s = self.settings
+        if s.console_region in REGIONS:
+            return True
+        labels = {"NTSC-U": ("USA, Canada or Latin America", "The Wii Menu version ends in U, e.g. 4.3U."),
+                  "PAL": ("Europe, Australia or elsewhere (PAL)", "Ends in E, e.g. 4.3E."),
+                  "NTSC-J": ("Japan", "Ends in J, e.g. 4.3J."),
+                  "NTSC-K": ("Korea", "Ends in K, e.g. 4.3K.")}
+        rg = await self.options(
+            "Which region is your Wii?",
+            why + "\n\nNot sure? On the Wii, open Wii Settings: the version in the top-right corner "
+            "ends in its region letter.", [(r, *labels[r]) for r in REGIONS])
+        if rg is None:
+            return False
+        s.console_region = rg
+        if rg == "NTSC-K":
+            s.korean_region_changed, s.korean_known = False, True
+        self.rapp.save_settings()
+        return True
+
+    async def ensure_profile(self, why: str) -> bool:
+        """Console type and region, asking for whichever isn't known yet."""
+        return await self.ensure_console(why) and await self.ensure_region(why)
+
+    async def ensure_not_korean_changed(self) -> bool:
+        """Before something that bricks a region-changed Korean Wii (Error 003): ask once
+        whether this Wii was made for Korea, unless that's already known. True = go ahead."""
+        s = self.settings
+        if not s.korean_known:
+            ans = await self.options(
+                "Was this Wii made for Korea?",
+                "A Wii bought in Korea and later changed to another region is bricked by this "
+                "(Error 003), so ReWii needs to know. A SysCheck report (Wii System → Read SysCheck "
+                "report) tells ReWii for sure.",
+                [("no", "No", "It was bought outside Korea, or is still a Korean Wii."),
+                 ("yes", "Yes, made for Korea and region-changed", ""),
+                 ("unsure", "I'm not sure", "Stop here; run SysCheck on the Wii first.")])
+            if ans in (None, "unsure"):
+                return False
+            s.korean_region_changed, s.korean_known = ans == "yes", True
+            self.rapp.save_settings()
+        return True                     # a Korean-changed Wii: the core refuses, explaining why
+
     async def ensure_backups_folder(self) -> bool:
         """The first time something is backed up, ask where backups should be kept (and
         remember it). False when the user cancelled or the folder can't be used."""

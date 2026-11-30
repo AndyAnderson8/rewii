@@ -90,8 +90,8 @@ To enter Priiloader later: hold RESET while turning the Wii on.
         "USB Loader GX and game channels need it.",
         """\
 **Get the files:** ReWii downloads the four base IOS files from Nintendo's servers for your console
-and puts them on the drive together with the d2x cIOS installer. Set your console type in
-Settings first.
+and puts them on the drive together with the d2x cIOS installer (it asks which console and
+region you have, if it doesn't know yet).
 
 On the Wii (original Wii / Family Edition / vWii):
 1. Homebrew Channel → **d2x cIOS Installer**. Press A to continue.
