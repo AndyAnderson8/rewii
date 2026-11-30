@@ -45,7 +45,8 @@ class HomePane(Pane):
 
     def reload(self) -> None:
         d = self.layout_
-        lines = [f"Library on this computer: {self.settings.library}"]
+        lines = [f"Backups on this computer: {self.settings.library}" if self.settings.backups_chosen
+                 else "Backups on this computer: not set up yet (asked the first time you back up)"]
         if d:
             lines.append(f"Wii drive: {d.root}" + ("" if d.root.exists() else "  (not connected!)"))
         else:
@@ -65,10 +66,10 @@ class HomePane(Pane):
         s = self.settings
         await self.message(
             "Welcome!",
-            "ReWii puts your games, channels and apps straight onto the Wii's USB drive. Saves and "
-            f"backups are kept on this computer, in:\n\n  {s.library}\n\nYou can change that in "
-            "Settings. Next, pick your Wii's USB drive in the Drive section.\n\nNothing is ever "
-            "written to a drive without asking you first.")
+            "ReWii puts your games, channels and apps straight onto the Wii's USB drive. When you "
+            "first back something up, it asks where on this computer to keep backups.\n\n"
+            "Next, pick your Wii's USB drive in the Drive section.\n\nNothing is ever written to "
+            "a drive without asking you first.")
         s.first_run_done = True
         self.rapp.save_settings()
         self.rapp.action_section("drive")

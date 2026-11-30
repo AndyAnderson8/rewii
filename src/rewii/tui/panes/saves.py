@@ -1,6 +1,8 @@
 """Saves: back up game saves from the drive and restore any version."""
 from __future__ import annotations
 
+from pathlib import Path
+
 from datetime import datetime
 from typing import Any
 from collections.abc import Callable
@@ -96,6 +98,8 @@ class SavesPane(Pane):
                 "restore": self.action_restore, "open": self.action_open, "del": self.action_del}
 
     async def _backup(self, saves: list[SV.DriveSave]) -> None:
+        if not await self.ensure_backups_folder():
+            return
         s = self.settings
 
         def run(progress: Any, cancel: Any) -> list[SV.BackupResult]:
@@ -131,7 +135,10 @@ class SavesPane(Pane):
         if sv is None or sv.kind != SV.KIND_MEMCARD:
             self.app.notify("Select a Nintendont memory card (.raw)", severity="warning")
             return
-        dest = self.settings.saves_dir / "GCI exports"
+        picked = await self.pick("Where to save the .gci files", folder=True, start=Path.home())
+        if not picked:
+            return
+        dest = picked[0]
 
         def run(progress: Any, cancel: Any) -> list[str]:
             card = SV.parse_memcard(sv.path)

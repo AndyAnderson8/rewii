@@ -79,7 +79,10 @@ def default_library_dir() -> str:
 
 @dataclass
 class Settings:
+    # the backups folder (save versions, drive and NAND backups); asked for the first time
+    # something is backed up (``backups_chosen``)
     library_dir: str = field(default_factory=lambda: default_library_dir())
+    backups_chosen: bool = False
     # console profile; only needed for system-level features (NUS, themes, NAND)
     console_type: str = ""          # "" = not set yet; see CONSOLE_TYPES
     console_region: str = ""        # see REGIONS
@@ -146,10 +149,20 @@ class Settings:
         return self.library / "Mods"
 
     def ensure_library(self) -> None:
-        for p in (self.wii_games_dir, self.gc_games_dir, self.wads_dir, self.channels_dir,
-                  self.saves_dir, self.drive_backups_dir, self.nand_backups_dir,
+        """Create the backups folder's sub-folders."""
+        for p in (self.saves_dir, self.drive_backups_dir, self.nand_backups_dir,
                   self.downloads_dir, self.mods_dir):
             p.mkdir(parents=True, exist_ok=True)
+
+    def has_backups(self) -> bool:
+        """True if the backups folder already holds saves, drive/NAND backups or mods."""
+        for p in (self.saves_dir, self.drive_backups_dir, self.nand_backups_dir, self.mods_dir):
+            try:
+                if any(p.iterdir()):
+                    return True
+            except OSError:
+                continue
+        return False
 
     # persistence
     @classmethod
@@ -175,6 +188,9 @@ class Settings:
                 v = _coerce(f.name, getattr(s, f.name), data[f.name])
                 if v is not None:
                     setattr(s, f.name, v)
+        if "backups_chosen" not in data:
+            # settings from before ReWii asked: keep using a folder that already holds backups
+            s.backups_chosen = s.has_backups()
         return s
 
     def save(self, path: Path | None = None) -> None:

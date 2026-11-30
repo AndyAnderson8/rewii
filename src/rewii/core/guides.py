@@ -43,7 +43,7 @@ Your Wii already has the **Homebrew Channel**. With ReWii everything lives on **
 3. On the Wii: **Back up your NAND** (guide below). Do this before anything else.
 4. On the Wii: **Install Priiloader** (brick protection).
 5. On the Wii: **Install the d2x cIOS** (needed to play games from USB).
-6. **Games → Add games**, then **Put on drive**, then **Covers**.
+6. **Games → Add games** (they go straight onto the drive), then **Covers**.
 7. Optional: **Make channels** so games (Wii and GameCube) show up on the Wii Menu.
 
 Plug the drive into the **back USB port closest to the edge of the Wii** (port 0).
@@ -63,7 +63,7 @@ On the Wii:
 3. When it's done, return to the Homebrew Channel and turn the Wii off.
 
 Back on the computer, plug the drive in and use **Backups → NAND → Collect from drive**.
-ReWii checks the dump, names it by console and keeps it in your library.
+ReWii checks the dump, names it by console and keeps it in your backups folder.
 Keep a second copy somewhere safe (cloud, another disk).
 
 *BootMii* can also back up the NAND, but it needs an SD card.

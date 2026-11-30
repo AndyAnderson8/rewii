@@ -30,10 +30,11 @@ class SettingsPane(Pane):
         with VerticalScroll():
             yield Label("Settings", classes="title")
             with Horizontal(classes="row"):
-                yield Label("Library folder")
+                yield Label("Backups folder")
                 yield Input(s.library_dir, id="library")
                 yield Button("Browse…", id="browse")
-            yield Static("Where ReWii keeps your saves and backups on this computer.",
+            yield Static("Where ReWii keeps save versions, drive backups and NAND backups on this "
+                         "computer. If you don't set it, ReWii asks the first time you back something up.",
                          classes="explain")
             with Horizontal(classes="row"):
                 yield Label("Channel launch screen")
@@ -115,7 +116,7 @@ class SettingsPane(Pane):
 
     @work(exclusive=True, group="settings")
     async def _browse(self) -> None:
-        p = await self.pick("Library folder", folder=True, start=self.settings.library)
+        p = await self.pick("Backups folder", folder=True, start=self.settings.library)
         if p:
             self.query_one("#library", Input).value = str(p[0])
 
@@ -166,22 +167,24 @@ class SettingsPane(Pane):
         if style is None or online_server is None or lang is None or ctype is None or region is None:
             self.app.notify("Pick a value for every setting first", severity="error")
             return
-        old_lib = s.library_dir
-        s.library_dir = str(lib)
-        try:
-            s.ensure_library()
-        except OSError as e:
-            s.library_dir = old_lib
-            self.app.notify(f"Can't use that library folder: {e}", severity="error")
-            return
+        old_lib, old_chosen = s.library_dir, s.backups_chosen
+        if s.backups_chosen or str(lib) != old_lib:     # only create it once it's really chosen
+            s.library_dir = str(lib)
+            try:
+                s.ensure_library()
+            except OSError as e:
+                s.library_dir = old_lib
+                self.app.notify(f"Can't use that backups folder: {e}", severity="error")
+                return
+            s.backups_chosen = True
         s.forwarder_style, s.online_server, s.cover_lang = style, online_server, lang
         s.scrub_games = self.query_one("#scrub", Switch).value
         s.console_type, s.console_region = ctype, region
         s.korean_region_changed = self.query_one("#korean", Switch).value
         if not self.rapp.save_settings():
             return
-        if str(lib) != old_lib:
-            self.app.notify(f"The library is now {lib}. Files in the old folder ({old_lib}) were not moved.",
+        if str(lib) != old_lib and old_chosen:
+            self.app.notify(f"Backups now go to {lib}. Files in the old folder ({old_lib}) were not moved.",
                             timeout=10)
         lay = self.layout_
         if lay and lay.gx_config.parent.exists():

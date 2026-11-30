@@ -80,7 +80,8 @@ class BackupsPane(Pane):
             n.add_row(a.console_id, "Wii U (vWii)" if a.kind == "vwii" else "Wii", a.created[:16],
                       a.tool or "?", ", ".join(sorted(a.files))[:60], key=str(i))
         self.query_one("#summary", Static).update(
-            f"Stored in {self.settings.library / 'Backups'}" +
+            (f"Stored in {self.settings.library / 'Backups'}" if self.settings.backups_chosen else
+             "ReWii asks where to keep backups the first time you make one") +
             ("" if nands else "   ·   No NAND backup yet - make one before changing anything on the Wii!"))
 
     def _snap(self) -> BK.Snapshot | None:
@@ -110,13 +111,15 @@ class BackupsPane(Pane):
         if lay is None:
             return
         s = self.settings
-        ch = await self.choose("Back up drive", "Include games? Games are big and you probably have them in "
-                               "your library already. Without them the backup is apps, saves, covers, "
+        ch = await self.choose("Back up drive", "Include games? Games are big, and you probably still have "
+                               "the game files. Without them the backup is apps, saves, covers, "
                                "settings and WADs - usually small.",
                                a="Everything but games", b="Include games")
         if ch is None:
             return
         games = ch == "b"
+        if not await self.ensure_backups_folder():
+            return
         root = lay.root
         res = await self.job("Backing up drive",
                              lambda p, c: BK.create_snapshot(root, s, BK.suggest_label(root), include_games=games,
@@ -218,6 +221,8 @@ class BackupsPane(Pane):
 
     # ------------------------------------------------------------------ NAND
     async def _archive(self, root: Path) -> None:
+        if not await self.ensure_backups_folder():
+            return
         def look(progress: Any, cancel: Any) -> tuple[list[NA.NandDump], list[NA.VwiiDump], list[str]]:
             # hashing a 512 MB nand.bin takes a while: do it here, with a progress bar
             dumps = NA.find_nand_dumps(root)
@@ -242,7 +247,7 @@ class BackupsPane(Pane):
                                "(Guides → Back up your NAND).")
             return
         s = self.settings
-        if not await self.confirm("Save NAND backup", "\n".join(lines) + "\n\nSave to your library?", yes="Save"):
+        if not await self.confirm("Save NAND backup", "\n".join(lines) + "\n\nSave it to your backups folder?", yes="Save"):
             return
 
         def run(progress: Any, cancel: Any) -> list[tuple[NA.ArchivedNand, bool]]:
