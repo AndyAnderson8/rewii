@@ -19,7 +19,8 @@ WELCOME = """\
 - **Channels** – put any Wii game on the Wii Menu, with a cover or black launch screen
 - **Homebrew** – install and update apps from the Open Shop Channel
 - **Saves, backups** – back up saves, the whole drive, and your Wii's NAND
-- **System & Guides** – step-by-step help for the things done on the Wii itself
+- **Wii System** – SysCheck, cIOS, Homebrew Channel and BootMii updates, Priiloader hacks, themes, mods
+- **Guides** – step-by-step help for the things done on the Wii itself
 
 **Typical first time:** Drive → choose your USB drive → *Prepare* (format FAT32) →
 *Set up* (installs USB Loader GX, Nintendont, YAWMME…) → Games → *Add games*.
@@ -40,7 +41,7 @@ class HomePane(Pane):
                 yield Button("Games", id="go-games")
                 yield Button("Homebrew", id="go-homebrew")
                 yield Button("Back up", id="go-backups")
-                yield Button("Guides", id="go-system")
+                yield Button("Guides", id="go-guides")
 
     def reload(self) -> None:
         d = self.layout_
@@ -57,7 +58,7 @@ class HomePane(Pane):
     def button_actions(self) -> dict[str, Callable[[], Any]]:
         def go(key: str) -> Callable[[], Any]:
             return lambda: self.rapp.action_section(key)
-        return {f"go-{k}": go(k) for k in ("drive", "games", "homebrew", "backups", "system")}
+        return {f"go-{k}": go(k) for k in ("drive", "games", "homebrew", "backups", "guides")}
 
     @work(exclusive=True, group="home")
     async def first_run(self) -> None:

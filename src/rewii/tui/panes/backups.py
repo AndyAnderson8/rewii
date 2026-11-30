@@ -13,7 +13,7 @@ from textual.widgets import Button, DataTable, Label, Static
 from ...core import backup as BK
 from ...core import nand as NA
 from ..base import FAILED, Pane
-from ..widgets import human_size
+from ..widgets import TitleBar, human_size
 
 
 class BackupsPane(Pane):
@@ -28,7 +28,7 @@ class BackupsPane(Pane):
         self.nands: list[NA.ArchivedNand] = []
 
     def compose(self) -> ComposeResult:
-        yield Label("Backups", classes="title")
+        yield TitleBar("Backups", "nand-backup")
         yield Label("Drive backups")
         with Horizontal(classes="toolbar"):
             yield Button("Back up drive", id="snap", variant="primary")
@@ -44,7 +44,6 @@ class BackupsPane(Pane):
             yield Button("Add from folder…", id="addnand")
             yield Button("Verify", id="nverify")
             yield Button("Make SD rescue kit…", id="kit")
-            yield Button("How to make one", id="nhelp")
         yield DataTable(id="nands", cursor_type="row", zebra_stripes=True)
         yield Static("", id="summary")
 
@@ -102,7 +101,7 @@ class BackupsPane(Pane):
         return {"snap": self.action_snap, "restore": self.action_restore, "diff": self.action_diff,
                 "verify": self.action_verify, "delsnap": self.action_delsnap, "clone": self.action_clone,
                 "collect": self.action_collect, "addnand": self.action_addnand, "nverify": self.action_nverify,
-                "kit": self.action_kit, "nhelp": self.action_nhelp}
+                "kit": self.action_kit}
 
     # ------------------------------------------------------------------ drive snapshots
     @work(exclusive=True, group="bk")
@@ -218,10 +217,6 @@ class BackupsPane(Pane):
                 self.rapp.set_drive(dst)
 
     # ------------------------------------------------------------------ NAND
-    def action_nhelp(self) -> None:
-        self.rapp.action_section("system")
-        self.rapp.pane("system").show_guide("nand-backup")  # type: ignore[attr-defined]
-
     async def _archive(self, root: Path) -> None:
         def look(progress: Any, cancel: Any) -> tuple[list[NA.NandDump], list[NA.VwiiDump], list[str]]:
             # hashing a 512 MB nand.bin takes a while: do it here, with a progress bar
@@ -244,7 +239,7 @@ class BackupsPane(Pane):
         dumps, vdumps, lines = found
         if not dumps and not vdumps:
             await self.message("No NAND backup found", f"Nothing found in {root}. Run nanddumper@ios on the Wii first "
-                               "(System & Guides → Back up your NAND).")
+                               "(Guides → Back up your NAND).")
             return
         s = self.settings
         if not await self.confirm("Save NAND backup", "\n".join(lines) + "\n\nSave to your library?", yes="Save"):
@@ -321,4 +316,4 @@ class BackupsPane(Pane):
             progress=p, cancel=c))
         if kit is not FAILED:
             await self.message("Rescue kit ready", "\n".join(str(f) for f in kit.files) + "\n\n" +
-                               "\n".join(kit.warnings) + "\n\nSee System & Guides → If something goes wrong.")
+                               "\n".join(kit.warnings) + "\n\nSee Guides → If something goes wrong.")
