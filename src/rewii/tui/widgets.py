@@ -1,4 +1,4 @@
-"""Reusable dialogs and widgets: confirm, either/or choice, message, job progress (with
+"""Reusable dialogs and widgets: confirm, either/or choice, pick-one options, checklist, message, job progress (with
 cancel), file/folder picker, text prompt, and the markable table the list panes share."""
 from __future__ import annotations
 
@@ -175,6 +175,99 @@ class Choice(ModalScreen[Optional[str]]):
     @on(Button.Pressed)
     def _pressed(self, ev: Button.Pressed) -> None:
         self.dismiss(ev.button.id if ev.button.id in ("a", "b") else None)
+
+    def key_escape(self) -> None:
+        self.dismiss(None)
+
+
+class Options(ModalScreen[Optional[str]]):
+    """Pick one of several answers, each a button with a line explaining it.
+    Returns the chosen key, or None for Cancel/Escape."""
+
+    DEFAULT_CSS = """
+    Options { align: center middle; }
+    Options > Vertical { width: 76; max-width: 95%; height: auto; max-height: 95%; border: thick $primary; background: $surface; padding: 1 2; }
+    Options #body { margin-bottom: 1; }
+    Options .opt { width: 100%; margin-bottom: 0; }
+    Options .why { color: $text-muted; margin: 0 0 1 2; }
+    Options Horizontal { height: auto; align-horizontal: right; }
+    """
+
+    def __init__(self, title: str, body: str, options: Sequence[tuple[str, str, str]]) -> None:
+        """``options``: ``(key, button text, one-line explanation)`` each."""
+        super().__init__()
+        self.t, self.body, self.options = title, body, list(options)
+
+    def compose(self) -> ComposeResult:
+        with Vertical():
+            yield Label(f"[b]{self.t}[/b]")
+            if self.body:
+                yield Static(self.body, id="body", markup=False)
+            for i, (_key, text, why) in enumerate(self.options):
+                yield Button(text, id=f"opt{i}", classes="opt")
+                if why:
+                    yield Static(why, classes="why", markup=False)
+            with Horizontal():
+                yield Button("Cancel", id="cancel")
+
+    @on(Button.Pressed)
+    def _pressed(self, ev: Button.Pressed) -> None:
+        bid = ev.button.id or ""
+        self.dismiss(self.options[int(bid[3:])][0] if bid.startswith("opt") else None)
+
+    def key_escape(self) -> None:
+        self.dismiss(None)
+
+
+class Checklist(ModalScreen[Optional[list[str]]]):
+    """Tick any of a list of items; the highlighted one's explanation shows below.
+    Returns the ticked keys (in list order), or None for Cancel/Escape."""
+
+    DEFAULT_CSS = """
+    Checklist { align: center middle; }
+    Checklist > Vertical { width: 90; max-width: 98%; height: auto; max-height: 95%; border: thick $primary; background: $surface; padding: 1 2; }
+    Checklist #body { margin-bottom: 1; }
+    Checklist SelectionList { height: auto; max-height: 20; }
+    Checklist #why { height: 3; color: $text-muted; margin-top: 1; }
+    Checklist Horizontal { height: auto; align-horizontal: right; }
+    Checklist Horizontal Button { margin-left: 1; }
+    """
+
+    def __init__(self, title: str, body: str, items: Sequence[tuple[str, str, str, bool]],
+                 yes: str = "Continue") -> None:
+        """``items``: ``(key, label, explanation, ticked at the start)`` each."""
+        super().__init__()
+        self.t, self.body, self.items, self.yes = title, body, list(items), yes
+        self.why = {k: w for k, _label, w, _on in self.items}
+
+    def compose(self) -> ComposeResult:
+        with Vertical():
+            yield Label(f"[b]{self.t}[/b]  [dim]Space ticks or unticks[/dim]")
+            if self.body:
+                yield Static(self.body, id="body", markup=False)
+            yield SelectionList(*[(label, k, on_) for k, label, _w, on_ in self.items], id="list")
+            yield Static("", id="why", markup=False)
+            with Horizontal():
+                yield Button("Cancel", id="cancel")
+                yield Button("Tick all", id="all")
+                yield Button("Untick all", id="none")
+                yield Button(self.yes, id="ok", variant="primary")
+
+    def on_selection_list_selection_highlighted(self, ev: SelectionList.SelectionHighlighted) -> None:
+        self.query_one("#why", Static).update(self.why.get(ev.selection.value, ""))
+
+    @on(Button.Pressed)
+    def _pressed(self, ev: Button.Pressed) -> None:
+        lst = self.query_one("#list", SelectionList)
+        if ev.button.id == "all":
+            lst.select_all()
+        elif ev.button.id == "none":
+            lst.deselect_all()
+        elif ev.button.id == "ok":
+            ticked = set(lst.selected)
+            self.dismiss([k for k, *_ in self.items if k in ticked])
+        else:
+            self.dismiss(None)
 
     def key_escape(self) -> None:
         self.dismiss(None)
