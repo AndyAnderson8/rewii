@@ -11,7 +11,8 @@ from pathlib import Path
 from typing import Any, Optional
 from collections.abc import Callable, Iterable, Sequence
 
-from textual import on
+from rich.text import Text
+from textual import events, on
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
@@ -34,15 +35,26 @@ def cursor_key(table: DataTable) -> Optional[str]:
         return None
 
 
-class MarkTable(DataTable):
-    """A row table whose rows can be ticked with Space.
+CHECKED, UNCHECKED = "☑", "☐"
 
-    ``selected_keys()`` is what actions work on: the ticked rows that are
-    *currently shown*, in the order shown - or the highlighted row when nothing
-    is ticked. Rows that are filtered out are never part of it.
+
+class MarkTable(DataTable):
+    """A row table with a checkbox in front of every row, like a file explorer.
+
+    Only the checkbox selects: click it (or press Space on a row). The checkbox in the
+    header ticks or unticks every row shown. Clicking anywhere else on a row (or Enter)
+    just highlights it and posts ``RowSelected`` - the panes show its details.
+    ``selected_keys()`` - what the buttons act on - is the ticked rows that are
+    *currently shown*, in the order shown; rows hidden by a filter are never part of it.
+    A :class:`MarkTable.MarksChanged` message is posted whenever the ticks change.
     """
 
-    BINDINGS = [Binding("space", "toggle_mark", "Mark")]
+    BINDINGS = [Binding("space", "toggle_mark", "Tick")]
+
+    class MarksChanged(TMessage):
+        def __init__(self, table: "MarkTable") -> None:
+            super().__init__()
+            self.table = table
 
     def __init__(self, **kw: Any) -> None:
         kw.setdefault("cursor_type", "row")
@@ -52,7 +64,7 @@ class MarkTable(DataTable):
         self._mark_col: Any = None
 
     def set_columns(self, *labels: str) -> None:
-        self._mark_col = self.add_columns(" ", *labels)[0]
+        self._mark_col = self.add_columns(UNCHECKED, *labels)[0]
 
     def row_keys(self) -> list[str]:
         return [str(r.key.value) for r in self.ordered_rows]
@@ -64,39 +76,75 @@ class MarkTable(DataTable):
         """Replace the rows with ``(key, cells)`` pairs, keeping the highlight on the
         same row where possible. Ticks on rows that are no longer shown are dropped."""
         keep, keep_row = self.current_key(), self.cursor_row
+        before = set(self.marked)
         self.clear()
         keys: list[str] = []
         for key, cells in rows:
             if key in keys:
                 continue       # never crash on a repeated key
             keys.append(key)
-            self.add_row("✔" if key in self.marked else "", *cells, key=key)
+            self.add_row(CHECKED if key in self.marked else UNCHECKED, *cells, key=key)
         self.marked &= set(keys)
         if keys:
             self.move_cursor(row=keys.index(keep) if keep in keys else min(keep_row, len(keys) - 1))
+        self._marks_changed(before)
 
     def selected_keys(self) -> list[str]:
+        """The ticked rows that are shown, in display order (empty when none are ticked)."""
+        return [k for k in self.row_keys() if k in self.marked]
+
+    def _marks_changed(self, before: set[str] | None = None) -> None:
         keys = self.row_keys()
-        picked = [k for k in keys if k in self.marked]
-        if picked:
-            return picked
-        cur = self.current_key()
-        return [cur] if cur is not None else []
+        all_on = bool(keys) and all(k in self.marked for k in keys)
+        if self._mark_col is not None and self._mark_col in self.columns:
+            self.columns[self._mark_col].label = Text(CHECKED if all_on else UNCHECKED)
+            self.refresh()
+        if before is None or before != self.marked:
+            self.post_message(self.MarksChanged(self))
+
+    def set_marks(self, keys: Iterable[str]) -> None:
+        before = set(self.marked)
+        shown = self.row_keys()
+        self.marked = {k for k in keys if k in shown}
+        for k in shown:
+            self.update_cell(k, self._mark_col, CHECKED if k in self.marked else UNCHECKED)
+        self._marks_changed(before)
 
     def clear_marks(self) -> None:
-        for k in self.row_keys():
-            if k in self.marked:
-                self.update_cell(k, self._mark_col, "")
-        self.marked.clear()
+        self.set_marks([])
+
+    def toggle(self, key: str) -> None:
+        before = set(self.marked)
+        self.marked.symmetric_difference_update({key})
+        self.update_cell(key, self._mark_col, CHECKED if key in self.marked else UNCHECKED)
+        self._marks_changed(before)
 
     def action_toggle_mark(self) -> None:
         key = self.current_key()
         if key is None:
             return
-        self.marked.symmetric_difference_update({key})
-        self.update_cell(key, self._mark_col, "✔" if key in self.marked else "")
+        self.toggle(key)
         if self.cursor_row + 1 < self.row_count:
             self.move_cursor(row=self.cursor_row + 1)
+
+    def toggle_all(self) -> None:
+        keys = self.row_keys()
+        self.set_marks([] if keys and all(k in self.marked for k in keys) else keys)
+
+    async def _on_click(self, event: events.Click) -> None:
+        meta = event.style.meta
+        if self._mark_col is not None and meta.get("column") == 0:
+            event.stop()
+            row = meta.get("row")
+            if row == -1:                       # the header's checkbox
+                self.toggle_all()
+            elif isinstance(row, int) and 0 <= row < self.row_count:
+                self.move_cursor(row=row)
+                key = self.current_key()
+                if key is not None:
+                    self.toggle(key)
+            return
+        await super()._on_click(event)
 
 
 class Confirm(ModalScreen[Optional[bool]]):

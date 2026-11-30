@@ -21,7 +21,8 @@ from ..base import FAILED, Pane, severity_icon
 from ..widgets import cursor_key, human_size
 
 #: Fixes done elsewhere in the app: the "Fix this" button takes you there (see ``action_fix``).
-ELSEWHERE_FIXES = {Fix.FORMAT_DRIVE, Fix.INSTALL_STARTER_APPS, Fix.CONVERT_GAME, Fix.REBUILD_GC_CHANNELS}
+ELSEWHERE_FIXES = {Fix.FORMAT_DRIVE, Fix.INSTALL_STARTER_APPS, Fix.CONVERT_GAME, Fix.REBUILD_GC_CHANNELS,
+                   Fix.DOWNLOAD_COVERS}
 SEVERITY_STYLE = {Severity.ERROR: "bold red", Severity.WARNING: "bold yellow", Severity.INFO: "bold cyan"}
 SEVERITY_WORD = {Severity.ERROR: "Problem", Severity.WARNING: "Warning", Severity.INFO: "Note"}
 
@@ -259,6 +260,19 @@ class DrivePane(Pane):
             return
         if f.fix_id == Fix.INSTALL_STARTER_APPS:
             self.action_setup()
+            return
+        if f.fix_id == Fix.DOWNLOAD_COVERS:
+            lay = self.need_drive()
+            if lay is None:
+                return
+            from ...core import covers
+            s, ids = self.settings, list(f.data.get("game_ids", []))
+            res = await self.job(f"Downloading cover art for {len(ids)} game(s)",
+                                 lambda p, c: covers.fetch_covers(lay, ids, s.cover_types, s, p, c))
+            if res is not FAILED:
+                self.app.notify(f"Cover art: {res.ok} downloaded" + (f", {res.missing} not available"
+                                                                     if res.missing else ""))
+            self.reload()
             return
         if f.fix_id == Fix.REBUILD_GC_CHANNELS:
             from ._channels import offer_moved_channel_rebuild
