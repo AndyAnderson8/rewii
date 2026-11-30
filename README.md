@@ -1,3 +1,5 @@
+<p align="center"><img src="packaging/icon.png" width="128" alt="ReWii icon"></p>
+
 # ReWii
 
 **The all-in-one toolkit for softmodded Wiis.** One app for everything you do on the computer side once your Wii has the Homebrew Channel:
