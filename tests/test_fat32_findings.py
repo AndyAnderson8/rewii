@@ -198,18 +198,13 @@ def test_cli_and_explain_report_a_missing_drive(capsys, tmp_path, monkeypatch):
 
 # ------------------------------------------------------------------ 3: channel --out is atomic
 def test_channel_out_never_leaves_a_cut_off_wad(capsys, tmp_path, local_patch):
-    from rewii.core import channels
-    from rewii.core.forwarder import ChannelInfo
+    from test_wad import CERTS
     s = Settings(library_dir=str(tmp_path / "lib"))
     local_patch.setattr(Settings, "load", classmethod(lambda cls, path=None: s))
+    local_patch.setattr("rewii.core.nus.cert_chain", lambda: CERTS)
+    local_patch.setattr(cli, "_title_db", lambda s: None)
     iso = make_wii_iso(tmp_path / "RAAE01.iso", "RAAE01", "Alpha")
-    made = tmp_path / "lib" / "Channels" / "Alpha - UAAE - RAAE01.wad"
-
-    def fake_build(path, settings, **kw):
-        made.parent.mkdir(parents=True, exist_ok=True)
-        made.write_bytes(b"N" * 5000)
-        return ChannelInfo("RAAE01", "Alpha", "UAAE", "black", made, 5000)
-    local_patch.setattr(channels, "build_channel", fake_build)
+    made = Path("ALPHA - UAAE - RAAE01.wad")         # the name the new channel gets
     out = tmp_path / "usb" / "wad"
     out.mkdir(parents=True)
     good = out / made.name
@@ -643,11 +638,13 @@ def test_migrate_reports_cut_off_images_and_fails_the_command(capsys, tmp_path, 
     whole = img.stat().st_size
     with open(img, "r+b") as f:
         f.truncate(whole // 2)                               # the image ends before the game does
-    res = G.migrate_wbfs_partition(img, None, settings)
+    out = tmp_path / "out"
+    out.mkdir()
+    res = G.migrate_wbfs_partition(img, None, out)
     assert res.skipped == 1 and res.damaged == 0 and res.problems == 1
     assert "cut off" in res[0] and "magic" not in res[0]
-    assert not list(settings.wii_games_dir.iterdir())
-    assert entry.main(["games", "migrate", str(img)]) == 1
+    assert not list(out.iterdir())
+    assert entry.main(["games", "migrate", str(img), "--out", str(out)]) == 1
     assert "1 skipped" in capsys.readouterr().err
 
 
@@ -655,18 +652,20 @@ def test_migrate_verifies_and_flags_damaged_games(capsys, tmp_path, settings, la
     monkeypatch.setattr(Settings, "load", classmethod(lambda cls, path=None: settings))
     monkeypatch.setattr(cli, "_titles", lambda s: None)
     img = wbfs_partition(tmp_path, make_wii_iso(tmp_path / "game.iso"))
-    ok = G.migrate_wbfs_partition(img, lay, settings)
+    out = tmp_path / "out"
+    out.mkdir()
+    ok = G.migrate_wbfs_partition(img, lay, out)
     assert ok.problems == 0 and len(ok) == 2 and all("DAMAGED" not in m for m in ok)
-    for p in list(settings.wii_games_dir.iterdir()):
+    for p in list(out.iterdir()):
         p.unlink()
     monkeypatch.setattr(G, "verify_game", lambda *a, **k: G.VerifyResult(False, message="36 damaged clusters"))
-    bad = G.migrate_wbfs_partition(img, None, settings)
+    bad = G.migrate_wbfs_partition(img, None, out)
     assert bad.damaged == 1 and bad.skipped == 0
     assert "DAMAGED" in bad[0] and "36 damaged clusters" in bad[0] and "kept" in bad[0]
-    assert len(list(settings.wii_games_dir.iterdir())) == 1          # the copy is kept, but flagged
-    for p in list(settings.wii_games_dir.iterdir()):
+    assert len(list(out.iterdir())) == 1          # the copy is kept, but flagged
+    for p in list(out.iterdir()):
         p.unlink()
-    assert entry.main(["games", "migrate", str(img)]) == 1
+    assert entry.main(["games", "migrate", str(img), "--out", str(out)]) == 1
     assert "copied but damaged" in capsys.readouterr().err
 
 

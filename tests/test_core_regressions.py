@@ -92,32 +92,6 @@ def test_rename_game_in_shared_folder_leaves_the_other_game_alone(tmp_path, lay)
     assert (shared / "b.iso").exists() and not (shared / "a.iso").exists()
 
 
-def test_rename_flat_library_gc_game_keeps_library_folder(settings):
-    make_gc_iso(settings.gc_games_dir / "Some Game.iso")
-    keep = settings.gc_games_dir / "Other [GXXE01]"
-    keep.mkdir()
-    g = G.scan_library(settings)[0]
-    r = G.rename_library_game(settings, g, "Renamed")
-    assert settings.gc_games_dir.is_dir() and keep.is_dir()
-    assert r.path == settings.gc_games_dir / "Renamed [GTST01]" / "game.iso" and r.path.exists()
-
-
-def test_rename_library_game_moves_split_parts_and_refuses_unknown_ids(wii, settings):
-    with D.open_disc(wii) as d:
-        parts = W.write_wbfs(d, settings.wii_games_dir / "Old [RTST01].wbfs", split=3 << 20)
-    assert len(parts) > 1
-    g = G.scan_library(settings)[0]
-    r = G.rename_library_game(settings, g, "Fresh")
-    assert [p.name for p in r.files][:2] == ["Fresh [RTST01].wbfs", "Fresh [RTST01].wbf1"]
-    assert not any(p.exists() for p in parts) and G.verify_game(r.path).ok
-    rvz = settings.wii_games_dir / "mystery.rvz"
-    rvz.write_bytes(b"RVZ\x01" + bytes(100))
-    unknown = next(x for x in G.scan_library(settings) if x.game_id == G.UNKNOWN_ID)
-    with pytest.raises(G.GameError):
-        G.rename_library_game(settings, unknown, "Whatever")
-    assert rvz.exists()
-
-
 def test_case_only_rename_is_allowed(wii, lay):
     g = G.install_game(lay, wii, title="mario")
     r = G.rename_game(lay, g, "Mario")
@@ -141,11 +115,8 @@ def test_truncated_iso_fails_verify_and_is_refused(tmp_path, lay, settings):
     assert not (tmp_path / "out.wbfs").exists()
     with pytest.raises(G.GameError, match="incomplete"):
         G.install_game(lay, iso)
-    with pytest.raises(G.GameError, match="incomplete"):
-        G.add_to_library(settings, iso, move=True)
-    assert iso.exists()                                                   # never deleted by a failed move
+    assert iso.exists()
     assert G.scan_drive(lay) == [] and not list(lay.wbfs.iterdir())
-    assert not list(settings.wii_games_dir.iterdir())
 
 
 def test_missing_split_part_fails_verify_and_is_refused(tmp_path, lay):
@@ -253,7 +224,7 @@ def test_ticket_always_uses_the_standard_common_key(certs):
 
 def test_channel_builds_for_ids_that_used_to_fail(tmp_path, certs):
     for gid in ("RAAE01", "RADE01"):                                      # old key index came out 1 and 2
-        ci = F.make_channel(make_wii_iso(tmp_path / f"{gid}.iso", game_id=gid), tmp_path / "out", style="classic", cert_chain=CERTS)
+        ci = F.make_channel(make_wii_iso(tmp_path / f"{gid}.iso", game_id=gid), tmp_path / "out", style="black", cert_chain=CERTS)
         assert F.verify_wad(ci.path) == (True, "ok") and F.channel_game_id(ci.path) == gid
     assert not list((tmp_path / "out").glob("*.rewii-part"))
 
@@ -282,10 +253,8 @@ def test_invalid_game_id_is_not_a_game(tmp_path, lay, settings, gid):
         assert G.identify(iso) is None
         with pytest.raises(G.GameError):
             G.install_game(lay, iso)
-        with pytest.raises(G.GameError):
-            G.add_to_library(settings, iso)
         assert not G.verify_game(iso).ok
-    created = [p for p in list(lay.root.rglob("*")) + list(settings.library.rglob("*")) if p.is_file()]
+    created = [p for p in lay.root.rglob("*") if p.is_file()]
     assert created == []
     assert not [p for p in tmp_path.iterdir() if p.name not in ("drive", "lib", "cache", "evil.iso")]
 
@@ -547,9 +516,11 @@ def test_install_uses_a_given_scan_and_migration_skips_what_is_there(wii, lay, s
     assert G.migrate_wbfs_partition(img, lay, None, games=[g]) == []
     assert len(list(lay.wbfs.iterdir())) == 1
     monkeypatch.setattr(G, "free_space", lambda p: 1000)
-    msgs = G.migrate_wbfs_partition(img, None, settings)
+    out = tmp_path / "out"
+    out.mkdir()
+    msgs = G.migrate_wbfs_partition(img, None, out)
     assert len(msgs) == 1 and "not enough free space" in msgs[0]
-    assert not list(settings.wii_games_dir.iterdir())
+    assert not list(out.iterdir())
 
 
 def test_to_iso_refuses_to_replace_its_source_and_keeps_bystanders(wii, tmp_path):
@@ -607,18 +578,32 @@ def test_existing_channels_keep_their_ids_and_block_others(tmp_path, monkeypatch
     """A channel WAD built before the registry existed (or by CRAP) still owns its ID."""
     from rewii.core.config import Settings
     from test_wad import CERTS          # a structurally valid (unsigned) certificate chain
+    from rewii.core.layout import DriveLayout
     s = Settings(library_dir=str(tmp_path / "lib"))
-    s.ensure_library()
-    old = F.make_channel(make_wii_iso(tmp_path / "a.iso", "RMCE01", "KART"), s.channels_dir,
-                         style="classic", cert_chain=CERTS)               # an old channel: UMCE
-    assert old.channel_id == "UMCE" and not (s.channels_dir / CH.REGISTRY_NAME).exists()
-    assert CH.assign_channel_id(s, "RMCEA2") == "VMCE"
-    assert CH.assign_channel_id(s, "RMCE01") == "UMCE"
-    # end to end through build_channel: the mod's channel really carries the new ID
-    mod = CH.build_channel(make_wii_iso(tmp_path / "b.iso", "RMCEA2", "KART MOD"), s, cert_chain=CERTS)
-    assert mod.channel_id == "VMCE" and "VMCE" in mod.path.name
+    lay = DriveLayout(tmp_path / "drive")
+    lay.root.mkdir()
+    old = F.make_channel(make_wii_iso(tmp_path / "a.iso", "RMCE01", "KART"), lay.wad,
+                         style="black", cert_chain=CERTS)               # an old channel: UMCE
+    assert old.channel_id == "UMCE" and not (lay.rewii / CH.REGISTRY_NAME).exists()
+    assert CH.assign_channel_id(s, "RMCEA2", layout=lay) == "VMCE"
+    assert CH.assign_channel_id(s, "RMCE01", layout=lay) == "UMCE"
+    assert (lay.rewii / CH.REGISTRY_NAME).is_file()                     # kept on the drive
+    # end to end through build_channel: the mod's channel really carries the new ID, in wad/
+    mod = CH.build_channel(make_wii_iso(tmp_path / "b.iso", "RMCEA2", "KART MOD"), s, layout=lay,
+                           cert_chain=CERTS)
+    assert mod.channel_id == "VMCE" and mod.path.parent == lay.wad and "VMCE" in mod.path.name
     from rewii.core import wad as W
     assert W.inspect_wad(mod.path).title_ascii == "VMCE"
+    # rebuilding under another title replaces the older WAD of the same channel
+    again = CH.build_channel(make_wii_iso(tmp_path / "b.iso", "RMCEA2", "KART MOD"), s, layout=lay,
+                             title="Kart Deluxe", cert_chain=CERTS)
+    assert again.channel_id == "VMCE" and not mod.path.exists() and again.path.exists()
+    # IDs an older ReWii kept in its library folder still count
+    s.ensure_library()
+    (s.channels_dir / CH.REGISTRY_NAME).write_text('{"RXXE01": "UXXE"}')
+    assert CH.assign_channel_id(s, "SXXE01", layout=lay) == "VXXE"
+    with pytest.raises(F.ForwarderError):
+        CH.build_channel(make_wii_iso(tmp_path / "c.iso", "RCCE01", "C"), s, cert_chain=CERTS)  # where to?
 
 
 def test_scrubbed_retail_layout_game_verifies(tmp_path):
@@ -726,16 +711,18 @@ def test_channel_registry_only_reads_wad_headers_for_known_channels(tmp_path, mo
     many WADs: a channel already in the registry is identified from its header alone."""
     from rewii.core.config import Settings
     from test_wad import CERTS
+    from rewii.core.layout import DriveLayout
     s = Settings(library_dir=str(tmp_path / "lib"))
-    s.ensure_library()
+    lay = DriveLayout(tmp_path / "drive")
+    lay.root.mkdir()
     for i, gid in enumerate(("RAAE01", "RBBE01", "RCCE01")):
-        CH.build_channel(make_wii_iso(tmp_path / f"{i}.iso", gid, gid), s, cert_chain=CERTS)
+        CH.build_channel(make_wii_iso(tmp_path / f"{i}.iso", gid, gid), s, layout=lay, cert_chain=CERTS)
     decrypted = []
     real = F.channel_game_id
     monkeypatch.setattr(F, "channel_game_id", lambda p: decrypted.append(p) or real(p))
-    assert CH.assign_channel_id(s, "RDDE01") == "UDDE"
+    assert CH.assign_channel_id(s, "RDDE01", layout=lay) == "UDDE"
     assert decrypted == []                       # all three were known: headers only
     # a WAD the registry has never seen (e.g. made by CRAP) is still identified
-    (s.channels_dir / CH.REGISTRY_NAME).unlink()
-    assert CH.assign_channel_id(s, "SAAE01") == "VAAE"   # UAAE belongs to RAAE01's WAD
+    (lay.rewii / CH.REGISTRY_NAME).unlink()
+    assert CH.assign_channel_id(s, "SAAE01", layout=lay) == "VAAE"   # UAAE belongs to RAAE01's WAD
     assert len(decrypted) == 3                    # with no registry, each WAD on disk is read once

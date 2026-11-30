@@ -1,23 +1,21 @@
-"""Channel building shared by the Games and Channels sections."""
+"""Channel building for the Games and Drive sections."""
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any
 from collections.abc import Callable, Sequence
 
 from ...core import channels as CH
 from ...core import games as G
-from ...core import wad as W
 from ...core.config import Settings
 from ...core.fileops import explain_os_error
 from ...core.layout import DriveLayout
 from ...core.progress import Cancelled, ProgressEvent, Reporter, UNIT_STEPS
 
 
-def build_channels(games: Sequence[G.Game], settings: Settings, layout: Optional[DriveLayout],
-                   info: Callable[[str], Any], stage: bool,
-                   progress: Any, cancel: Any) -> tuple[list[Any], list[str]]:
-    """Build a channel WAD per game (and copy it to the drive's wad/ folder when
-    ``stage``). Returns ``(channels, errors)``; one failing game doesn't stop the rest."""
+def build_channels(games: Sequence[G.Game], settings: Settings, layout: DriveLayout,
+                   info: Callable[[str], Any], progress: Any, cancel: Any) -> tuple[list[Any], list[str]]:
+    """Build a channel WAD per game into the drive's wad/ folder (where YAWMME installs
+    it from). Returns ``(channels, errors)``; one failing game doesn't stop the rest."""
     rep = Reporter(progress, cancel, total=len(games), unit=UNIT_STEPS)
     out: list[Any] = []
     errs: list[str] = []
@@ -30,13 +28,11 @@ def build_channels(games: Sequence[G.Game], settings: Settings, layout: Optional
         try:
             ci = CH.build_channel(g.path, settings, layout=layout,
                                   title=g.title, info=info(g.game_id), progress=step_notes(g.title))
-            if stage and layout is not None:
-                W.stage_wads(layout, [ci.path], settings=settings)
             out.append(ci)
         except Cancelled:
             raise
         except Exception as e:  # noqa: BLE001 - reported per game
-            errs.append(f"{g.title}: {explain_os_error(e, layout.root if layout else None)}")
+            errs.append(f"{g.title}: {explain_os_error(e, layout.root)}")
         rep.advance(1)
     return out, errs
 
@@ -61,8 +57,8 @@ async def offer_moved_channel_rebuild(pane: Any, *, quiet_if_none: bool = True) 
     if fixable:
         body += ("These GameCube channels look for their game where it used to be, so they won't "
                  "start it any more:\n" + "\n".join(f"  {m.game.title} [{m.game_id}]" for m in fixable)
-                 + "\n\nRebuild them for the game's new place and put them in the drive's wad/ "
-                 "folder? Then install them with YAWMME - each replaces its broken channel.")
+                 + "\n\nRebuild them for the game's new place (in the drive's wad/ folder)? "
+                 "Then install them with YAWMME - each replaces its broken channel.")
     if gone:
         body += ("\n\n" if body else "") + ("These GameCube channels' games aren't on the drive any "
                                              "more:\n" + "\n".join(f"  {m.game_id}" for m in gone)

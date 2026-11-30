@@ -27,7 +27,7 @@ from .console import PLATFORM_MINI, PLATFORM_VWII, PLATFORM_WII, REGIONS, Consol
 from .disc import REGION_BY_CHAR
 from .findings import Severity
 from .layout import DriveLayout, safe_name
-from .progress import UNIT_STEPS, CancelToken, ProgressFn, Reporter
+from .progress import CancelToken, ProgressFn, Reporter
 from .errors import ReWiiError
 
 COPY_CHUNK = 4 * 1024 * 1024
@@ -655,31 +655,6 @@ def stage_wads(layout: DriveLayout, paths: Iterable[Path | str], progress: Progr
         fileops.copy_atomic(s, dest, rep, fsync=True, keep_times=False, message=f"Copying {s.name}")
         out.append(dest)
     return out
-
-
-def import_wads(settings: Settings, paths: Iterable[Path | str], progress: ProgressFn | None = None,
-                cancel: CancelToken | None = None) -> tuple[list[Path], list[str]]:
-    """Copy WAD files into the library (``settings.wads_dir``).
-
-    Returns ``(imported, skipped)``: the new library paths, and one plain-language
-    line per file left out because a WAD with that name is already there. Nothing
-    is checked here - a WAD is inspected and risk-checked when it is staged."""
-    srcs = [Path(p) for p in paths]
-    dest_dir = settings.wads_dir
-    rep = Reporter(progress, cancel, total=len(srcs), unit=UNIT_STEPS)
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    imported: list[Path] = []
-    skipped: list[str] = []
-    for p in srcs:
-        rep.note(f"Copying {p.name}")
-        dst = dest_dir / p.name
-        if dst.exists():
-            skipped.append(f"{p.name}: a WAD with this name is already in the library")
-        else:
-            fileops.copy_atomic(p, dst)
-            imported.append(dst)
-        rep.advance(1)
-    return imported, skipped
 
 
 def list_staged(layout: DriveLayout) -> ScanResult:

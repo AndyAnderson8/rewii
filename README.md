@@ -4,9 +4,9 @@
 
 **The all-in-one toolkit for softmodded Wiis.** One app for everything you do on the computer side once your Wii has the Homebrew Channel:
 
-- **Games** – add Wii and GameCube games (ISO, WBFS, CISO, RVZ, WIA, NKit, CleanRip dumps), put them on the drive in the right layout, verify them, back them up, rename them, download covers, and pick cheat codes (for USB Loader GX and GameCube channels).
-- **Channels** – put any Wii or GameCube game on the Wii Menu. For Wii games, choose the launch screen: the game's **cover art** or a plain **black** screen. GameCube channels start the game straight in Nintendont.
-- **WADs** – inspect any WAD (type, region, IOS, signature, damage) and stage it for YAWMME. Dangerous ones (wrong region or console system files) are blocked.
+- **Games** – add Wii and GameCube games (ISO, WBFS, CISO, RVZ, WIA, NKit, CleanRip dumps) straight onto the drive in the right layout, verify them, rename them, download covers, and pick cheat codes (for USB Loader GX and GameCube channels).
+- **Channels** – put any Wii or GameCube game on the Wii Menu, right from the Games list (it shows which games have one). For Wii games, choose the launch screen: the game's **cover art** or a plain **black** screen. GameCube channels start the game straight in Nintendont.
+- **WADs** – add Virtual Console, WiiWare and other channel WADs to the drive for YAWMME; ReWii inspects each one (type, region, IOS, signature, damage) and blocks dangerous ones (wrong region or console system files).
 - **Homebrew** – browse, install and update all 300+ Open Shop Channel apps, or send one straight to the Wii over Wi-Fi.
 - **Saves** – back up Wii and GameCube saves with full version history, and restore any version.
 - **Backups** – snapshot the whole drive, clone it to a bigger drive, and keep verified NAND backups with an SD rescue kit for BootMii.
@@ -59,7 +59,8 @@ The version number is written in one place, `pyproject.toml`; a release tag `vX.
 
 ## Where things are kept
 
-- **Library** (games, channels, saves, backups): `~/ReWii` by default. You can change it in Settings.
+- **Games, channels and apps**: on the Wii's USB drive only (channels wait in `wad/` for YAWMME). ReWii notes which channel ID each game's channel got in `rewii/channel-ids.json` on the drive.
+- **Saves and backups**: `~/ReWii` by default. You can change it in Settings.
 - **Settings and log**: the per-OS config folder (`%APPDATA%\ReWii`, `~/Library/Application Support/ReWii`, `~/.config/ReWii`).
 - **Downloads cache** (covers, app zips, title database, tools): the per-OS cache folder.
 - Set `REWII_CONFIG_DIR` / `REWII_CACHE_DIR` to keep settings or the cache somewhere else (a portable copy on a USB stick, for example).
@@ -77,7 +78,6 @@ ReWii's channels carry their own copy of Configurable USB Loader in "direct star
 
 - **Cover art** style: the game's cover replaces the loader's splash screen while the game loads.
 - **Black** style: the loader is started with `intro=0`, so the screen stays black until the game starts.
-- **Classic** style: the stock loader screen.
 
 **GameCube channels** contain their own copy of Nintendont (v6.509 or newer, taken from the Open Shop Channel). It's started with an autoboot config pointing at the game's folder on the USB drive, and with AHB access in the channel's TMD. The channel banner is built from USB Loader GX's GameCube banner template: the disc's own banner picture becomes the channel picture and icon, and the title, publisher, year and description from GameTDB fill the template's text. Your `nincfg.bin` settings (video mode, memory card size…) are carried over.
 

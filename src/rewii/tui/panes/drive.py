@@ -21,7 +21,7 @@ from ..base import FAILED, Pane, severity_icon
 from ..widgets import cursor_key, human_size
 
 #: Fixes done elsewhere in the app: the "Fix this" button takes you there (see ``action_fix``).
-ELSEWHERE_FIXES = {Fix.FORMAT_DRIVE, Fix.INSTALL_STARTER_APPS, Fix.CONVERT_GAME, Fix.IMPORT_WBFS}
+ELSEWHERE_FIXES = {Fix.FORMAT_DRIVE, Fix.INSTALL_STARTER_APPS, Fix.CONVERT_GAME, Fix.REBUILD_GC_CHANNELS}
 SEVERITY_STYLE = {Severity.ERROR: "bold red", Severity.WARNING: "bold yellow", Severity.INFO: "bold cyan"}
 SEVERITY_WORD = {Severity.ERROR: "Problem", Severity.WARNING: "Warning", Severity.INFO: "Note"}
 
@@ -154,8 +154,8 @@ class DrivePane(Pane):
         if not d:
             return
         if not d.mount_point:
-            self.app.notify("This drive isn't mounted (it may be unformatted or WBFS). Use 'Prepare' to "
-                            "format it, or import its games from Games → Import old WBFS drive.",
+            self.app.notify("The computer can't open this drive (it may be unformatted, or use the old "
+                            "WBFS format). Use 'Prepare' to format it as FAT32, then add your games again.",
                             severity="warning")
             return
         self.rapp.set_drive(Path(d.mount_point), d)
@@ -233,8 +233,10 @@ class DrivePane(Pane):
         if f.fix_id == Fix.INSTALL_STARTER_APPS:
             self.action_setup()
             return
-        if f.fix_id == Fix.IMPORT_WBFS:
-            self.rapp.action_section("games")
+        if f.fix_id == Fix.REBUILD_GC_CHANNELS:
+            from ._channels import offer_moved_channel_rebuild
+            await offer_moved_channel_rebuild(self)
+            self.reload()
             return
         if f.fix_id == Fix.CONVERT_GAME:
             self.rapp.action_section("games")

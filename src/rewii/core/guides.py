@@ -105,9 +105,9 @@ Wii mini uses the special *d2xl* installer: only **base 57 → slot 249**.
         "install-wads", "Install channels and WADs (YAWMME)",
         "Put game channels, Virtual Console or WiiWare titles on the Wii Menu.",
         """\
-**Prepare:** Games → *Make channel*, or Channels & WADs → *Put on drive*. Files go to the
-drive's **wad/** folder. GameCube channels start the game in Nintendont; make them after the
-game is on the drive, and make them again if you rename or move the game.
+**On the computer:** Games → *Make channel…* (for game channels) or *Add WADs…* (Virtual
+Console, WiiWare). Both put the files in the drive's **wad/** folder. GameCube channels start
+the game in Nintendont; if you rename a GameCube game, ReWii offers to rebuild its channel.
 
 On the Wii:
 1. Homebrew Channel → **YAWM ModMii Edition**. Choose **USB** as the source if asked.

@@ -33,12 +33,11 @@ class SettingsPane(Pane):
                 yield Label("Library folder")
                 yield Input(s.library_dir, id="library")
                 yield Button("Browse…", id="browse")
-            yield Static("Where ReWii keeps your games, channels, saves and backups on this computer.",
+            yield Static("Where ReWii keeps your saves and backups on this computer.",
                          classes="explain")
             with Horizontal(classes="row"):
                 yield Label("Channel launch screen")
-                yield Select([("Cover art while loading", "cover"), ("Black screen", "black"),
-                              ("Classic loader screen", "classic")],
+                yield Select([("Cover art while loading", "cover"), ("Black screen", "black")],
                              value=s.forwarder_style if s.forwarder_style in FORWARDER_STYLES else "cover",
                              allow_blank=False, id="style")
             yield Static("What you see after opening a game's channel, until the game starts. "

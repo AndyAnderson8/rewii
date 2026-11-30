@@ -65,9 +65,10 @@ class HomePane(Pane):
         s = self.settings
         await self.message(
             "Welcome!",
-            "ReWii keeps a library of your games, channels, saves and backups on this computer, "
-            f"in:\n\n  {s.library}\n\nYou can change that in Settings. Next, pick your Wii's USB drive "
-            "in the Drive section.\n\nNothing is ever written to a drive without asking you first.")
+            "ReWii puts your games, channels and apps straight onto the Wii's USB drive. Saves and "
+            f"backups are kept on this computer, in:\n\n  {s.library}\n\nYou can change that in "
+            "Settings. Next, pick your Wii's USB drive in the Drive section.\n\nNothing is ever "
+            "written to a drive without asking you first.")
         s.first_run_done = True
         self.rapp.save_settings()
         self.rapp.action_section("drive")
