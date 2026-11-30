@@ -9,11 +9,15 @@ while the version is 0.x, releases are marked as pre-releases.
 - ReWii has an icon (shown on the Windows app and in the README).
 
 ### Changed
+- On first start ReWii asks which Wii you have and its region, instead of leaving them
+  unset; anything that needs them also asks if they're missing.
+- "Korean Wii, region changed" is no longer a setting. A SysCheck report fills it in, and
+  otherwise ReWii asks once, right before preparing the 4.3 update (the one thing that
+  bricks such a Wii).
 - No more "library" to set up: Settings has a "Backups folder" instead, and ReWii asks
   where to keep backups the first time you back up saves, the drive or a NAND. If your old
   library folder already holds backups, ReWii keeps using it. Exporting GameCube saves
   (.gci) asks where to put them each time.
-
 
 ### Removed
 - The "Classic loader screen" channel style. Channels show the cover art or a black
