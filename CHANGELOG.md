@@ -5,6 +5,9 @@ while the version is 0.x, releases are marked as pre-releases.
 
 ## [Unreleased]
 
+### Added
+- ReWii has an icon (shown on the Windows app and in the README).
+
 ## [0.1.1] - 2026-11-28
 
 ### Fixed
