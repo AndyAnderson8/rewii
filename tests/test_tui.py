@@ -132,23 +132,38 @@ async def test_marktable_selection_is_marked_and_visible_in_display_order(tmp_pa
         assert t.selected_keys() == []
 
 
-def _game(gid: str, path: str, loc: str = "library", title: str = "T") -> G.Game:
-    return G.Game(gid, title, title, "wii", 0, "NTSC-U", "ISO", Path(path), [Path(path)], 1, loc)
+def _game(gid: str, path: str, title: str = "T", platform: str = "wii") -> G.Game:
+    return G.Game(gid, title, title, platform, 0, "NTSC-U", "ISO", Path(path), [Path(path)], 1, "drive")
 
 
-def test_duplicate_copies_get_their_own_rows():
-    lib = [_game("RAAE01", "/l/a.iso"), _game("RAAE01", "/l/a.wbfs"), _game("??????", "/l/x.rvz"),
-           _game("??????", "/l/y.rvz")]
-    drv = [_game("RAAE01", "/d/a.wbfs", "drive"), _game("RBBE01", "/d/b.wbfs", "drive")]
-    rows = build_rows(lib, drv)
-    assert len({r.key for r in rows}) == len(rows) == 5
-    a = [r for r in rows if r.any.game_id == "RAAE01"]
-    assert len(a) == 2 and all(r.duplicate for r in a)
-    assert {r.lib.path.name for r in a if r.lib} == {"a.iso", "a.wbfs"}     # each row = the file it shows
-    assert sum(1 for r in a if r.drive) == 1
-    unknown = [r for r in rows if r.any.game_id == "??????"]
+def _wad(path: str, game_id: str | None, ascii_id: str = "UAAE") -> W.WadInfo:
+    w = W.WadInfo(path=Path(path), title_id="00010001" + ascii_id.encode().hex(), title_ascii=ascii_id,
+                  title_type="Channel", name=Path(path).stem, region="NTSC-U", id_region="NTSC-U", version=1,
+                  required_ios=58, file_size=10, installed_size=10, num_contents=2, common_key_index=0,
+                  platform="wii", signed=False, tmd_fakesigned=True, ticket_fakesigned=True, hashes_ok=None)
+    w.__dict__["forwarder_game_id"] = game_id          # what reading the WAD's loader would say
+    return w
+
+
+def test_rows_pair_games_with_their_channels_and_list_other_wads():
+    games = [_game("RAAE01", "/d/a.wbfs"), _game("RAAE01", "/d/a2.wbfs"), _game("??????", "/d/x.rvz"),
+             _game("??????", "/d/y.rvz"), _game("RBBE01", "/d/b.wbfs"), _game("RCCE01", "/d/c.wbfs"),
+             _game("GDDE01", "/d/d.iso", platform="gc"), _game("SSQE01", "/d/mp9.wbfs")]
+    wads = [_wad("/d/wad/A.wad", "RAAE01"), _wad("/d/wad/Gone.wad", "RZZE01", "UZZE"),
+            _wad("/d/wad/Zelda VC.wad", None, "NACE")]
+    rows = build_rows(games, wads, known={"RBBE01": "UBBE"}, moved={"GDDE01"})
+    assert len({r.key for r in rows}) == len(rows) == 10
+    a = [r for r in rows if r.game and r.game.game_id == "RAAE01"]
+    assert len(a) == 2 and all(r.duplicate for r in a)            # each row = the file it shows
+    assert all(r.channel == "ready to install" and r.channel_wads == [Path("/d/wad/A.wad")] for r in a)
+    unknown = [r for r in rows if r.game and r.game.game_id == "??????"]
     assert len(unknown) == 2 and not any(r.duplicate for r in unknown)
-    assert not next(r for r in rows if r.any.game_id == "RBBE01").duplicate
+    by = {r.game.game_id: r for r in rows if r.game and r.game.game_id != "??????"}
+    assert by["RBBE01"].channel == "made before" and by["RCCE01"].channel == "-"
+    assert by["GDDE01"].channel == "needs rebuild" and by["SSQE01"].channel == "not possible"
+    extra = [r for r in rows if r.wad is not None]
+    assert [r.title for r in extra] == ["Gone", "Zelda VC"]       # not a channel of a game on the drive
+    assert extra[0].wad_game_id == "RZZE01" and extra[1].wad_game_id is None
 
 
 async def test_delete_failure_is_reported_not_fatal(tmp_path, monkeypatch):
@@ -175,12 +190,12 @@ async def test_delete_failure_is_reported_not_fatal(tmp_path, monkeypatch):
 async def test_scan_thread_exception_does_not_exit_the_app(tmp_path, monkeypatch):
     def boom(*a, **k):
         raise PermissionError(13, "Permission denied", "lib")
-    monkeypatch.setattr(G, "scan_library", boom)
+    monkeypatch.setattr(G, "scan_drive", boom)
     monkeypatch.setattr(W, "scan_wads", boom)
     monkeypatch.setattr(BK, "list_snapshots", boom)
     app = make_app(tmp_path)
     async with app.run_test(size=SIZE, notifications=True) as pilot:
-        for key in ("games", "channels", "backups", "saves", "drive", "homebrew"):
+        for key in ("games", "backups", "saves", "drive", "homebrew"):
             app.action_section(key)
             await settle(pilot, 8)
         await until(pilot, lambda: any("failed" in n.message for n in app._notifications), "an error notice")
@@ -204,7 +219,7 @@ async def test_unusable_library_does_not_stop_the_app_from_starting(tmp_path):
     app = ReWiiApp(settings=Settings(library_dir=str(blocker / "lib"), first_run_done=True))
     assert app.startup_problems
     async with app.run_test(size=SIZE, notifications=True) as pilot:
-        for key in ("games", "channels", "saves", "backups", "settings"):
+        for key in ("games", "saves", "backups", "settings"):
             app.action_section(key)
             await settle(pilot, 6)
         assert app.is_running
@@ -316,22 +331,20 @@ async def test_removing_wads_from_the_drive_asks_first(tmp_path, monkeypatch):
                      id_region="NTSC-U", version=1, required_ios=58, file_size=10, installed_size=10,
                      num_contents=1, common_key_index=0, platform="wii", signed=True,
                      tmd_fakesigned=False, ticket_fakesigned=False, hashes_ok=None)
-    monkeypatch.setattr(W, "scan_wads", lambda folder, **k: W.ScanResult())
     monkeypatch.setattr(W, "list_staged", lambda layout: W.ScanResult([info]))
     removed = []
     monkeypatch.setattr(W, "unstage", lambda layout, items: removed.extend(items) or list(items))
     app = make_app(tmp_path)
     async with app.run_test(size=SIZE) as pilot:
-        app.action_section("channels")
-        pane = app.pane("channels")
-        await until(pilot, lambda: pane.table.row_count == 1, "the staged WAD")
-        pane.query_one("#unstage", Button).press()
+        pane = await open_games(pilot, tmp_path, 1)          # WADs are listed with the games
+        assert pane.rows[f"wad:{info.path}"].channel == "ready to install"
+        pane.query_one("#remove", Button).press()
         dlg = await dialog(pilot, Wd.Confirm)
-        assert "Some Channel" in dlg.body and "no copy on this computer" in dlg.body
+        assert "Some Channel (WAD in wad/)" in dlg.body and "not affected" in dlg.body
         await pilot.press("escape")
         await closed(pilot)
         assert removed == []
-        pane.query_one("#unstage", Button).press()
+        pane.query_one("#remove", Button).press()
         (await dialog(pilot, Wd.Confirm)).query_one("#yes", Button).press()
         await until(pilot, lambda: removed == [info.path], "the WAD to be removed")
         await closed(pilot)
@@ -559,7 +572,7 @@ async def test_every_button_survives_an_empty_drive(tmp_path, monkeypatch):
     monkeypatch.setattr("subprocess.Popen", lambda *a, **k: None)
     app = make_app(tmp_path)
     async with app.run_test(size=(90, 30)) as pilot:
-        for key in ("drive", "games", "channels", "homebrew", "saves", "backups", "system", "settings"):
+        for key in ("drive", "games", "homebrew", "saves", "backups", "system", "settings"):
             app.action_section(key)
             await asyncio.sleep(0.02)
             for b in list(app.pane(key).query(Button)):
@@ -578,7 +591,7 @@ async def test_every_button_survives_having_no_drive(tmp_path, monkeypatch):
     monkeypatch.setattr("subprocess.Popen", lambda *a, **k: None)
     app = make_app(tmp_path, drive=False)
     async with app.run_test(size=(90, 30)) as pilot:
-        for key in ("drive", "games", "channels", "homebrew", "saves", "backups", "system", "settings"):
+        for key in ("drive", "games", "homebrew", "saves", "backups", "system", "settings"):
             app.action_section(key)
             await asyncio.sleep(0.02)
             for b in list(app.pane(key).query(Button)):
