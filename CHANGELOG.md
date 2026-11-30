@@ -9,6 +9,10 @@ while the version is 0.x, releases are marked as pre-releases.
 - ReWii has an icon (shown on the Windows app and in the README).
 
 ### Changed
+- No more "library" to set up: Settings has a "Backups folder" instead, and ReWii asks
+  where to keep backups the first time you back up saves, the drive or a NAND. If your old
+  library folder already holds backups, ReWii keeps using it. Exporting GameCube saves
+  (.gci) asks where to put them each time.
 
 
 ### Removed

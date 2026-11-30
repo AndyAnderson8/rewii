@@ -38,7 +38,9 @@ def _isolated(tmp_path, monkeypatch):
 
 def make_app(tmp_path: Path, drive: bool = True, **settings) -> ReWiiApp:
     (tmp_path / "drive").mkdir(exist_ok=True)
-    s = Settings(library_dir=str(tmp_path / "lib"), first_run_done=True, **settings)
+    settings.setdefault("backups_chosen", True)
+    settings.setdefault("library_dir", str(tmp_path / "lib"))
+    s = Settings(first_run_done=True, **settings)
     return ReWiiApp(settings=s, drive=(tmp_path / "drive") if drive else None)
 
 
@@ -216,7 +218,7 @@ async def test_games_are_read_again_when_titles_arrive(tmp_path):
 async def test_unusable_library_does_not_stop_the_app_from_starting(tmp_path):
     blocker = tmp_path / "file"
     blocker.write_text("x")
-    app = ReWiiApp(settings=Settings(library_dir=str(blocker / "lib"), first_run_done=True))
+    app = ReWiiApp(settings=Settings(library_dir=str(blocker / "lib"), first_run_done=True, backups_chosen=True))
     assert app.startup_problems
     async with app.run_test(size=SIZE, notifications=True) as pilot:
         for key in ("games", "saves", "backups", "settings"):
@@ -440,7 +442,7 @@ async def test_settings_rejects_empty_and_relative_library(tmp_path):
         pane.query_one("#library", Input).value = str(new)
         pane.query_one("#save", Button).press()
         await settle(pilot)
-        assert app.settings.library_dir == str(new) and (new / "Games" / "Wii").is_dir()
+        assert app.settings.library_dir == str(new) and (new / "Saves").is_dir()
 
 
 async def test_settings_shows_and_clears_the_korean_region_flag(tmp_path):
@@ -780,3 +782,27 @@ async def test_drive_check_runs_by_itself_and_explains_each_fix(tmp_path, monkey
         box.query_one("#yes", Button).press()
         await until(pilot, lambda: len(fixed) == 2, "the fixes")
     assert sorted(fixed) == ["mac_junk", "nested_apps"]
+
+
+async def test_backups_folder_is_asked_for_once_when_first_backing_up(tmp_path, monkeypatch):
+    made = []
+    from types import SimpleNamespace
+    monkeypatch.setattr(BK, "create_snapshot",
+                        lambda root, s, *a, **k: made.append(s.library) or SimpleNamespace(files=[], size=0))
+    app = make_app(tmp_path, backups_chosen=False, library_dir=str(tmp_path / "unused"))
+    chosen = tmp_path / "MyBackups"
+    chosen.mkdir()
+    async with app.run_test(size=SIZE) as pilot:
+        assert not (tmp_path / "unused").exists()                 # nothing made before it's needed
+        app.action_section("backups")
+        await settle(pilot)
+        app.pane("backups").query_one("#snap", Button).press()
+        (await dialog(pilot, Wd.Choice)).query_one("#a", Button).press()
+        ask = await dialog(pilot, Wd.Confirm)
+        assert "Where should backups go" in ask.t
+        ask.query_one("#yes", Button).press()
+        pick = await dialog(pilot, Wd.PickPath)
+        pick.dismiss([chosen])
+        await until(pilot, lambda: made, "the backup")
+    assert made == [chosen] and app.settings.backups_chosen and app.settings.library == chosen
+    assert (chosen / "Saves").is_dir()
