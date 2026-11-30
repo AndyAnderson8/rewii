@@ -70,9 +70,11 @@ class ChannelIdRegistry:
     * rebuilding a game's channel always reuses its ID, so the new channel replaces
       the old one instead of appearing next to it.
 
-    Kept in the library's Channels folder (``channel-ids.json``: game ID -> channel ID).
-    Channels that already exist - in the library or the drive's wad/ folder, even ones
-    built before the registry or by other tools - are taken into account too."""
+    Kept on the drive, next to the channels (``rewii/channel-ids.json``: game ID ->
+    channel ID), because the IDs belong to the Wii the drive is used with; without a
+    drive, in ReWii's settings folder. Channels that already exist in the drive's wad/
+    folder - even ones built before the registry or by other tools - and the list an
+    older ReWii kept in its library folder are taken into account too."""
 
     def __init__(self, path: Path) -> None:
         self.path = Path(path)
@@ -86,8 +88,18 @@ class ChannelIdRegistry:
             pass
 
     @classmethod
-    def for_settings(cls, settings: Settings) -> "ChannelIdRegistry":
-        return cls(settings.channels_dir / REGISTRY_NAME)
+    def open(cls, settings: Settings, layout: DriveLayout | None = None) -> "ChannelIdRegistry":
+        """The registry for ``layout``'s drive (or the computer's, without one), with the
+        IDs an older ReWii recorded in its library folder merged in."""
+        from .config import config_dir
+        reg = cls(layout.rewii / REGISTRY_NAME if layout is not None else config_dir() / REGISTRY_NAME)
+        legacy = cls(settings.channels_dir / REGISTRY_NAME)
+        taken = set(reg.ids.values())
+        for gid, cid in legacy.ids.items():
+            if gid not in reg.ids and cid not in taken:
+                reg.ids[gid] = cid
+                taken.add(cid)
+        return reg
 
     def learn_from_wads(self, *folders: Path) -> dict[str, Optional[str]]:
         """Note the IDs of channel WADs that already exist. Returns channel ID -> the
@@ -143,12 +155,11 @@ def assign_channel_id(settings: Settings, game_id: str, platform: str = "wii",
                       layout: DriveLayout | Path | None = None) -> str:
     """The channel ID to build this game's channel with (recorded right away, so the
     next game can't take it). See :class:`ChannelIdRegistry`."""
-    reg = ChannelIdRegistry.for_settings(settings)
-    folders = [settings.channels_dir]
-    if layout is not None:
-        lay = DriveLayout.of(layout)
-        if lay.connected():
-            folders.append(lay.wad)
+    lay = DriveLayout.of(layout) if layout is not None else None
+    if lay is not None and not lay.connected():
+        lay = None
+    reg = ChannelIdRegistry.open(settings, lay)
+    folders = [settings.channels_dir] + ([lay.wad] if lay is not None else [])
     seen = reg.learn_from_wads(*folders)
     cid = reg.assign(game_id, platform, seen)
     reg.save()
@@ -183,10 +194,12 @@ def fetch_cert_chain() -> bytes:
 
 
 def build_channel(game_path: Path, settings: Settings, *, layout: DriveLayout | Path | None = None,
-                  title: str | None = None, info: Any = None,
+                  out_dir: Path | None = None, title: str | None = None, info: Any = None,
                   nintendont: bytes | None = None, cert_chain: bytes | None = None,
                   fat: bool = True, progress: ProgressFn | None = None) -> ChannelInfo:
-    """Build a channel WAD into ``settings.channels_dir``.
+    """Build a channel WAD into the drive's ``wad/`` folder (where YAWMME installs it
+    from), or into ``out_dir`` when given. An older WAD of the same channel there is
+    replaced.
 
     This is where everything a channel needs from outside is fetched, as explicit
     steps (each announced through ``progress``); the builders in ``forwarder`` and
@@ -202,6 +215,12 @@ def build_channel(game_path: Path, settings: Settings, *, layout: DriveLayout | 
     ``fat=False`` makes a Wii channel for an old WBFS-formatted drive.
     """
     rep = Reporter(progress)
+    if out_dir is None:
+        if layout is None:
+            raise ForwarderError("choose the Wii drive (or a folder) to put the channel in")
+        lay = DriveLayout.of(layout)
+        lay.require_root()
+        out_dir = lay.wad
     di = disc_info(game_path)
     if di.platform == "wii":
         risk = brick_risk(di.game_id)
@@ -219,8 +238,9 @@ def build_channel(game_path: Path, settings: Settings, *, layout: DriveLayout | 
             cov = cover_for_channel(di.game_id, settings.cover_lang)
         rep.note("Building the channel")
         cid = assign_channel_id(settings, di.game_id, "wii", layout)
-        return make_channel(game_path, settings.channels_dir, style=settings.forwarder_style,
-                            cover_png=cov, title=title, fat=fat, cert_chain=cert_chain, channel_id=cid)
+        return _replace_older(make_channel(game_path, out_dir, style=settings.forwarder_style,
+                                           cover_png=cov, title=title, fat=fat, cert_chain=cert_chain,
+                                           channel_id=cid))
     assert layout is not None
     from .gcforwarder import get_nintendont_dol, make_gc_channel
     if nintendont is None:
@@ -231,9 +251,21 @@ def build_channel(game_path: Path, settings: Settings, *, layout: DriveLayout | 
     synopsis = getattr(info, "synopsis", "") or ""
     rep.note("Building the channel")
     cid = assign_channel_id(settings, di.game_id, "gc", layout)
-    return make_gc_channel(game_path, layout, settings.channels_dir, title=title, publisher=publisher,
-                           year=year, synopsis=synopsis, nintendont=nintendont, cert_chain=cert_chain,
-                           channel_id=cid)
+    return _replace_older(make_gc_channel(game_path, layout, out_dir, title=title, publisher=publisher,
+                                          year=year, synopsis=synopsis, nintendont=nintendont,
+                                          cert_chain=cert_chain, channel_id=cid))
+
+
+def _replace_older(ci: ChannelInfo) -> ChannelInfo:
+    """Remove other WADs of the same channel next to a new one (e.g. made before the
+    game was renamed), so YAWMME doesn't offer two versions of one channel."""
+    suffix = f" - {ci.channel_id} - {ci.game_id}.wad".lower()
+    with contextlib.suppress(OSError):
+        for p in ci.path.parent.iterdir():
+            if p.name.lower().endswith(suffix) and p.name != ci.path.name and p.is_file():
+                with contextlib.suppress(OSError):
+                    p.unlink()
+    return ci
 
 
 # --------------------------------------------------------------------------- moved GameCube games
@@ -252,17 +284,18 @@ class MovedChannel:
         return self.game is not None
 
 
-def find_moved_gamecube_channels(settings: Settings, layout: DriveLayout | Path,
+def find_moved_gamecube_channels(settings: Settings | None, layout: DriveLayout | Path,
                                  games: Optional[list[Any]] = None) -> list[MovedChannel]:
-    """GameCube channels (in the library or the drive's ``wad/``) whose game isn't at the
-    path the channel was built with. ``games`` = the drive's games, if already scanned."""
+    """GameCube channels in the drive's ``wad/`` (or an older ReWii's library folder)
+    whose game isn't at the path the channel was built with. ``games`` = the drive's
+    games, if already scanned."""
     from .forwarder import gamecube_channel_path
     from . import games as G
     lay = DriveLayout.of(layout)
     if not lay.connected():
         return []
     found: dict[str, MovedChannel] = {}
-    folders = [settings.channels_dir, lay.wad]
+    folders = ([settings.channels_dir] if settings is not None else []) + [lay.wad]
     for folder in folders:
         try:
             wads = sorted(folder.glob("*.wad")) + sorted(folder.glob("*.WAD"))
@@ -309,7 +342,6 @@ def rebuild_moved_channels(settings: Settings, layout: DriveLayout | Path, moved
         try:
             ci = build_channel(game.path, settings, layout=lay, title=game.title,
                                info=info(m.game_id) if info else None)
-            W.stage_wads(lay, [ci.path], settings=settings)
             for old in m.wads:
                 if old.resolve() == ci.path.resolve():
                     continue

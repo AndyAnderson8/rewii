@@ -29,7 +29,7 @@ from .fileops import (TEMP_PREFIX as TMP_PREFIX, DriveNotConnected, explain_os_e
 from .ids import is_disc_id, platform_guess
 from .layout import DriveLayout, game_folder_name, id_from_folder
 from .progress import UNIT_STEPS, CancelToken, ProgressFn, Reporter
-from .wbfs import WbfsPartition, copy_file, write_iso, write_wbfs
+from .wbfs import WbfsPartition, copy_file, write_wbfs
 from .errors import ReWiiError
 
 #: Formats that must be converted before a console can use them (defined in ``disc``).
@@ -232,16 +232,6 @@ def purge_stale_temp(settings: Settings | None = None, layout: DriveLayout | Non
             except OSError:
                 pass
     return removed
-
-
-def scan_library(settings: Settings, lookup: TitleLookup | None = None) -> list[Game]:
-    out: list[Game] = []
-    for root in (settings.wii_games_dir, settings.gc_games_dir):
-        for p in _iter_images(root, LIBRARY_EXTS):
-            g = identify(p, lookup, "library")
-            if g:
-                out.append(g)
-    return sorted(out, key=lambda g: (g.platform != "wii", g.title.lower(), g.disc_number))
 
 
 def scan_drive(layout: DriveLayout, lookup: TitleLookup | None = None) -> list[Game]:
@@ -664,88 +654,6 @@ def normalize_drive(layout: DriveLayout, lookup: TitleLookup | None = None,
     return msgs
 
 
-# --------------------------------------------------------------------------- library
-def library_path_for(settings: Settings, game: Game) -> Path:
-    if game.is_wii:
-        return settings.wii_games_dir / f"{game_folder_name(game.title, game.game_id)}.wbfs"
-    name = "game.iso" if game.disc_number == 0 else f"disc{game.disc_number + 1}.iso"
-    return settings.gc_games_dir / game_folder_name(game.title, game.game_id) / name
-
-
-def add_to_library(settings: Settings, src: Path, *, move: bool = False, scrub: bool = True,
-                   lookup: TitleLookup | None = None, progress: ProgressFn | None = None,
-                   cancel: CancelToken | None = None) -> Game:
-    """Import a game file into the PC library (Wii -> scrubbed .wbfs, GC -> .iso).
-
-    An incomplete image is refused with a GameError (and never deleted, even
-    with ``move``)."""
-    src = Path(src)
-    rep = Reporter(progress, cancel)
-    with _work_dir() as td:
-        real = _prepare_source(src, td, rep)
-        g = identify(real, lookup)
-        if g is None or g.needs_conversion:
-            raise GameError(f"{src.name} is not a Wii or GameCube game")
-        dest = library_path_for(settings, g)
-        if dest.exists():
-            raise GameError(f"{g.title} is already in the library")
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        tmp = dest.with_name(TMP_PREFIX + dest.name)
-        remove_quietly([tmp])                    # a leftover from an interrupted run
-        try:
-            with open_disc(real) as d:
-                why = incomplete_reason(d)
-                if why:
-                    raise GameError(f"Can't add {g.title}: {why}")
-                if g.is_wii and not (g.fmt == "WBFS" and move and real == src and len(g.files) == 1):
-                    write_wbfs(d, tmp, scrub=scrub, split=None, progress=progress, cancel=cancel)
-                elif not g.is_wii and g.fmt == "CISO":
-                    write_iso(d, tmp, progress=progress, cancel=cancel)
-            if tmp.exists():
-                tmp.replace(dest)
-            elif move and real == src:
-                shutil.move(str(src), str(dest))
-            else:
-                rep.set_total(real.stat().st_size, f"Copying {g.title}")
-                copy_file(real, tmp, rep=rep)
-                tmp.replace(dest)
-        except DiscError as e:
-            remove_quietly([tmp])
-            raise GameError(str(e)) from e
-        except BaseException:
-            remove_quietly([tmp])
-            raise
-        if move and real == src and src.exists():
-            for p in split_parts(src):
-                p.unlink(missing_ok=True)
-    out = identify(dest, lookup, "library")
-    if out is None:
-        raise GameError(f"{g.title} was copied but can't be read back from the library")
-    return out
-
-
-def copy_to_library(settings: Settings, game: Game, lookup: TitleLookup | None = None,
-                    progress: ProgressFn | None = None, cancel: CancelToken | None = None) -> Game:
-    """Back a drive game up into the PC library (joins split files)."""
-    # scrubbing here only skips sectors the game doesn't use; without it a plain
-    # ISO on the drive would be written out at its full 4.7 GB
-    return add_to_library(settings, game.path, move=False, scrub=settings.scrub_games, lookup=lookup,
-                          progress=progress, cancel=cancel)
-
-
-def delete_from_library(settings: Settings, game: Game) -> None:
-    lib = settings.library.resolve()
-    for p in game.files or [game.path]:
-        if lib not in p.resolve().parents:
-            raise GameError("refusing to delete outside the library")
-        p.unlink(missing_ok=True)
-    if not game.is_wii:
-        try:
-            game.path.parent.rmdir()
-        except OSError:
-            pass
-
-
 # --------------------------------------------------------------------------- verify
 @dataclass
 class VerifyResult:
@@ -855,12 +763,12 @@ def _cut_off(part: WbfsPartition, slot: int) -> bool:
 
 
 def migrate_wbfs_partition(source: Path, layout: DriveLayout | None = None,
-                           settings: Settings | None = None, slots: list[int] | None = None,
+                           out_dir: Path | None = None, slots: list[int] | None = None,
                            offset: int = 0, lookup: TitleLookup | None = None,
                            progress: ProgressFn | None = None, cancel: CancelToken | None = None,
                            *, games: list[Game] | None = None) -> MigrateResult:
     """Copy games out of an old WBFS-formatted drive (or disk image) to the new
-    layout on ``layout`` and/or into the library.
+    layout on ``layout`` and/or as ``Title [ID].wbfs`` files into the folder ``out_dir``.
 
     Games already there (matched by game ID) are left alone. A game that can't
     be read or doesn't fit is skipped with a line in the result; the others are
@@ -876,7 +784,6 @@ def migrate_wbfs_partition(source: Path, layout: DriveLayout | None = None,
         out.skipped += len(out)
         on_drive = {g.game_id for g in (games if games is not None else scan_drive(layout))
                     if g.is_wii} if layout is not None else set()
-        in_lib = {g.game_id for g in scan_library(settings) if g.is_wii} if settings is not None else set()
         rep = Reporter(progress, cancel)
         for i, pg in enumerate(todo, 1):
             rep.check()
@@ -887,9 +794,9 @@ def migrate_wbfs_partition(source: Path, layout: DriveLayout | None = None,
             if layout is not None and pg.game_id not in on_drive:
                 jobs.append(("drive", layout.root, layout.wii_game_file(title, pg.game_id),
                              layout.wbfs / f"{TMP_PREFIX}{pg.game_id}.wbfs", FAT32_SPLIT))
-            if settings is not None and pg.game_id not in in_lib:
-                dest = settings.wii_games_dir / f"{game_folder_name(title, pg.game_id)}.wbfs"
-                jobs.append(("library", settings.wii_games_dir, dest, dest.with_name(TMP_PREFIX + dest.name), None))
+            if out_dir is not None:
+                dest = Path(out_dir) / f"{game_folder_name(title, pg.game_id)}.wbfs"
+                jobs.append(("folder", Path(out_dir), dest, dest.with_name(TMP_PREFIX + dest.name), None))
             if jobs and _cut_off(part, pg.slot):
                 # readers give zeros past the end, which would otherwise surface as a
                 # baffling "no Wii/GameCube magic" (or be copied as a broken game)
@@ -932,36 +839,3 @@ def migrate_wbfs_partition(source: Path, layout: DriveLayout | None = None,
     finally:
         part.close()
     return out
-
-
-def rename_library_game(settings: Settings, game: Game, new_title: str) -> Game:
-    """Rename a library game's file (Wii, with any split parts) or folder (GameCube).
-
-    A GameCube game lying loose in the library's GameCube folder, or sharing a
-    folder with other games, is moved into its own ``Title [ID]`` folder - the
-    library folder itself is never renamed."""
-    if game.location != "library":
-        raise GameError("not a library game")
-    _check_renamable(game)
-    files = game.files or [game.path]
-    if game.is_wii:
-        path = game.path.with_name(f"{game_folder_name(new_title, game.game_id)}{game.path.suffix}")
-        if not same_spelling(path, game.path):
-            _move_files(files, path)
-    else:
-        folder = game.path.parent
-        container = settings.gc_games_dir
-        if _is_own_folder(folder, container, game):
-            new = folder.with_name(game_folder_name(new_title, game.game_id))
-            _rename_folder(folder, new)
-            path = new / game.path.name
-        else:
-            renamed = Game(**{**game.__dict__, "title": new_title})
-            path = library_path_for(settings, renamed).with_suffix(game.path.suffix.lower())
-            _move_files(files, path)
-            _rmdir_if_empty(folder, container, settings.library)
-    g = identify(path, None, "library")
-    if g is None:
-        raise GameError("the game could not be read after renaming")
-    g.title = new_title
-    return g

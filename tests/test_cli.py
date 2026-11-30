@@ -42,8 +42,8 @@ def run(capsys, *argv: str) -> tuple[int, str, str]:
 
 def test_missing_files_are_one_line_errors(capsys, tmp_path, drive):
     missing = str(tmp_path / "nope.iso")
-    for argv in (["info", missing], ["games", "add", missing], ["games", "add", missing, "--drive", str(drive)],
-                 ["channel", missing], ["games", "migrate", missing], ["verify", missing]):
+    for argv in (["info", missing], ["games", "add", missing, "--drive", str(drive)],
+                 ["channel", missing, "--drive", str(drive)], ["games", "migrate", missing], ["verify", missing]):
         rc, out, err = run(capsys, *argv)
         assert rc == 1, argv
         assert "nope.iso" in err + out, argv
@@ -53,7 +53,7 @@ def test_not_a_game_and_no_wbfs_partition(capsys, tmp_path):
     junk = tmp_path / "junk.iso"
     junk.write_bytes(b"\0" * 4096)
     assert run(capsys, "info", str(junk))[0] == 1
-    assert run(capsys, "games", "add", str(junk))[0] == 1
+    assert run(capsys, "games", "add", str(junk), "--drive", str(tmp_path))[0] == 1
     rc, _out, err = run(capsys, "games", "migrate", str(junk))
     assert rc == 1 and "no WBFS partition" in err
 
@@ -73,8 +73,6 @@ def test_drive_must_be_given_and_exist(capsys, tmp_path, drive):
         assert rc == 2 and "isn't there" in err, argv
     rc, out, _ = run(capsys, "games", "list", "--drive", str(drive))
     assert rc == 0 and "RAAE01" in out
-    assert run(capsys, "games", "list", "--library")[0] == 0                 # needs no drive
-    assert run(capsys, "games", "list", "--library", "--drive", str(drive))[0] == 2
 
 
 def test_remove_needs_yes_without_a_terminal(capsys, drive):
@@ -113,29 +111,23 @@ def test_health_on_a_real_folder(capsys, drive):
     assert rc in (0, 1) and out
 
 
-def test_channel_out_is_moved_even_across_filesystems(capsys, tmp_path, monkeypatch, drive):
-    from rewii.core import channels, disc
+def test_channel_goes_into_the_drive_wad_folder_or_out(capsys, tmp_path, monkeypatch, drive):
+    from rewii.core import channels
     from rewii.core.forwarder import ChannelInfo
-    made = tmp_path / "lib" / "Channels" / "Alpha [RAAE01].wad"
+    calls = []
 
     def fake_build(path, settings, **kw):
-        made.parent.mkdir(parents=True, exist_ok=True)
-        made.write_bytes(b"wad")
-        return ChannelInfo("RAAE01", "Alpha", "UAAE", "black", made, 3)
-
-    def no_rename(self, target):                 # what happens when --out is on another disk
-        raise OSError(18, "Invalid cross-device link")
+        calls.append((kw["layout"].root if kw["layout"] else None, kw["out_dir"]))
+        return ChannelInfo("RAAE01", "Alpha", "UAAE", "black", tmp_path / "x.wad", 3)
     monkeypatch.setattr(channels, "build_channel", fake_build)
-    monkeypatch.setattr(Path, "replace", no_rename)
-    monkeypatch.setattr(Path, "rename", no_rename)
-    monkeypatch.setattr("os.rename", lambda *a, **k: no_rename(None, None))
-    assert disc.disc_info                         # the real header reader is used
+    game = str(drive / "wbfs" / "Alpha [RAAE01]" / "RAAE01.iso")
+    rc, _out, err = run(capsys, "channel", game)
+    assert rc == 2 and "--drive" in err and calls == []                  # never guesses where
+    assert run(capsys, "channel", game, "--drive", str(drive))[0] == 0
     out_dir = tmp_path / "usb" / "wad"
-    out_dir.parent.mkdir()                        # the drive is mounted; its wad/ is created
-    rc, out, _ = run(capsys, "channel", str(drive / "wbfs" / "Alpha [RAAE01]" / "RAAE01.iso"),
-                     "--style", "black", "--out", str(out_dir))
-    assert rc == 0 and (out_dir / made.name).read_bytes() == b"wad" and not made.exists()
-    assert str(out_dir / made.name) in out
+    out_dir.parent.mkdir()
+    assert run(capsys, "channel", game, "--out", str(out_dir))[0] == 0
+    assert calls == [(drive, None), (None, out_dir)]
 
 
 def test_bugs_are_not_swallowed(monkeypatch, drive):

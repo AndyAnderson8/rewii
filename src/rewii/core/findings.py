@@ -43,7 +43,7 @@ class Fix(StrEnum):
     FORMAT_DRIVE = "format_drive"                   # erase and format FAT32 (formatting)
     INSTALL_STARTER_APPS = "install_starter_apps"   # Drive -> Set up (osc starter kit)
     CONVERT_GAME = "convert_game"                   # convert or re-add the game (games)
-    IMPORT_WBFS = "import_wbfs"                     # import from an old WBFS partition
+    REBUILD_GC_CHANNELS = "rebuild_gc_channels"     # GameCube channels whose game moved (channels)
     # SysCheck report - each leads to a guide
     UPDATE_43 = "update_43"
     INSTALL_PRIILOADER = "install_priiloader"
