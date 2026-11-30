@@ -8,6 +8,16 @@ while the version is 0.x, releases are marked as pre-releases.
 ### Added
 - ReWii has an icon (shown on the Windows app and in the README).
 
+### Changed
+- "System & Guides" is now two sections. **Wii System** has the tools (read a SysCheck
+  report, get cIOS files, update the Homebrew Channel, Priiloader hacks, themes, mods…),
+  each with a short note on what it does. **Guides** has the step-by-step walkthroughs;
+  a guide that needs files on the drive has a "Get the files" button. Press `?` to open
+  Guides from anywhere.
+- Help buttons no longer sit among the action buttons. Saves and Backups now have one
+  small "How do I…?" button next to the title that opens the matching guide (it replaces
+  "How to get saves off the Wii" and "How to make one").
+
 ## [0.1.1] - 2026-11-28
 
 ### Fixed

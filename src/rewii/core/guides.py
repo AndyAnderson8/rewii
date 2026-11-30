@@ -55,7 +55,7 @@ Hard drives and SSDs are more reliable than flash sticks. 3.5" drives need their
         """\
 **Do this first.** A NAND backup can save a bricked Wii.
 
-**Prepare:** ReWii puts *nanddumper@ios* on the drive (Drive → Set up includes it).
+**Get the files:** ReWii puts *nanddumper@ios* on the drive (Drive → Set up includes it).
 
 On the Wii:
 1. Open the **Homebrew Channel** and start **nanddumper@ios**.
@@ -72,7 +72,7 @@ Keep a second copy somewhere safe (cloud, another disk).
         "priiloader", "Install Priiloader (brick protection)",
         "Lets you recover from most bricks and blocks Nintendo updates.",
         """\
-**Prepare:** ReWii puts *Priiloader* in apps/ on the drive.
+**Get the files:** ReWii puts *Priiloader* in apps/ on the drive.
 
 On the Wii:
 1. Open the **Homebrew Channel** → **Priiloader**.
@@ -89,7 +89,7 @@ To enter Priiloader later: hold RESET while turning the Wii on.
         "cios", "Install the d2x cIOS (play games from USB)",
         "USB Loader GX and game channels need it.",
         """\
-**Prepare:** ReWii downloads the four base IOS files from Nintendo's servers for your console
+**Get the files:** ReWii downloads the four base IOS files from Nintendo's servers for your console
 and puts them on the drive together with the d2x cIOS installer. Set your console type in
 Settings first.
 
@@ -162,7 +162,7 @@ https://wiilink.ca.
         """\
 1. Homebrew Channel → **SysCheck ME** → press A to run the check, then *Save*.
 2. It saves **syscheck.csv** to the drive.
-3. On the computer: System → **Read SysCheck report**.
+3. On the computer: Wii System → **Read SysCheck report**.
 """, prepare="syscheck", link="https://wii.hacks.guide/syscheck"),
     Guide(
         "dump", "Rip your own discs (CleanRip)",
@@ -181,7 +181,7 @@ GameCube discs can't be ripped on a Wii mini, Family Edition or Wii U.
         """\
 The Homebrew Channel and BootMii are installed by the **HackMii installer**.
 
-**Prepare:** ReWii downloads the official HackMii installer (from bootmii.org) to
+**Get the files:** ReWii downloads the official HackMii installer (from bootmii.org) to
 apps/hackmii_installer on the drive.
 
 On the Wii:
@@ -197,7 +197,7 @@ On the Wii:
         """\
 Priiloader's *System Menu Hacks* come from **hacks_hash.ini** in apps/priiloader on the drive.
 
-- **Update hack list:** System → *Priiloader hacks…* → *Update list* downloads the newest official list
+- **Update hack list:** Wii System → *Priiloader hacks…* → *Update list* downloads the newest official list
   (patches you added are kept).
 - **Add a patch:** paste the text from a patch generator - for example the Wii U (vWii) clock fix
   from https://garyodernichts.github.io/priiloader-patch-gen - and ReWii checks and adds it.

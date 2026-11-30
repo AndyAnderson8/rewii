@@ -11,7 +11,8 @@
 - **Saves** – back up Wii and GameCube saves with full version history, and restore any version.
 - **Backups** – snapshot the whole drive, clone it to a bigger drive, and keep verified NAND backups with an SD rescue kit for BootMii.
 - **Drive** – detect problems and fix them, **format FAT32** at any size (Windows can't format drives over 32 GB as FAT32), and set up the essential apps in one click.
-- **System & Guides** – step-by-step guides for the parts done on the Wii itself: NAND backup, Priiloader, d2x cIOS, installing channels, saves, online play. ReWii downloads the files each guide needs. It can also read SysCheck reports, update the Homebrew Channel and BootMii (HackMii installer), keep Priiloader's hack list current or add patches, and edit BootMii's and USB Loader GX's settings.
+- **Wii System** – tools for the Wii's own software: read SysCheck reports, get the cIOS and 4.3 update files, update the Homebrew Channel and BootMii (HackMii installer), keep Priiloader's hack list current or add patches, edit BootMii's settings, and add themes and Riivolution mods. (USB Loader GX's settings are in Settings.)
+- **Guides** – step-by-step guides for the parts done on the Wii itself: NAND backup, Priiloader, d2x cIOS, installing channels, saves, online play. Each guide's *Get the files* button puts what it needs on the drive. Other sections have a small *How do I…?* button that opens the matching guide.
 
 Exploiting the Wii (installing the Homebrew Channel) is out of scope. See [wii.hacks.guide](https://wii.hacks.guide) for that.
 
