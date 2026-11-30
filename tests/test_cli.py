@@ -177,13 +177,18 @@ def test_setup_command_uses_the_core_setup(drive, capsys, monkeypatch, _isolated
         calls.append((layout.root, platform, which))
         return osc.StarterKitReport(installed=["usbloader_gx"])
     monkeypatch.setattr(osc, "install_starter_kit", fake_kit)
-    assert entry.main(["setup", "--drive", str(drive)]) == 2            # asks for -y, changes nothing
+    rc, _out, err = run(capsys, "setup", "--drive", str(drive), "-y")
+    assert rc == 2 and "--console" in err and calls == []           # which console? never guessed
+    assert entry.main(["setup", "--drive", str(drive), "--console", "vwii"]) == 2   # asks for -y
     assert calls == [] and not (drive / "rewii").exists()
-    assert "usbloader_gx" in capsys.readouterr().out
-    _isolated.console_type = "vwii"
+    out = capsys.readouterr().out
+    assert "usbloader_gx" in out and "d2x-cios-installer-vwii" in out
+    assert _isolated.console_type == "vwii"                          # remembered
     assert entry.main(["setup", "--drive", str(drive), "-y"]) == 0
     out = capsys.readouterr().out
     assert calls == [(drive, "vwii", "essential")] and "Installed: usbloader_gx" in out and "Next:" in out
+    assert entry.main(["setup", "--drive", str(drive), "-y", "--apps", "CleanRip,sntp"]) == 0
+    assert calls[-1] == (drive, "vwii", ["CleanRip", "sntp"])
     assert (drive / "rewii" / "drive.json").is_file() and (drive / "apps").is_dir() and (drive / "wad").is_dir()
     assert entry.main(["setup", "--drive", str(drive / "gone"), "-y"]) == 2
 
