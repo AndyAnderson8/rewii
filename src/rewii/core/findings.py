@@ -60,6 +60,22 @@ SAFE_FIXES = frozenset({Fix.FLATTEN_NESTED_APPS, Fix.FLATTEN_APP_FOLDER, Fix.MOV
                         Fix.MOVE_GC_GAME, Fix.SPLIT_FILE, Fix.DELETE_MAC_JUNK, Fix.DELETE_TEMP_FILES})
 
 
+#: What each fix does, in a few plain words (shown under the finding).
+FIX_SUMMARY: dict[str, str] = {
+    Fix.FLATTEN_NESTED_APPS: "Move the apps up into apps/ where the Homebrew Channel looks.",
+    Fix.FLATTEN_APP_FOLDER: "Move the app's files up one folder.",
+    Fix.MOVE_WII_GAME: "Move and rename the game to where USB Loader GX looks.",
+    Fix.MOVE_GC_GAME: "Move and rename the game to where Nintendont looks.",
+    Fix.SPLIT_FILE: "Split the file into parts under 4 GB (FAT32's limit).",
+    Fix.DELETE_MAC_JUNK: "Delete the hidden files macOS left behind.",
+    Fix.DELETE_TEMP_FILES: "Clean up ReWii's unfinished copies.",
+    Fix.FORMAT_DRIVE: "Format the drive (erases everything on it).",
+    Fix.INSTALL_STARTER_APPS: "Install the missing apps (Set up).",
+    Fix.CONVERT_GAME: "Add the game again from the Games section.",
+    Fix.IMPORT_WBFS: "Copy the games off it (Games), then format it.",
+}
+
+
 @dataclass
 class Finding:
     """One problem (or note), in plain language."""
@@ -78,6 +94,11 @@ class Finding:
     def fix(self) -> str:
         """The fix id, ``""`` when there is none."""
         return self.fix_id or ""
+
+    @property
+    def fix_summary(self) -> str:
+        """What the fix does, in plain words (``""`` when there is none)."""
+        return FIX_SUMMARY.get(self.fix, "")
 
     @property
     def auto_fixable(self) -> bool:

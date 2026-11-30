@@ -9,9 +9,7 @@ while the version is 0.x, releases are marked as pre-releases.
 - ReWii has an icon (shown on the Windows app and in the README).
 
 ### Changed
-- "Set up" (and Homebrew's "Recommended apps…", formerly "Starter kit") shows a checklist
-  of apps with what each is for: the essential ones are ticked, the extras aren't, and you
-  can change any of them. `rewii setup` takes `--all` or `--apps`.
+
 
 ### Fixed
 - "Set up" left out the cIOS installer, saying the console type wasn't set, without ever
@@ -61,6 +59,17 @@ while the version is 0.x, releases are marked as pre-releases.
   installed without those files and with no warning. ReWii now works out every path the
   target games can use, copies what the mod ships, and warns only when none of them are
   in it. Save-game and DLC folders are no longer reported as missing files.
+
+### - "Set up" (and Homebrew's "Recommended apps…", formerly "Starter kit") shows a checklist
+  of apps with what each is for: the essential ones are ticked, the extras aren't, and you
+  can change any of them. `rewii setup` takes `--all` or `--apps`.
+
+### - The drive check is easier to read: problems are listed worst first, with wrapped text
+  instead of a table you scroll sideways, and each says in plain words what its fix does.
+  The check runs whenever you open the Drive section or pick a drive (no "Check drive"
+  button). "Fix selected" is now "Fix this" (it takes you to the right place when the
+  fix is elsewhere, e.g. formatting); "Fix everything safe" is "Fix all" and lists what
+  it will do first.
 
 ## [0.1.0] - 2026-11-27
 
