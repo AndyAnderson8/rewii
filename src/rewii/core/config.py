@@ -100,6 +100,7 @@ class Settings:
     # (WiiLink WFC isn't a loader option - it uses the WiiLink WFC Patcher app)
     online_server: str = "wiimmfi"
     last_drive: str = ""
+    last_backup_folder: str = ""    # where the last drive backup went (the next one starts there)
     wii_ip: str = ""                # last address used for "Send to Wii"
     first_run_done: bool = False
 

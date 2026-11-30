@@ -29,7 +29,7 @@ SECTIONS = [
     ("games", "Games"),
     ("homebrew", "Homebrew"),
     ("saves", "Saves"),
-    ("backups", "Backups"),
+    ("backups", "Drive backup"),
     ("system", "Wii System"),
     ("guides", "Guides"),
     ("settings", "Settings"),

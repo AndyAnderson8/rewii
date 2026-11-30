@@ -9,6 +9,12 @@ while the version is 0.x, releases are marked as pre-releases.
 - ReWii has an icon (shown on the Windows app and in the README).
 
 ### Changed
+- "Backups" is now "Drive backup" with two buttons: "Back up drive…" copies the drive
+  into a folder you choose (again into the same folder only copies what changed), and
+  "Restore drive…" copies a backup back. The backup list, Compare, Verify, Delete and
+  "Copy drive to new drive" are gone.
+- NAND backups moved to Wii System: "Save NAND backup…" (from the drive or another
+  folder, checked on the way) and "Make SD rescue kit…".
 - Lists work like a file explorer: every row has a checkbox, the one in the header ticks
   all, and only the checkbox ticks - clicking a row shows its details. Buttons act on the
   ticked rows, say how many ("Delete (3)") and are greyed out until something is ticked.
