@@ -5,6 +5,9 @@ while the version is 0.x, releases are marked as pre-releases.
 
 ## [Unreleased]
 
+### Added
+- ReWii has an icon (shown on the Windows app and in the README).
+
 ### Changed
 - The drive check is easier to read: problems are listed worst first, with wrapped text
   instead of a table you scroll sideways, and each says in plain words what its fix does.
