@@ -37,6 +37,12 @@ ACTIONS: list[tuple[str, list[tuple[str, str, str]]]] = [
         ("syscheck", "Read SysCheck report",
          "See what's installed on your Wii and what's missing. Run SysCheck on the Wii first."),
     ]),
+    ("NAND backup (unbrick insurance)", [
+        ("nandsave", "Save NAND backup…", "Keep the backup of the Wii's internal memory that "
+         "nanddumper made, checked, in your backups folder. Do this before changing anything."),
+        ("nandkit", "Make SD rescue kit…", "Put a saved NAND backup and BootMii on an SD card, so "
+         "BootMii can restore a bricked Wii."),
+    ]),
     ("System software", [
         ("cios", "Get cIOS files", "Needed to play games from the USB drive. Puts the cIOS installer and "
          "its files on the drive."),
@@ -48,7 +54,7 @@ ACTIONS: list[tuple[str, list[tuple[str, str, str]]]] = [
     ]),
     ("Look and mods", [
         ("themes", "Themes…", "Put a Wii Menu theme on the drive."),
-        ("riivo", "Riivolution mod…", "Add or remove game mods."),
+        ("riivo", "Riivolution mod…", "Add or remove game mods (Riivolution plays them from the game disc)."),
     ]),
 ]
 
@@ -75,7 +81,18 @@ class SystemPane(Pane):
     def button_actions(self) -> dict[str, Callable[[], Any]]:
         return {"syscheck": self.action_syscheck, "cios": self.action_cios,
                 "update": self.action_update, "themes": self.action_themes, "riivo": self.action_riivo,
-                "hackmii": self.action_hackmii, "hacks": self.action_hacks, "bootmii": self.action_bootmii}
+                "hackmii": self.action_hackmii, "hacks": self.action_hacks, "bootmii": self.action_bootmii,
+                "nandsave": self.action_nandsave, "nandkit": self.action_nandkit}
+
+    @work(exclusive=True, group="sys")
+    async def action_nandsave(self) -> None:
+        from ._nand import save_nand_backup
+        await save_nand_backup(self)
+
+    @work(exclusive=True, group="sys")
+    async def action_nandkit(self) -> None:
+        from ._nand import make_rescue_kit
+        await make_rescue_kit(self)
 
     # ------------------------------------------------------------------ prepare
     async def _install_slugs(self, slugs: list[str]) -> bool:
@@ -235,7 +252,7 @@ class SystemPane(Pane):
             return
         sd = DriveLayout(picked[0])
         if not sd.bootmii.is_dir():
-            await self.message("No BootMii here", "That card has no bootmii folder. Make one with Backups → "
+            await self.message("No BootMii here", "That card has no bootmii folder. Make one with Wii System → "
                                "Make SD rescue kit, or the HackMii installer.", error=True)
             return
         cur = await self.bg("Reading bootmii.ini", lambda: sysfiles.read_bootmii_ini(sd))

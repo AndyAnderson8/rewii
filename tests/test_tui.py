@@ -490,7 +490,7 @@ async def test_korean_question_only_before_the_update_and_only_once(tmp_path, mo
     assert calls == [False, False] and app.settings.korean_known
 
 
-@pytest.mark.parametrize("section,guide_id", [("saves", "saves"), ("backups", "nand-backup")])
+@pytest.mark.parametrize("section,guide_id", [("saves", "saves")])
 async def test_how_do_i_opens_the_matching_guide(tmp_path, section, guide_id):
     from textual.widgets import ContentSwitcher, Markdown
     from rewii.core import guides as GD
@@ -694,24 +694,33 @@ async def test_a_vanished_drive_is_never_recreated_by_the_app(tmp_path, monkeypa
     assert calls == [] and not (tmp_path / "drive").exists()
 
 
-async def test_backups_list_newest_first_and_errors_are_plain(tmp_path):
-    import errno
-    from datetime import datetime
-    app = make_app(tmp_path)
-    (tmp_path / "drive" / "apps").mkdir()
-    (tmp_path / "drive" / "apps" / "a.txt").write_text("a")
-    for day in (1, 3, 2):
-        BK.create_snapshot(tmp_path / "drive", app.settings, "usb", now=datetime(2026, 1, day, 12, 0))
+async def test_drive_backup_goes_to_a_chosen_folder_and_comes_back(tmp_path):
+    app = make_app(tmp_path, backups_chosen=False)
+    drive = tmp_path / "drive"
+    (drive / "apps" / "hb").mkdir(parents=True)
+    (drive / "apps" / "hb" / "boot.dol").write_bytes(b"app")
+    elsewhere = tmp_path / "OtherDisk"
+    elsewhere.mkdir()
     async with app.run_test(size=SIZE) as pilot:
         app.action_section("backups")
+        await settle(pilot)
         pane = app.pane("backups")
-        await until(pilot, lambda: len(pane.snaps) == 3, "snapshots listed")
-        assert [s.created[:10] for s in pane.snaps] == ["2026-01-03", "2026-01-02", "2026-01-01"]
-        assert pane._snap().created.startswith("2026-01-03")     # the highlighted one is the newest
-        full = OSError(errno.ENOSPC, "No space left on device",
-                       str(tmp_path / "drive" / "wad" / "x.wad.rewii-part"))
-        msg = pane.explain(Wd.JobFailed(full, ""))
-        assert msg.startswith("The drive is full") and "Errno" not in msg and "rewii-part" not in msg
+        assert {b.id for b in pane.query(Button)} == {"snap", "restore"}     # nothing else
+        pane.query_one("#snap", Button).press()
+        (await dialog(pilot, Wd.Choice)).query_one("#a", Button).press()     # without games
+        (await dialog(pilot, Wd.PickPath)).dismiss([elsewhere])
+        done = await dialog(pilot, Wd.Message)
+        assert "ReWii backup" in done.body
+        done.query_one("#ok", Button).press()
+        await closed(pilot)
+        assert app.settings.last_backup_folder == str(elsewhere)
+        (drive / "apps" / "hb" / "boot.dol").write_bytes(b"broken")
+        pane.query_one("#restore", Button).press()
+        (await dialog(pilot, Wd.PickPath)).dismiss([elsewhere])             # the folder holding backups
+        (await dialog(pilot, Wd.Confirm)).query_one("#yes", Button).press()
+        await dialog(pilot, Wd.Message)
+    assert (drive / "apps" / "hb" / "boot.dol").read_bytes() == b"app"
+    assert not app.settings.backups_chosen                                  # no backups folder needed
 
 
 async def test_sudo_password_prompt_gets_the_terminal(tmp_path, monkeypatch):
@@ -822,26 +831,25 @@ async def test_drive_check_runs_by_itself_and_explains_each_fix(tmp_path, monkey
 
 
 async def test_backups_folder_is_asked_for_once_when_first_backing_up(tmp_path, monkeypatch):
-    made = []
-    from types import SimpleNamespace
-    monkeypatch.setattr(BK, "create_snapshot",
-                        lambda root, s, *a, **k: made.append(s.library) or SimpleNamespace(files=[], size=0))
+    from rewii.core import nand as NA
+    monkeypatch.setattr(NA, "find_nand_dumps", lambda root: [])
+    monkeypatch.setattr(NA, "find_vwii_dumps", lambda root: [])
     app = make_app(tmp_path, backups_chosen=False, library_dir=str(tmp_path / "unused"))
     chosen = tmp_path / "MyBackups"
     chosen.mkdir()
     async with app.run_test(size=SIZE) as pilot:
         assert not (tmp_path / "unused").exists()                 # nothing made before it's needed
-        app.action_section("backups")
+        app.action_section("system")
         await settle(pilot)
-        app.pane("backups").query_one("#snap", Button).press()
-        (await dialog(pilot, Wd.Choice)).query_one("#a", Button).press()
+        app.pane("system").query_one("#nandsave", Button).press()
+        (await dialog(pilot, Wd.Options)).query_one("#opt0", Button).press()   # from the drive
         ask = await dialog(pilot, Wd.Confirm)
         assert "Where should backups go" in ask.t
         ask.query_one("#yes", Button).press()
-        pick = await dialog(pilot, Wd.PickPath)
-        pick.dismiss([chosen])
-        await until(pilot, lambda: made, "the backup")
-    assert made == [chosen] and app.settings.backups_chosen and app.settings.library == chosen
+        (await dialog(pilot, Wd.PickPath)).dismiss([chosen])
+        msg = await dialog(pilot, Wd.Message)
+        assert "No NAND backup found" in msg.t
+    assert app.settings.backups_chosen and app.settings.library == chosen
     assert (chosen / "Saves").is_dir()
 
 
