@@ -7,7 +7,7 @@ from collections.abc import Callable
 from textual import on, work
 from textual.app import ComposeResult
 from textual.containers import Horizontal
-from textual.widgets import Button, DataTable, Input, Label, Select, Static
+from textual.widgets import Button, DataTable, Input, Label, Select, Static, Tab, Tabs
 
 from ...core import osc
 from ...core.progress import UNIT_STEPS, Cancelled, Reporter
@@ -16,6 +16,12 @@ from ..widgets import MarkTable, human_size
 
 
 class HomebrewPane(Pane):
+    DEFAULT_CSS = """
+    HomebrewPane #install { width: 14; }
+    HomebrewPane #updall { width: 20; }
+    HomebrewPane #show { margin-bottom: 1; }
+    """
+
     def __init__(self, **kw: Any) -> None:
         super().__init__(**kw)
         self.apps: list[osc.App] = []
@@ -23,7 +29,10 @@ class HomebrewPane(Pane):
         self.updates: dict[str, osc.App] = {}
         self.text = ""
         self.cat: Optional[str] = None
-        self.only_installed = False
+        self.only_installed = True
+        self._tab_chosen = False
+        self._loaded = False
+        self._auto_tab: Optional[str] = None
         self._cats: list[str] = []
 
     @property
@@ -33,20 +42,20 @@ class HomebrewPane(Pane):
     def compose(self) -> ComposeResult:
         yield Label("Homebrew", classes="title")
         yield Static("Apps from the Open Shop Channel, installed into apps/ on the drive. "
-                     "They show up in the Homebrew Channel. Space ticks several; Enter shows details.",
-                     classes="hint")
+                     "They show up in the Homebrew Channel. Space ticks several; Enter shows details. "
+                     "Nothing is installed or removed until you confirm.", classes="hint")
         with Horizontal(classes="toolbar"):
             yield Button("Starter kit", id="kit", variant="primary")
-            yield Button("Install / update", id="install")
-            yield Button("Update all", id="updall")
-            yield Button("Remove", id="remove")
+            yield Button("Install…", id="install")
+            yield Button("Update all…", id="updall")
+            yield Button("Remove…", id="remove")
             yield Button("Details", id="details")
             yield Button("Send to Wii…", id="wiiload")
             yield Button("Refresh list", id="refresh")
+        yield Tabs(Tab("Installed on the drive", id="inst"), Tab("Browse all apps", id="all"), id="show")
         with Horizontal(classes="toolbar"):
             yield Input(placeholder="Search apps…", id="q")
             yield Select([("All categories", "")], value="", allow_blank=False, id="cat")
-            yield Select([("All apps", "all"), ("Installed", "inst")], value="all", allow_blank=False, id="show")
         yield MarkTable(id="t")
         yield Static("", id="summary", markup=False)
 
@@ -105,6 +114,15 @@ class HomebrewPane(Pane):
                     self.cat = None
         if err:
             self.app.notify(f"Couldn't load the app list: {err}", severity="error")
+        if not self._tab_chosen:
+            # start on the drive's apps, or on the shop when there are none yet
+            want = "inst" if installed else "all"
+            self.only_installed = want == "inst"
+            tabs = self.query_one("#show", Tabs)
+            if tabs.active != want:
+                self._auto_tab = want
+                tabs.active = want
+        self._loaded = True
         self._fill()
 
     def _platform(self) -> str:
@@ -129,9 +147,12 @@ class HomebrewPane(Pane):
                                      "", i.version or "?", "", i.coder[:20]]))
         self.table.fill(rows)
         n_up = len(self.updates)
+        empty = (" · nothing installed yet - see 'Browse all apps'"
+                 if self.only_installed and not self.installed else "")
         self.query_one("#summary", Static).update(
             f"{len(self.apps)} apps available · {len(self.installed)} installed" +
-            (f" · {n_up} update(s)" if n_up else "") + ("" if self.layout_ else " · no drive selected"))
+            (f" · {n_up} update(s)" if n_up else "") + ("" if self.layout_ else " · no drive selected") + empty)
+        self._sync_buttons()
 
     def _refilter(self) -> None:
         self.table.clear_marks()       # ticks never apply to rows you can no longer see
@@ -150,12 +171,34 @@ class HomebrewPane(Pane):
             self.cat = new
             self._refilter()
 
-    @on(Select.Changed, "#show")
-    def _s(self, ev: Select.Changed) -> None:
-        new = ev.value == "inst"
+    @on(Tabs.TabActivated, "#show")
+    def _s(self, ev: Tabs.TabActivated) -> None:
+        new = ev.tab.id == "inst"
+        if self._loaded and ev.tab.id != self._auto_tab:
+            self._tab_chosen = True           # the user picked it: keep it from now on
+        self._auto_tab = None
         if new != self.only_installed:
             self.only_installed = new
             self._refilter()
+
+    @on(DataTable.RowHighlighted)
+    def _hl(self) -> None:
+        self._sync_buttons()
+
+    def _targets(self) -> list[osc.App]:
+        """The ticked apps, or the highlighted one."""
+        return self._sel_apps() or [a for a in [self._cur_app()] if a]
+
+    def _sync_buttons(self) -> None:
+        """Say what the install button will do with the ticked (or highlighted) apps."""
+        apps = self._targets()
+        have = [a for a in apps if a.slug in self.installed]
+        label = ("Install…" if not apps or len(have) < len(apps) else
+                 "Update…" if any(a.slug in self.updates for a in apps) else "Reinstall…")
+        self.query_one("#install", Button).label = label
+        n = len(self.updates)
+        self.query_one("#updall", Button).label = f"Update all ({n})…" if n else "Update all…"
+        self.query_one("#updall", Button).disabled = not n
 
     def _sel_apps(self) -> list[osc.App]:
         return [a for a in (osc.find_app(self.apps, k) for k in self.table.selected_keys()) if a]
@@ -213,20 +256,26 @@ class HomebrewPane(Pane):
 
     @work(exclusive=True, group="hb")
     async def action_install(self) -> None:
-        apps = self._sel_apps()
+        apps = self._targets()
         if not apps:
-            self.app.notify("Select apps from the shop to install", severity="warning")
+            self.app.notify("Highlight or tick an app first", severity="warning")
             return
-        if self.need_drive() is None:
+        layout = self.need_drive()
+        if layout is None:
             return
+        verb = str(self.query_one("#install", Button).label).rstrip("…")
+        lines = []
+        for a in apps:
+            inst = self.installed.get(a.slug)
+            was = f"  (now {inst.version or '?'})" if inst else ""
+            lines.append(f"{a.name} {a.version}, {human_size(a.file_size)}{was}")
+        body = f"{verb} into apps/ on {layout.root}:\n\n" + titles(lines)
         nand = [a.name for a in apps if a.writes_to_nand]
-        if nand and not await self.confirm("Heads up", "These apps change the Wii's system memory when "
-                                           "you run them:\n" + titles(nand) +
-                                           "\n\nMake sure you have a NAND backup first. Install anyway?",
-                                           yes="Install"):
-            return
-        if len(apps) > 1 and not await self.confirm("Install apps", f"Install {len(apps)} apps?\n\n" +
-                                                    titles([a.name for a in apps]), yes="Install"):
+        if nand:
+            body += ("\n\nHeads up: these change the Wii's system memory when you run them - make "
+                     "sure you have a NAND backup first:\n" + titles(nand))
+        if not await self.confirm(f"{verb} {len(apps)} app(s)" if len(apps) > 1 else f"{verb} {apps[0].name}",
+                                  body, yes=verb):
             return
         await self._install(apps)
 
@@ -236,7 +285,9 @@ class HomebrewPane(Pane):
             self.app.notify("Everything is up to date")
             return
         ups = list(self.updates.values())
-        if await self.confirm("Update all", "Update:\n" + titles([a.name for a in ups]), yes="Update"):
+        lines = [f"{a.name}: {(self.installed[a.slug].version or '?') if a.slug in self.installed else '?'}"
+                 f" → {a.version}" for a in ups]
+        if await self.confirm("Update all", "Update these apps on the drive:\n\n" + titles(lines), yes="Update"):
             await self._install(ups)
 
     @work(exclusive=True, group="hb")
@@ -249,7 +300,7 @@ class HomebrewPane(Pane):
             self.app.notify("Select installed apps", severity="warning")
             return
         if any(i.nested for i in targets):
-            self.app.notify("Misplaced copies are fixed in Drive → Check drive, not removed here",
+            self.app.notify("Misplaced copies are fixed in the Drive section, not removed here",
                             severity="warning")
             return
         if not await self.confirm("Remove apps", f"Remove {len(targets)} app(s) from the drive?\n\n" +

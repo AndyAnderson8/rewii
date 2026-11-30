@@ -603,3 +603,44 @@ async def test_sudo_password_prompt_gets_the_terminal(tmp_path, monkeypatch):
         assert await pane._format_in_terminal(d) is True
         assert calls == ["suspended", "sudo", "resumed"]
         await settle(pilot)
+
+
+async def test_homebrew_tabs_and_install_always_asks_first(tmp_path, monkeypatch):
+    from textual.widgets import Tabs
+    shop = [osc.App("hbapp", "HB App", version="2.0", category="utilities", supported_platforms=["wii"],
+                    file_size=1000),
+            osc.App("newapp", "New App", version="1.0", category="games", supported_platforms=["wii"])]
+    monkeypatch.setattr(osc, "fetch_index", lambda refresh=False: shop)
+    installs = []
+    monkeypatch.setattr(osc, "install_app", lambda lay, a, *x, **k: installs.append(a.slug))
+    app = make_app(tmp_path, console_type="wii")
+    async with app.run_test(size=SIZE) as pilot:
+        app.action_section("homebrew")
+        pane = app.pane("homebrew")
+        await until(pilot, lambda: pane.apps, "the app list")
+        await settle(pilot)
+        # nothing installed yet: it opens on the shop
+        assert pane.query_one("#show", Tabs).active == "all" and not pane.only_installed
+        assert str(pane.query_one("#install", Button).label) == "Install…"
+        assert pane.query_one("#updall", Button).disabled
+        pane.table.move_cursor(row=pane.table.row_keys().index("newapp"))
+        pane.query_one("#install", Button).press()
+        box = await dialog(pilot, Wd.Confirm)                 # even one app asks first
+        assert "New App 1.0" in box.body and "apps/" in box.body
+        box.query_one("#no", Button).press()
+        await closed(pilot)
+        assert installs == []
+        # an installed app with a newer version in the shop
+        pane.installed = {"hbapp": osc.InstalledApp("hbapp", tmp_path, version="1.0")}
+        pane.updates = {"hbapp": shop[0]}
+        pane.query_one("#show", Tabs).active = "inst"
+        await settle(pilot)
+        assert pane.only_installed and pane.table.row_keys() == ["hbapp"]
+        assert str(pane.query_one("#install", Button).label) == "Update…"
+        assert str(pane.query_one("#updall", Button).label) == "Update all (1)…"
+        pane.query_one("#install", Button).press()
+        box = await dialog(pilot, Wd.Confirm)
+        assert "(now 1.0)" in box.body
+        box.query_one("#yes", Button).press()
+        await until(pilot, lambda: installs, "the install")
+    assert installs == ["hbapp"]

@@ -5,6 +5,14 @@ while the version is 0.x, releases are marked as pre-releases.
 
 ## [Unreleased]
 
+### Changed
+- Homebrew has two tabs, "Installed on the drive" and "Browse all apps", instead of a
+  dropdown that was easy to miss; it opens on your installed apps (or the shop when there
+  are none). The install button says what it will do ("Install…", "Update…",
+  "Reinstall…") and always shows the apps, versions and sizes before anything happens;
+  "Update all" shows how many updates there are and each version change.
+- Search boxes and dropdowns in toolbars are the same height.
+
 ### Added
 - ReWii has an icon (shown on the Windows app and in the README).
 
