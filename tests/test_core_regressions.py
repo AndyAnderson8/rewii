@@ -599,7 +599,7 @@ def test_existing_channels_keep_their_ids_and_block_others(tmp_path, monkeypatch
                              title="Kart Deluxe", cert_chain=CERTS)
     assert again.channel_id == "VMCE" and not mod.path.exists() and again.path.exists()
     # IDs an older ReWii kept in its library folder still count
-    s.ensure_library()
+    s.channels_dir.mkdir(parents=True)
     (s.channels_dir / CH.REGISTRY_NAME).write_text('{"RXXE01": "UXXE"}')
     assert CH.assign_channel_id(s, "SXXE01", layout=lay) == "VXXE"
     with pytest.raises(F.ForwarderError):
@@ -726,3 +726,21 @@ def test_channel_registry_only_reads_wad_headers_for_known_channels(tmp_path, mo
     (lay.rewii / CH.REGISTRY_NAME).unlink()
     assert CH.assign_channel_id(s, "SAAE01", layout=lay) == "VAAE"   # UAAE belongs to RAAE01's WAD
     assert len(decrypted) == 3                    # with no registry, each WAD on disk is read once
+
+
+def test_backups_folder_is_only_asked_for_when_it_holds_nothing_yet(tmp_path):
+    """Settings from before ReWii asked where backups go: a folder that already holds
+    backups keeps being used without asking; an empty or missing one is asked for."""
+    import json
+    from rewii.core.config import Settings
+    f = tmp_path / "settings.json"
+    lib = tmp_path / "ReWii"
+    f.write_text(json.dumps({"library_dir": str(lib)}))
+    assert not Settings.load(f).backups_chosen                        # nothing there yet
+    (lib / "Saves" / "RMCE01 - Mario Kart").mkdir(parents=True)
+    s = Settings.load(f)
+    assert s.backups_chosen and s.library == lib
+    s.backups_chosen = False
+    s.save(f)
+    assert not Settings.load(f).backups_chosen                        # an explicit answer is kept
+    assert not Settings().backups_chosen
