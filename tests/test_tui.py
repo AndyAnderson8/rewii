@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from textual.widgets import Button, Input, Select, SelectionList
+from textual.widgets import Button, Input, Label, Select, SelectionList, Static
 
 from fakedisc import make_wii_iso
 from rewii.core import backup as BK
@@ -658,3 +658,39 @@ async def test_sudo_password_prompt_gets_the_terminal(tmp_path, monkeypatch):
         assert await pane._format_in_terminal(d) is True
         assert calls == ["suspended", "sudo", "resumed"]
         await settle(pilot)
+
+
+async def test_drive_check_runs_by_itself_and_explains_each_fix(tmp_path, monkeypatch):
+    from rewii.core import health as H
+    from textual.widgets import ListView
+    app = make_app(tmp_path)
+    nested = tmp_path / "drive" / "apps" / "apps" / "hbapp"
+    nested.mkdir(parents=True)
+    (nested / "boot.dol").write_bytes(b"x")
+    (tmp_path / "drive" / "._junk").write_bytes(b"x")
+    fixed = []
+    monkeypatch.setattr(H, "fix", lambda lay, f, *a, **k: fixed.append(f.id) or [f"fixed {f.id}"])
+    async with app.run_test(size=SIZE) as pilot:
+        app.action_section("drive")
+        pane = app.pane("drive")
+        await until(pilot, lambda: pane.findings, "the drive check")
+        await settle(pilot)
+        assert not pane.query("#check")                       # no "Check drive" button any more
+        ids = [f.id for f in pane.findings]
+        assert "nested_apps" in ids and "mac_junk" in ids
+        assert [f.severity.rank for f in pane.findings] == sorted(f.severity.rank for f in pane.findings)
+        lv = pane.query_one("#findings", ListView)
+        text = str(lv.children[ids.index("nested_apps")].query_one(".text", Static).render())
+        assert "Fix: Move the apps up into apps/" in text
+        assert "problem" in str(pane.query_one("#checked", Label).render())
+        # a finding fixed elsewhere: "Fix this" is there to take you; "Fix all" leaves it out
+        missing = ids.index("missing_apps")
+        lv.index = missing
+        await settle(pilot)
+        assert not pane.query_one("#fix", Button).disabled
+        pane.query_one("#fixall", Button).press()
+        box = await dialog(pilot, Wd.Confirm)
+        assert "Delete the hidden files macOS left behind" in box.body and "Not included" in box.body
+        box.query_one("#yes", Button).press()
+        await until(pilot, lambda: len(fixed) == 2, "the fixes")
+    assert sorted(fixed) == ["mac_junk", "nested_apps"]

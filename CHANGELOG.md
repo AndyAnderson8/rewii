@@ -9,14 +9,21 @@ while the version is 0.x, releases are marked as pre-releases.
 - ReWii has an icon (shown on the Windows app and in the README).
 
 ### Changed
-- "Set up" (and Homebrew's "Recommended apps…", formerly "Starter kit") shows a checklist
-  of apps with what each is for: the essential ones are ticked, the extras aren't, and you
-  can change any of them. `rewii setup` takes `--all` or `--apps`.
-
 ### Fixed
 - "Set up" left out the cIOS installer, saying the console type wasn't set, without ever
   asking for it. It now asks which console you have first (and remembers it);
   `rewii setup` asks for `--console`.
+
+### - "Set up" (and Homebrew's "Recommended apps…", formerly "Starter kit") shows a checklist
+  of apps with what each is for: the essential ones are ticked, the extras aren't, and you
+  can change any of them. `rewii setup` takes `--all` or `--apps`.
+
+### - The drive check is easier to read: problems are listed worst first, with wrapped text
+  instead of a table you scroll sideways, and each says in plain words what its fix does.
+  The check runs whenever you open the Drive section or pick a drive (no "Check drive"
+  button). "Fix selected" is now "Fix this" (it takes you to the right place when the
+  fix is elsewhere, e.g. formatting); "Fix everything safe" is "Fix all" and lists what
+  it will do first.
 
 ## [0.1.1] - 2026-11-28
 
