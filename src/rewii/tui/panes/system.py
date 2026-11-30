@@ -366,7 +366,8 @@ class SystemPane(Pane):
         picked = await self.pick("Choose a Riivolution mod (.zip file, or its folder)", exts={".zip"}, either=True)
         if not picked:
             return
-        src, s = picked[0], self.settings
+        src = picked[0]
+        s = self.settings if self.settings.backups_chosen else None   # keeps a copy with the backups
         res = await self.job("Installing mod", lambda p, c: RV.install_mod(src, lay, settings=s),
                              cancellable=False, quiet=True)
         if res is FAILED:
