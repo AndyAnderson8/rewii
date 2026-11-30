@@ -721,8 +721,8 @@ def kit_lines(rep: StarterKitReport) -> tuple[list[str], bool]:
     if rep.needs_console:
         lines.append("Left out because the console type isn't set yet: " + ", ".join(rep.needs_console)
                      + ".\nThe cIOS installer depends on the console (Wii, Wii U or Wii mini). Set the "
-                     "console in Settings, then use System & Guides \u2192 cIOS \u2192 \"Prepare files "
-                     "for this guide\" to put the right one on the drive.")
+                     "console in Settings, then use Wii System \u2192 \"Get cIOS files\" to put the right "
+                     "one on the drive.")
     return lines, bool(failed or rep.not_found)
 
 

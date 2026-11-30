@@ -458,6 +458,38 @@ async def test_settings_shows_and_clears_the_korean_region_flag(tmp_path):
         assert app.settings.korean_region_changed is False and Settings.load().korean_region_changed is False
 
 
+@pytest.mark.parametrize("section,guide_id", [("saves", "saves"), ("backups", "nand-backup")])
+async def test_how_do_i_opens_the_matching_guide(tmp_path, section, guide_id):
+    from textual.widgets import ContentSwitcher, Markdown
+    from rewii.core import guides as GD
+    app = make_app(tmp_path)
+    async with app.run_test(size=SIZE) as pilot:
+        app.action_section(section)
+        await settle(pilot)
+        pane = app.pane(section)
+        assert len(pane.query(Wd.HowTo)) == 1                   # one help control per screen
+        assert not [b for b in pane.query(Button) if "how" in str(b.label).lower() and b.id != "howto"]
+        pane.query_one("#howto", Button).press()
+        await settle(pilot)
+        assert app.query_one(ContentSwitcher).current == "guides"
+        guides = app.pane("guides")
+        assert guides.current.id == guide_id
+        await settle(pilot)                                     # list highlight must not move it elsewhere
+        assert guides.current.id == guide_id
+        assert GD.get(guide_id).title in guides.query_one("#md", Markdown).source
+
+
+async def test_help_key_opens_guides_and_wii_system_has_only_actions(tmp_path):
+    from textual.widgets import ContentSwitcher, ListView
+    app = make_app(tmp_path)
+    async with app.run_test(size=SIZE) as pilot:
+        await pilot.press("question_mark")
+        await settle(pilot)
+        assert app.query_one(ContentSwitcher).current == "guides"
+        assert not app.pane("system").query(ListView)          # no guide list among the tools
+        assert not app.pane("guides").query("#syscheck")       # no tools among the guides
+
+
 async def test_system_lists_and_removes_riivolution_mods_and_lists_themes(tmp_path, monkeypatch):
     import zipfile
     from rewii.core import riivolution as RV
@@ -554,7 +586,7 @@ async def test_pickpath_any_path_takes_a_typed_device_and_either_takes_a_folder(
 
 
 # --------------------------------------------------------------------------- smoke
-GROUPS = {"games-act", "ch", "hb", "sv", "bk", "drv", "sys", "settings", "home"}
+GROUPS = {"games-act", "ch", "hb", "sv", "bk", "drv", "sys", "guide", "settings", "home"}
 
 
 async def _dismiss_all(app) -> None:
@@ -572,7 +604,7 @@ async def test_every_button_survives_an_empty_drive(tmp_path, monkeypatch):
     monkeypatch.setattr("subprocess.Popen", lambda *a, **k: None)
     app = make_app(tmp_path)
     async with app.run_test(size=(90, 30)) as pilot:
-        for key in ("drive", "games", "homebrew", "saves", "backups", "system", "settings"):
+        for key in ("drive", "games", "homebrew", "saves", "backups", "system", "guides", "settings"):
             app.action_section(key)
             await asyncio.sleep(0.02)
             for b in list(app.pane(key).query(Button)):
@@ -591,7 +623,7 @@ async def test_every_button_survives_having_no_drive(tmp_path, monkeypatch):
     monkeypatch.setattr("subprocess.Popen", lambda *a, **k: None)
     app = make_app(tmp_path, drive=False)
     async with app.run_test(size=(90, 30)) as pilot:
-        for key in ("drive", "games", "homebrew", "saves", "backups", "system", "settings"):
+        for key in ("drive", "games", "homebrew", "saves", "backups", "system", "guides", "settings"):
             app.action_section(key)
             await asyncio.sleep(0.02)
             for b in list(app.pane(key).query(Button)):
@@ -671,6 +703,47 @@ async def test_sudo_password_prompt_gets_the_terminal(tmp_path, monkeypatch):
         assert await pane._format_in_terminal(d) is True
         assert calls == ["suspended", "sudo", "resumed"]
         await settle(pilot)
+
+
+async def test_homebrew_tabs_and_install_always_asks_first(tmp_path, monkeypatch):
+    from textual.widgets import Tabs
+    shop = [osc.App("hbapp", "HB App", version="2.0", category="utilities", supported_platforms=["wii"],
+                    file_size=1000),
+            osc.App("newapp", "New App", version="1.0", category="games", supported_platforms=["wii"])]
+    monkeypatch.setattr(osc, "fetch_index", lambda refresh=False: shop)
+    installs = []
+    monkeypatch.setattr(osc, "install_app", lambda lay, a, *x, **k: installs.append(a.slug))
+    app = make_app(tmp_path, console_type="wii")
+    async with app.run_test(size=SIZE) as pilot:
+        app.action_section("homebrew")
+        pane = app.pane("homebrew")
+        await until(pilot, lambda: pane.apps, "the app list")
+        await settle(pilot)
+        # nothing installed yet: it opens on the shop
+        assert pane.query_one("#show", Tabs).active == "all" and not pane.only_installed
+        assert str(pane.query_one("#install", Button).label) == "Install…"
+        assert pane.query_one("#updall", Button).disabled
+        pane.table.move_cursor(row=pane.table.row_keys().index("newapp"))
+        pane.query_one("#install", Button).press()
+        box = await dialog(pilot, Wd.Confirm)                 # even one app asks first
+        assert "New App 1.0" in box.body and "apps/" in box.body
+        box.query_one("#no", Button).press()
+        await closed(pilot)
+        assert installs == []
+        # an installed app with a newer version in the shop
+        pane.installed = {"hbapp": osc.InstalledApp("hbapp", tmp_path, version="1.0")}
+        pane.updates = {"hbapp": shop[0]}
+        pane.query_one("#show", Tabs).active = "inst"
+        await settle(pilot)
+        assert pane.only_installed and pane.table.row_keys() == ["hbapp"]
+        assert str(pane.query_one("#install", Button).label) == "Update…"
+        assert str(pane.query_one("#updall", Button).label) == "Update all (1)…"
+        pane.query_one("#install", Button).press()
+        box = await dialog(pilot, Wd.Confirm)
+        assert "(now 1.0)" in box.body
+        box.query_one("#yes", Button).press()
+        await until(pilot, lambda: installs, "the install")
+    assert installs == ["hbapp"]
 
 
 async def test_drive_check_runs_by_itself_and_explains_each_fix(tmp_path, monkeypatch):

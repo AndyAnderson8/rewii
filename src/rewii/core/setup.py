@@ -19,7 +19,7 @@ from .layout import DriveLayout
 from .progress import Cancelled, CancelToken, ProgressFn
 
 NEXT_STEPS = ("Next: on the Wii, back up the NAND, install Priiloader and the cIOS "
-              "(System & Guides).")
+              "(see Guides).")
 
 
 @dataclass

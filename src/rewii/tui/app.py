@@ -30,18 +30,19 @@ SECTIONS = [
     ("homebrew", "Homebrew"),
     ("saves", "Saves"),
     ("backups", "Backups"),
-    ("system", "System & Guides"),
+    ("system", "Wii System"),
+    ("guides", "Guides"),
     ("settings", "Settings"),
 ]
 
 
 def _make_pane(key: str) -> Pane:
-    from .panes import backups, drive, games, home, homebrew, saves, settings, system
+    from .panes import backups, drive, games, guides, home, homebrew, saves, settings, system
     return {
         "home": home.HomePane, "drive": drive.DrivePane, "games": games.GamesPane,
         "homebrew": homebrew.HomebrewPane,
         "saves": saves.SavesPane, "backups": backups.BackupsPane, "system": system.SystemPane,
-        "settings": settings.SettingsPane,
+        "guides": guides.GuidesPane, "settings": settings.SettingsPane,
     }[key](id=key)
 
 
@@ -58,7 +59,7 @@ class ReWiiApp(App):
         Binding("d", "section('drive')", "Drive", show=False),
         Binding("g", "section('games')", "Games", show=False),
         Binding("f5", "reload", "Refresh"),
-        Binding("question_mark", "section('system')", "Help", show=False),
+        Binding("question_mark", "section('guides')", "Guides", show=False),
     ]
 
     def __init__(self, settings: Settings | None = None, drive: Path | None = None) -> None:
@@ -134,6 +135,12 @@ class ReWiiApp(App):
             lv.index = idx
         # move the keyboard into the section so its shortcuts (shown in the footer) work
         self.call_after_refresh(pane.focus_main)
+
+    def show_guide(self, guide_id: str) -> None:
+        """Open the Guides section with this guide showing (the "How do I…?" buttons, SysCheck)."""
+        from .panes.guides import GuidesPane
+        self.action_section("guides")
+        self.query_one("#guides", GuidesPane).show_guide(guide_id)
 
     def action_reload(self) -> None:
         sw = self.query_one(ContentSwitcher)
