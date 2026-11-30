@@ -44,6 +44,7 @@ class Fix(StrEnum):
     INSTALL_STARTER_APPS = "install_starter_apps"   # Drive -> Set up (osc starter kit)
     CONVERT_GAME = "convert_game"                   # convert or re-add the game (games)
     REBUILD_GC_CHANNELS = "rebuild_gc_channels"     # GameCube channels whose game moved (channels)
+    DOWNLOAD_COVERS = "download_covers"             # games without cover art (covers; needs internet)
     # SysCheck report - each leads to a guide
     UPDATE_43 = "update_43"
     INSTALL_PRIILOADER = "install_priiloader"
@@ -72,6 +73,7 @@ FIX_SUMMARY: dict[str, str] = {
     Fix.FORMAT_DRIVE: "Format the drive (erases everything on it).",
     Fix.INSTALL_STARTER_APPS: "Pick and install the missing apps.",
     Fix.CONVERT_GAME: "Add the game again from the Games section.",
+    Fix.DOWNLOAD_COVERS: "Download the missing cover art (needs the internet).",
     Fix.REBUILD_GC_CHANNELS: "Rebuild those channels for the game's new place (then install them with YAWMME).",
 }
 

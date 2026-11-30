@@ -4,7 +4,7 @@
 
 **The all-in-one toolkit for softmodded Wiis.** One app for everything you do on the computer side once your Wii has the Homebrew Channel:
 
-- **Games** – add Wii and GameCube games (ISO, WBFS, CISO, RVZ, WIA, NKit, CleanRip dumps) straight onto the drive in the right layout, verify them, rename them, download covers, and pick cheat codes (for USB Loader GX and GameCube channels).
+- **Games** – add Wii and GameCube games (ISO, WBFS, CISO, RVZ, WIA, NKit, CleanRip dumps) straight onto the drive in the right layout, with cover art, verify them, and pick cheat codes (for USB Loader GX and GameCube channels).
 - **Channels** – put any Wii or GameCube game on the Wii Menu, right from the Games list (it shows which games have one). For Wii games, choose the launch screen: the game's **cover art** or a plain **black** screen. GameCube channels start the game straight in Nintendont.
 - **WADs** – add Virtual Console, WiiWare and other channel WADs to the drive for YAWMME; ReWii inspects each one (type, region, IOS, signature, damage) and blocks dangerous ones (wrong region or console system files).
 - **Homebrew** – browse, install and update all 300+ Open Shop Channel apps, or send one straight to the Wii over Wi-Fi.

@@ -101,10 +101,14 @@ async def test_ticked_rows_hidden_by_the_filter_are_not_acted_on(tmp_path):
         assert pane.table.marked == {"RAAE01:0", "RBBE01:0"}
         assert [r.any.title for r in pane._selected()] == ["Alpha", "Beta"]   # display order
 
+        assert str(pane.query_one("#remove", Button).label) == "Delete (2)"
         pane.query_one("#filter", Input).value = "gamma"
         await settle(pilot)
         assert pane.table.row_count == 1
-        assert pane.table.marked == set()
+        assert pane.table.marked == set() and pane._selected() == []   # only ticks count
+        assert pane.query_one("#remove", Button).disabled
+        pane.table.toggle_all()                                          # the header checkbox
+        await settle(pilot)
         assert [r.any.title for r in pane._selected()] == ["Gamma"]
 
         pane.query_one("#remove", Button).press()
@@ -125,7 +129,7 @@ async def test_marktable_selection_is_marked_and_visible_in_display_order(tmp_pa
         await app.mount(t)
         t.set_columns("Name")
         t.fill([("a", ["A"]), ("b", ["B"]), ("c", ["C"])])
-        assert t.selected_keys() == ["a"]            # nothing ticked: the highlighted row
+        assert t.selected_keys() == []               # the highlighted row is NOT selected
         t.marked = {"c", "a", "gone"}
         assert t.selected_keys() == ["a", "c"]
         t.fill([("c", ["C"]), ("b", ["B"])])         # "a" is filtered out
@@ -341,6 +345,8 @@ async def test_removing_wads_from_the_drive_asks_first(tmp_path, monkeypatch):
     async with app.run_test(size=SIZE) as pilot:
         pane = await open_games(pilot, tmp_path, 1)          # WADs are listed with the games
         assert pane.rows[f"wad:{info.path}"].channel == "ready to install"
+        pane.table.toggle(f"wad:{info.path}")
+        await settle(pilot)
         pane.query_one("#remove", Button).press()
         dlg = await dialog(pilot, Wd.Confirm)
         assert "Some Channel (WAD in wad/)" in dlg.body and "not affected" in dlg.body
@@ -747,9 +753,12 @@ async def test_homebrew_tabs_and_install_always_asks_first(tmp_path, monkeypatch
         await settle(pilot)
         # nothing installed yet: it opens on the shop
         assert pane.query_one("#show", Tabs).active == "all" and not pane.only_installed
-        assert str(pane.query_one("#install", Button).label) == "Install…"
-        assert pane.query_one("#updall", Button).disabled
-        pane.table.move_cursor(row=pane.table.row_keys().index("newapp"))
+        assert pane.query_one("#install", Button).disabled and pane.query_one("#updall", Button).disabled
+        assert not pane.query("#wiiload") and not pane.query("#refresh") and not pane.query("#details")
+        pane.table.toggle("newapp")
+        await settle(pilot)
+        assert str(pane.query_one("#install", Button).label) == "Install (1)"
+        assert pane.query_one("#update", Button).disabled and pane.query_one("#remove", Button).disabled
         pane.query_one("#install", Button).press()
         box = await dialog(pilot, Wd.Confirm)                 # even one app asks first
         assert "New App 1.0" in box.body and "apps/" in box.body
@@ -762,9 +771,13 @@ async def test_homebrew_tabs_and_install_always_asks_first(tmp_path, monkeypatch
         pane.query_one("#show", Tabs).active = "inst"
         await settle(pilot)
         assert pane.only_installed and pane.table.row_keys() == ["hbapp"]
-        assert str(pane.query_one("#install", Button).label) == "Update…"
-        assert str(pane.query_one("#updall", Button).label) == "Update all (1)…"
-        pane.query_one("#install", Button).press()
+        pane.table.toggle("hbapp")
+        await settle(pilot)
+        assert str(pane.query_one("#update", Button).label) == "Update (1)"
+        assert str(pane.query_one("#remove", Button).label) == "Uninstall (1)"
+        assert str(pane.query_one("#updall", Button).label) == "Update all (1)"
+        assert pane.query_one("#install", Button).disabled                  # no reinstall
+        pane.query_one("#update", Button).press()
         box = await dialog(pilot, Wd.Confirm)
         assert "(now 1.0)" in box.body
         box.query_one("#yes", Button).press()
@@ -878,3 +891,26 @@ async def test_use_drive_offers_formatting_and_set_up(tmp_path, monkeypatch):
         ask.query_one("#yes", Button).press()
         await until(pilot, lambda: set_up, "the set-up")
     assert app.drive_layout.root == usb and set_up == [usb]
+
+
+async def test_only_the_checkbox_ticks_a_row(tmp_path):
+    for gid, t in (("RAAE01", "Alpha"), ("RBBE01", "Beta")):
+        drive_game(tmp_path, gid, t)
+    app = make_app(tmp_path)
+    async with app.run_test(size=SIZE) as pilot:
+        pane = await open_games(pilot, tmp_path, 2)
+        t = pane.table
+        await pilot.click(t, offset=(20, 2))              # on the second row's title: its details
+        await dialog(pilot, Wd.Options)
+        await pilot.press("escape")
+        await closed(pilot)
+        assert t.marked == set() and t.current_key() == "RBBE01:0"
+        await pilot.click(t, offset=(1, 1))               # the first row's checkbox
+        await settle(pilot)
+        assert t.marked == {"RAAE01:0"}
+        await pilot.click(t, offset=(1, 0))               # the header checkbox: all
+        await settle(pilot)
+        assert t.marked == {"RAAE01:0", "RBBE01:0"}
+        await pilot.click(t, offset=(1, 0))               # and none
+        await settle(pilot)
+        assert t.marked == set()

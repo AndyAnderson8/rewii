@@ -9,6 +9,16 @@ while the version is 0.x, releases are marked as pre-releases.
 - ReWii has an icon (shown on the Windows app and in the README).
 
 ### Changed
+- Lists work like a file explorer: every row has a checkbox, the one in the header ticks
+  all, and only the checkbox ticks - clicking a row shows its details. Buttons act on the
+  ticked rows, say how many ("Delete (3)") and are greyed out until something is ticked.
+- Games: one "Add games…" takes Wii/GameCube games and channel WADs (Virtual Console,
+  WiiWare) together. Cover art is downloaded automatically, and the drive check offers to
+  get any that are missing. Cheats are in a game's details. "Add WADs…", "Covers",
+  "Cheats…" and "Rename…" are gone (USB Loader GX shows the official title anyway).
+- Homebrew: "Install recommended apps…", and Install / Update / Uninstall for the ticked
+  apps. "Reinstall", "Send to Wii", "Details" and "Refresh list" are gone; the app list
+  refreshes by itself.
 - Drive has just "Use drive" and "Rescan". Using a drive the Wii can't read offers to
   format it (a mounted NTFS/exFAT drive can also be used as it is), and a drive without
   the Wii's apps offers the app checklist. "Use a folder…", "Prepare" and "Set up" are
