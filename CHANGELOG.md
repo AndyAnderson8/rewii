@@ -9,6 +9,10 @@ while the version is 0.x, releases are marked as pre-releases.
 - ReWii has an icon (shown on the Windows app and in the README).
 
 ### Changed
+- Drive has just "Use drive" and "Rescan". Using a drive the Wii can't read offers to
+  format it (a mounted NTFS/exFAT drive can also be used as it is), and a drive without
+  the Wii's apps offers the app checklist. "Use a folder…", "Prepare" and "Set up" are
+  gone, and newly plugged-in drives show up by themselves.
 - On first start ReWii asks which Wii you have and its region, instead of leaving them
   unset; anything that needs them also asks if they're missing.
 - "Korean Wii, region changed" is no longer a setting. A SysCheck report fills it in, and
