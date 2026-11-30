@@ -247,7 +247,7 @@ class BackupsPane(Pane):
                                "(Guides → Back up your NAND).")
             return
         s = self.settings
-        if not await self.confirm("Save NAND backup", "\n".join(lines) + "\n\nSave to your library?", yes="Save"):
+        if not await self.confirm("Save NAND backup", "\n".join(lines) + "\n\nSave it to your backups folder?", yes="Save"):
             return
 
         def run(progress: Any, cancel: Any) -> list[tuple[NA.ArchivedNand, bool]]:

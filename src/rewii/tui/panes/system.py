@@ -304,7 +304,7 @@ class SystemPane(Pane):
         if not res or not res.get("mod"):
             return
         name = res["mod"]
-        if not await self.confirm("Remove mod", f"Remove {name} from the drive?\n\nThe copy in your library "
+        if not await self.confirm("Remove mod", f"Remove {name} from the drive?\n\nThe copy in your backups folder "
                                   "(Mods) is kept.", danger=True, yes="Remove"):
             return
         removed = await self.bg("Removing the mod", lambda: RV.remove_mod(lay, name))
