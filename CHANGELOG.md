@@ -81,6 +81,15 @@ while the version is 0.x, releases are marked as pre-releases.
   fix is elsewhere, e.g. formatting); "Fix everything safe" is "Fix all" and lists what
   it will do first.
 
+### - "System & Guides" is now two sections. **Wii System** has the tools (read a SysCheck
+  report, get cIOS files, update the Homebrew Channel, Priiloader hacks, themes, mods…),
+  each with a short note on what it does. **Guides** has the step-by-step walkthroughs;
+  a guide that needs files on the drive has a "Get the files" button. Press `?` to open
+  Guides from anywhere.
+- Help buttons no longer sit among the action buttons. Saves and Backups now have one
+  small "How do I…?" button next to the title that opens the matching guide (it replaces
+  "How to get saves off the Wii" and "How to make one").
+
 ## [0.1.0] - 2026-11-27
 
 First release. **Pre-release:** everything is tested automatically on Windows, macOS

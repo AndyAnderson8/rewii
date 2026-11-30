@@ -1,13 +1,14 @@
-"""System & Guides: step-by-step guides, SysCheck, and system files (cIOS, 4.3 update, themes, mods)."""
+"""Wii System: actions for the Wii's own software - SysCheck, cIOS, the 4.3 update, the Homebrew
+Channel and BootMii, Priiloader hacks, themes and mods. The walkthroughs are in Guides."""
 from __future__ import annotations
 
 from typing import Any
 from collections.abc import Callable
 
-from textual import on, work
+from textual import work
 from textual.app import ComposeResult
 from textual.containers import Horizontal, VerticalScroll
-from textual.widgets import Button, Label, ListItem, ListView, Markdown
+from textual.widgets import Button, Label, Static
 
 from ...core import guides as GD
 from ...core.findings import Fix
@@ -30,64 +31,51 @@ SYSCHECK_FIX_GUIDE: dict[str, str] = {
     Fix.INSTALL_HBC: "update-hbc", Fix.INSTALL_BOOTMII: "update-hbc"}
 
 
+#: (button id, label, what it does) in the order shown, under a heading
+ACTIONS: list[tuple[str, list[tuple[str, str, str]]]] = [
+    ("Check your Wii", [
+        ("syscheck", "Read SysCheck report",
+         "See what's installed on your Wii and what's missing. Run SysCheck on the Wii first."),
+    ]),
+    ("System software", [
+        ("cios", "Get cIOS files", "Needed to play games from the USB drive. Puts the cIOS installer and "
+         "its files on the drive."),
+        ("update", "Get 4.3 update files", "Only for Wiis on an older System Menu (SysCheck tells you)."),
+        ("hackmii", "Update Homebrew Channel / BootMii", "Puts the official HackMii installer on the drive."),
+        ("hacks", "Priiloader hacks…", "Update Priiloader's hack list, or add a patch."),
+        ("bootmii", "BootMii settings (SD)…", "Choose what starts when the Wii is turned on (BootMii on an "
+         "SD card)."),
+    ]),
+    ("Look and mods", [
+        ("themes", "Themes…", "Put a Wii Menu theme on the drive."),
+        ("riivo", "Riivolution mod…", "Add or remove game mods."),
+    ]),
+]
+
+
 class SystemPane(Pane):
     DEFAULT_CSS = """
-    SystemPane #glist { width: 34; height: 1fr; border-right: solid $primary-background; }
-    SystemPane #gview { width: 1fr; height: 1fr; padding: 0 1; }
-    SystemPane #main { height: 1fr; }
+    SystemPane .group { color: $text-muted; text-style: bold; margin-top: 1; }
+    SystemPane .action { height: auto; margin-bottom: 1; }
+    SystemPane .action Button { width: 36; margin-right: 2; }
+    SystemPane .action Static { width: 1fr; color: $text-muted; }
     """
 
     def compose(self) -> ComposeResult:
-        yield Label("System & Guides", classes="title")
-        with Horizontal(classes="toolbar"):
-            yield Button("Prepare files for this guide", id="prepare", variant="primary")
-            yield Button("Read SysCheck report", id="syscheck")
-            yield Button("cIOS files", id="cios")
-            yield Button("4.3 update files", id="update")
-            yield Button("Themes…", id="themes")
-            yield Button("Riivolution mod…", id="riivo")
-        with Horizontal(classes="toolbar"):
-            yield Button("Update Homebrew Channel / BootMii", id="hackmii")
-            yield Button("Priiloader hacks…", id="hacks")
-            yield Button("BootMii settings (SD)…", id="bootmii")
-        with Horizontal(id="main"):
-            yield ListView(*[ListItem(Label(("★ " if g.essential else "  ") + g.title), id=f"g-{g.id}")
-                             for g in GD.GUIDES], id="glist")
-            with VerticalScroll(id="gview"):
-                yield Markdown("", id="md")
-        self.current = GD.GUIDES[0]
-
-    def on_mount(self) -> None:
-        self._show(GD.GUIDES[0])
-
-    def _show(self, g: GD.Guide) -> None:
-        self.current = g
-        body = f"# {g.title}\n\n*{g.summary}*\n\n{g.body}"
-        if g.link:
-            body += f"\n\nMore detail: {g.link}"
-        ct = self.settings.console_type
-        if ct and ct not in g.consoles:
-            body = "> **Not for your console type** (see Settings).\n\n" + body
-        self.query_one("#md", Markdown).update(body)
-        self.query_one("#prepare", Button).disabled = not g.prepare
-
-    @on(ListView.Highlighted, "#glist")
-    def _hl(self, ev: ListView.Highlighted) -> None:
-        if ev.item and ev.item.id:
-            self._show(GD.get(ev.item.id[2:]))
-
-    def show_guide(self, gid: str) -> None:
-        lv = self.query_one("#glist", ListView)
-        lv.index = [g.id for g in GD.GUIDES].index(gid)
-        self._show(GD.get(gid))
+        yield Label("Wii System", classes="title")
+        yield Static("Tools for the Wii's own software. For step-by-step help, see Guides.", classes="hint")
+        with VerticalScroll():
+            for heading, rows in ACTIONS:
+                yield Label(heading, classes="group")
+                for bid, label, what in rows:
+                    with Horizontal(classes="toolbar action"):
+                        yield Button(label, id=bid, variant="primary" if bid == "syscheck" else "default")
+                        yield Static(what)
 
     def button_actions(self) -> dict[str, Callable[[], Any]]:
-        return {"prepare": self.action_prepare, "syscheck": self.action_syscheck, "cios": self.action_cios,
+        return {"syscheck": self.action_syscheck, "cios": self.action_cios,
                 "update": self.action_update, "themes": self.action_themes, "riivo": self.action_riivo,
                 "hackmii": self.action_hackmii, "hacks": self.action_hacks, "bootmii": self.action_bootmii}
-
-    def focus_main(self) -> None:
-        self.query_one("#glist", ListView).focus()
 
     # ------------------------------------------------------------------ prepare
     async def _install_slugs(self, slugs: list[str]) -> bool:
@@ -107,9 +95,8 @@ class SystemPane(Pane):
             return False
         return True
 
-    @work(exclusive=True, group="sys")
-    async def action_prepare(self) -> None:
-        g = self.current
+    async def prepare_for_guide(self, g: GD.Guide) -> None:
+        """What a guide's "Get the files" button does (the Guides section calls this)."""
         if not g.prepare or self.need_drive() is None:
             return
         if g.prepare in PREPARE_ACTIONS:
@@ -148,7 +135,7 @@ class SystemPane(Pane):
             return
         slug = "d2x-cios-installer-vwii" if s.console_type == "vwii" else "d2x-cios-installer"
         if await self._install_slugs([slug]):
-            self.show_guide("cios")
+            self.rapp.show_guide("cios")
             await self.message("Ready", "Now follow the cIOS guide on the Wii.")
 
     @work(exclusive=True, group="sys")
@@ -187,7 +174,7 @@ class SystemPane(Pane):
         res = await self.job("Getting the HackMii installer", lambda p, c: sysfiles.stage_hackmii(lay, p, c),
                              cancellable=False)
         if res is not FAILED:
-            self.show_guide("update-hbc")
+            self.rapp.show_guide("update-hbc")
             await self.message("Ready", "The HackMii installer is on the drive. Follow the steps in the guide.")
 
     @work(exclusive=True, group="sys")
@@ -300,7 +287,7 @@ class SystemPane(Pane):
         await self.message("SysCheck report", "\n".join(lines))
         fixes = [f.fix for f in r.findings if f.fix in SYSCHECK_FIX_GUIDE]
         if fixes:
-            self.show_guide(SYSCHECK_FIX_GUIDE[fixes[0]])
+            self.rapp.show_guide(SYSCHECK_FIX_GUIDE[fixes[0]])
 
     async def _remove_mod(self, lay: DriveLayout, mods: list[Any]) -> None:
         """Pick one of the mods ReWii installed and take its files off the drive."""

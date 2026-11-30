@@ -45,7 +45,7 @@ class ChannelsPane(Pane):
         yield Label("Channels & WADs", classes="title")
         yield Static("WAD files install channels on the Wii Menu: game channels made by ReWii, "
                      "Virtual Console, WiiWare… 'Put on drive' copies them to the drive's wad/ folder; "
-                     "then install them on the Wii with YAWMME (see System & Guides). "
+                     "then install them on the Wii with YAWMME (see Guides). "
                      "Space ticks several; Enter shows details.", classes="hint")
         with Horizontal(classes="toolbar"):
             yield Button("Import WADs…", id="import", variant="primary")
@@ -309,4 +309,4 @@ class ChannelsPane(Pane):
         if built:
             await self.message("Channels ready", "\n".join(c.path.name for c in built) +
                                "\n\nInstall them on the Wii with YAWMME "
-                               "(System & Guides → Install channels and WADs).")
+                               "(Guides → Install channels and WADs).")

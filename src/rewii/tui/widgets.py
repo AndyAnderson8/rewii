@@ -834,3 +834,38 @@ class ChoiceForm(ModalScreen[Optional[dict]]):
 
     def key_escape(self) -> None:
         self.dismiss(None)
+
+
+class HowTo(Button):
+    """The small "How do I…?" button in a section's title bar: opens Guides at one guide.
+    Help lives in Guides; action screens only link to it."""
+
+    def __init__(self, guide_id: str, **kw: Any) -> None:
+        from ..core import guides as GD
+        super().__init__("How do I…?", id="howto", **kw)
+        self.guide_id = guide_id
+        self.tooltip = f"Opens the guide “{GD.get(guide_id).title}”"
+
+    def on_button_pressed(self, ev: Button.Pressed) -> None:
+        ev.stop()
+        self.app.show_guide(self.guide_id)  # type: ignore[attr-defined]
+
+
+class TitleBar(Horizontal):
+    """A section's title, with its "How do I…?" button on the right."""
+
+    # "toolbar" gives the button the same flat one-line look as the other toolbar buttons
+    DEFAULT_CSS = """
+    TitleBar { height: auto; margin: 0 0 1 0; }
+    TitleBar .title { width: 1fr; margin: 0; }
+    TitleBar.toolbar HowTo { margin: 0; color: $accent; text-style: none; }
+    TitleBar.toolbar HowTo:hover, TitleBar.toolbar HowTo:focus { text-style: bold; }
+    """
+
+    def __init__(self, title: str, guide_id: str) -> None:
+        super().__init__(classes="toolbar")
+        self._title, self._guide = title, guide_id
+
+    def compose(self) -> ComposeResult:
+        yield Label(self._title, classes="title")
+        yield HowTo(self._guide)

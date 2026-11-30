@@ -12,7 +12,7 @@ from textual.widgets import Button, DataTable, Label, Static
 
 from ...core import saves as SV
 from ..base import FAILED, Pane
-from ..widgets import human_size
+from ..widgets import TitleBar, human_size
 
 APP_NAMES = {SV.APP_SGM: "SaveGame Manager GX", SV.APP_SGM_LEGACY: "SaveGame Manager (old)",
              SV.APP_DATA_MGMT: "Wii Data Management", SV.APP_NINTENDONT: "Nintendont",
@@ -31,14 +31,13 @@ class SavesPane(Pane):
         self.versions: list[SV.SaveVersion] = []
 
     def compose(self) -> ComposeResult:
-        yield Label("Saves", classes="title")
+        yield TitleBar("Saves", "saves")
         yield Static("Wii saves come from SaveGame Manager GX (extract them on the Wii first); GameCube saves "
                      "from Nintendont's memory cards. Backups keep every version on this computer.", classes="hint")
         with Horizontal(classes="toolbar"):
             yield Button("Back up all", id="all", variant="primary")
             yield Button("Back up selected", id="one")
             yield Button("Export GameCube save (.gci)", id="gci")
-            yield Button("How to get saves off the Wii", id="help")
         yield Label("On the drive")
         yield DataTable(id="drive", cursor_type="row", zebra_stripes=True)
         with Horizontal(classes="toolbar"):
@@ -93,12 +92,8 @@ class SavesPane(Pane):
         return self.versions[i] if i is not None and i < len(self.versions) else None
 
     def button_actions(self) -> dict[str, Callable[[], Any]]:
-        return {"all": self.action_all, "one": self.action_one, "gci": self.action_gci, "help": self.action_help,
+        return {"all": self.action_all, "one": self.action_one, "gci": self.action_gci,
                 "restore": self.action_restore, "open": self.action_open, "del": self.action_del}
-
-    def action_help(self) -> None:
-        self.rapp.action_section("system")
-        self.rapp.pane("system").show_guide("saves")  # type: ignore[attr-defined]
 
     async def _backup(self, saves: list[SV.DriveSave]) -> None:
         s = self.settings
@@ -118,7 +113,7 @@ class SavesPane(Pane):
             return
         if not self.drive_saves:
             await self.message("No saves found", "No saves on the drive yet. On the Wii, use SaveGame Manager GX "
-                               "to extract saves to the drive (System & Guides → Back up and restore game saves).")
+                               "to extract saves to the drive (Guides → Back up and restore game saves).")
             return
         await self._backup(self.drive_saves)
 
