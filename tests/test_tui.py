@@ -159,7 +159,7 @@ def test_rows_pair_games_with_their_channels_and_list_other_wads():
     unknown = [r for r in rows if r.game and r.game.game_id == "??????"]
     assert len(unknown) == 2 and not any(r.duplicate for r in unknown)
     by = {r.game.game_id: r for r in rows if r.game and r.game.game_id != "??????"}
-    assert by["RBBE01"].channel == "made before" and by["RCCE01"].channel == "-"
+    assert by["RBBE01"].channel == "made before" and by["RCCE01"].channel == "none"
     assert by["GDDE01"].channel == "needs rebuild" and by["SSQE01"].channel == "not possible"
     extra = [r for r in rows if r.wad is not None]
     assert [r.title for r in extra] == ["Gone", "Zelda VC"]       # not a channel of a game on the drive

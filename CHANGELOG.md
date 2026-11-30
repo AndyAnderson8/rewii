@@ -9,6 +9,27 @@ while the version is 0.x, releases are marked as pre-releases.
 - ReWii has an icon (shown on the Windows app and in the README).
 
 ### Changed
+- Games go straight onto the drive: "Add games…" converts and copies them there in one
+  step. ReWii no longer keeps its own copy of your games on the computer, so "Put on
+  drive", "Copy to PC" and "Delete from library" are gone - keep your original game files.
+- The Channels & WADs section is part of Games. The list has a Channel column ("ready
+  to install", "made before", "needs rebuild"), "Make channel…" builds channels straight
+  into the drive's wad/ folder (for one game or every game without one), and "Add
+  WADs…" puts Virtual Console/WiiWare WADs there. Other WADs in wad/ are listed with the
+  games; Remove deletes them, and removing a game also removes its waiting channel WAD.
+- "Fix drive layout" and "Fix moved GameCube channels" moved into the drive check, which
+  now finds GameCube channels whose game was renamed or moved and rebuilds them.
+- "Cheats" and "Pick cheats…" are one "Cheats…" button: one game opens the picker,
+  several ticked games download their cheat lists. Details (Enter) works for games too.
+- A drive in the old WBFS format just needs formatting; "Import old WBFS drive" left the
+  app (`rewii games migrate SOURCE --out FOLDER` still copies games out of one).
+- `rewii games add` and `rewii channel` need `--drive` (or `--out` for channels).
+
+
+### Removed
+- The "Classic loader screen" channel style. Channels show the cover art or a black
+  screen; a setting of "classic" becomes "cover art".
+
 ### Fixed
 - "Set up" left out the cIOS installer, saying the console type wasn't set, without ever
   asking for it. It now asks which console you have first (and remembers it);
