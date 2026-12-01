@@ -6,10 +6,11 @@ from pathlib import Path
 from typing import Any, Optional
 from collections.abc import Callable
 
+from rich.text import Text
 from textual import on, work
 from textual.app import ComposeResult
 from textual.containers import Horizontal
-from textual.widgets import Button, DataTable, Input, Label, Static
+from textual.widgets import Button, Input, Label, Static
 
 from ...core import channels as CH
 from ...core import games as G
@@ -17,7 +18,7 @@ from ...core import wad as W
 from ...core.disc import PICKABLE_EXTS, cleanrip_part
 from ...core.forwarder import brick_risk
 from ...core.layout import DriveLayout
-from ...core.progress import UNIT_STEPS, Cancelled, Reporter
+from ...core.progress import UNIT_STEPS, Cancelled, ProgressEvent, Reporter
 from ..base import FAILED, Pane, titles
 from ..widgets import MarkTable, human_size, set_count_label
 from ._channels import build_channels
@@ -47,6 +48,7 @@ class Row:
         self.cover = ""
         self.channel = CH_NONE
         self.channel_wads: list[Path] = []      # this game's channel WAD(s) in wad/
+        self.damaged = ""                       # what the last damage check found ("" = fine/unchecked)
         self.wad_game_id: Optional[str] = None  # the game a WAD row's channel boots, if any
 
     @property
@@ -135,16 +137,15 @@ class GamesPane(Pane):
     def compose(self) -> ComposeResult:
         yield Label("Games", classes="title")
         yield Static("The games on the Wii's drive, and their channels for the Wii Menu. Tick games with "
-                     "the boxes (the one at the top ticks all), then use the buttons. Click a game (or "
-                     "press Enter) for its details and cheats.", classes="hint")
+                     "the boxes, then use the buttons. New games are checked for damage after they're "
+                     "added; a damaged one is shown in yellow.", classes="hint")
         with Horizontal(classes="toolbar"):
             yield Button("Add games…", id="add", variant="primary")
-            yield Button("Make channels", id="channel", disabled=True)
+            yield Button("Create channels", id="channel", disabled=True)
             yield Button("Delete", id="remove", disabled=True)
-            yield Button("Check for damage", id="verify", disabled=True,
-                         tooltip="Reads the whole game file and checks it against its built-in "
-                         "checksums, to find a bad copy or a failing drive.")
+            yield Button("Details", id="details", disabled=True)
             yield Input(placeholder="Filter…", id="filter")
+        yield Static("", id="table-count", classes="selcount")
         yield MarkTable(id="table")
         yield Static("", id="summary", markup=False)
 
@@ -153,16 +154,16 @@ class GamesPane(Pane):
 
     def button_actions(self) -> dict[str, Callable[[], Any]]:
         return {"add": self.action_add, "remove": self.action_remove, "channel": self.action_channel,
-                "verify": self.action_verify}
+                "details": self.action_details}
 
     @on(MarkTable.MarksChanged)
     def _marks(self) -> None:
         rows = self._selected()
         games = [r for r in rows if r.game is not None]
         chan = [r for r in games if r.channel != CH_NOT_POSSIBLE]
-        for bid, word, n in (("channel", "Make channels", len(chan)), ("remove", "Delete", len(rows)),
-                             ("verify", "Check for damage", len(games))):
-            set_count_label(self.query_one(f"#{bid}", Button), word, n)
+        for bid, n in (("channel", len(chan)), ("remove", len(rows))):
+            set_count_label(self.query_one(f"#{bid}", Button), "", n)
+        self.query_one("#details", Button).disabled = len(rows) != 1
 
     def reload(self) -> None:
         self._scan()
@@ -185,6 +186,10 @@ class GamesPane(Pane):
                 known = CH.ChannelIdRegistry.open(self.settings, lay).ids
                 moved = {m.game_id for m in CH.find_moved_gamecube_channels(None, lay, games)}
                 rows = build_rows(games, wads, known, moved)
+                bad = G.damaged_games(lay, games)
+                for r in rows:
+                    if r.game is not None:
+                        r.damaged = bad.get(str(r.game.path), "")
                 from ...core import covers
                 for r in rows:
                     if r.game is None:
@@ -218,7 +223,8 @@ class GamesPane(Pane):
                 return "its game isn't on the drive"
             return "check details" if any(x.level == "warning" for x in risks) else ""
         g = r.any
-        parts = [g.problem] if g.problem else []
+        parts = ["⚠ damaged"] if r.damaged else []
+        parts += [g.problem] if g.problem else []
         if r.duplicate:
             parts.append("duplicate")
         return " ".join(parts)
@@ -228,8 +234,10 @@ class GamesPane(Pane):
         for r in self.rows.values():
             if r.game is not None:
                 g = r.game
-                cells = [r.title, g.game_id, "Wii" if g.is_wii else "GameCube", g.region,
-                         human_size(g.size), r.cover, r.channel, self._status(r)]
+                cells: list[Any] = [r.title, g.game_id, "Wii" if g.is_wii else "GameCube", g.region,
+                                    human_size(g.size), r.cover, r.channel, self._status(r)]
+                if r.damaged:
+                    cells = [Text(str(c), style="bold yellow") for c in cells]
                 ident = g.game_id
             else:
                 w = r.wad
@@ -272,10 +280,6 @@ class GamesPane(Pane):
         self.table.clear_marks()
         self.reload()
 
-    @on(DataTable.RowSelected)
-    def _row(self) -> None:
-        self.action_details()
-
     # ------------------------------------------------------------------ add
     @work(exclusive=True, group="games-act")
     async def action_add(self) -> None:
@@ -307,6 +311,14 @@ class GamesPane(Pane):
                     g = G.install_game(layout, p, scrub=s.scrub_games, lookup=look,
                                        progress=progress, cancel=cancel)
                     ok.append(g.game_id)
+                    # a bad copy, a damaged download or a failing drive shows now, not at the Wii
+                    if progress is not None:
+                        progress(ProgressEvent(0, 0, f"Checking {g.title} for damage"))
+                    verdict = G.verify_game(g.path, progress, cancel)
+                    G.record_check(layout, g, verdict)
+                    if not verdict.ok:
+                        errs.append(f"{g.title} was added, but it looks DAMAGED ({verdict.message}). "
+                                    "Get a fresh copy of the game if it doesn't work.")
                 except Cancelled:
                     raise
                 except Exception as e:  # noqa: BLE001 - one bad file doesn't stop the rest
@@ -320,7 +332,7 @@ class GamesPane(Pane):
         ok, errs = res
         self._done()
         if errs:
-            await self.message("Some games were skipped", "\n".join(errs))
+            await self.message("Some games need a look", "\n\n".join(errs), error=True)
         if ok:
             await self._fetch_covers(layout, sorted(set(ok)))
 
@@ -468,9 +480,11 @@ class GamesPane(Pane):
     # ------------------------------------------------------------------ details
     @work(exclusive=True, group="games-act")
     async def action_details(self) -> None:
-        r = self.rows.get(self.table.current_key() or "")    # Details is about the highlighted row
-        if r is None:
+        rows = self._selected()
+        if len(rows) != 1:
+            self.app.notify("Tick one game to see its details", severity="warning")
             return
+        r = rows[0]
         if r.wad is not None:
             await self._wad_details(r)
             return
@@ -483,15 +497,13 @@ class GamesPane(Pane):
                  f"Size:      {human_size(g.size)} ({g.fmt}" + (f", {len(g.files)} parts" if len(g.files) > 1 else "") + ")",
                  f"On drive:  {rel}",
                  f"Channel:   {r.channel}" + (f" ({', '.join(p.name for p in r.channel_wads)})" if r.channel_wads else "")]
+        if r.damaged:
+            lines.append(f"Damaged:   {r.damaged} - get a fresh copy if the game doesn't work.")
         if g.problem:
             lines.append(f"Problem:   {g.problem}")
         if brick_risk(g.game_id):
             lines.append("\nThis game can't have a channel: its banner is known to crash the Wii Menu.")
-        pick = await self.options(g.title, "\n".join(lines), [
-            ("cheats", "Cheats…", "Pick cheat codes (Ocarina/Gecko) for this game; turn them on in "
-             "USB Loader GX or its channel uses them.")])
-        if pick == "cheats" and lay is not None:
-            await self._pick_cheats(lay, g)
+        await self.message(g.title, "\n".join(lines))
 
     async def _wad_details(self, r: Row) -> None:
         w = r.wad
@@ -522,56 +534,3 @@ class GamesPane(Pane):
             lines += [f"{x.level.upper()}: {x.message}" for x in risks]
         lines += ["", INSTALL_HINT]
         await self.message(w.name or "WAD", "\n".join(lines), error=W.is_blocked(risks))
-
-    # ------------------------------------------------------------------ verify / covers / cheats
-    @work(exclusive=True, group="games-act")
-    async def action_verify(self) -> None:
-        rows = self._selected_games()
-        if not rows:
-            self.app.notify("Tick the games to check", severity="warning")
-            return
-        targets = [(r.title, r.any.path) for r in rows]
-
-        def run(progress: Any, cancel: Any) -> list[tuple[str, G.VerifyResult]]:
-            return [(t, G.verify_game(p, progress, cancel)) for t, p in targets]
-
-        res = await self.job("Checking games for damage", run)
-        if res is not FAILED and res:
-            await self.message("Damage check", "\n".join(
-                f"{'OK ' if v.ok else 'BAD'}  {t}: {v.message}" for t, v in res), error=not all(v.ok for _, v in res))
-
-    async def _pick_cheats(self, layout: DriveLayout, g: G.Game) -> None:
-        from ...core import cheats
-        from ..widgets import CheatPicker
-        cf = await self.job(f"Getting cheats for {g.title}", lambda p, c: cheats.fetch_cheats(layout, g.game_id),
-                            cancellable=False, quiet=True)
-        if cf is FAILED:
-            return              # the error was shown; don't claim there are no cheats
-        if cf is None:
-            await self.message("No cheats", f"No cheat codes are available for {g.title} [{g.game_id}].")
-            return
-
-        def current() -> list[int]:
-            gct = cheats.gct_path(layout, g.game_id)
-            return cheats.selected_in_gct(cf, gct.read_bytes()) if gct.is_file() else []
-
-        pre = await self.bg("Reading the saved cheats", current)
-        if pre is FAILED:
-            pre = []
-        res = await self.app.push_screen_wait(CheatPicker(g.title, cf.cheats, pre))
-        if res is None:
-            return
-        sel, values = res
-        saved = await self.bg("Saving cheats", lambda: cheats.build_gct(
-            layout, g.game_id, [cf.cheats[i] for i in sel], values))
-        if saved is FAILED:
-            return
-        if not sel:
-            self.app.notify(f"Cheats turned off for {g.title}")
-        elif g.is_wii:
-            await self.message("Cheats saved", f"{len(sel)} cheat(s) saved to codes/{g.game_id}.gct.\n\n"
-                               "In USB Loader GX, open the game's settings and set Ocarina to On.")
-        else:
-            await self.message("Cheats saved", f"{len(sel)} cheat(s) saved to codes/{g.game_id}.gct.\n\n"
-                               "USB Loader GX: turn on Cheats in the game's Nintendont settings. "
-                               "A GameCube channel picks them up if you make (or remake) it now.")

@@ -53,7 +53,7 @@ class BackupsPane(Pane):
     @work(thread=True, exclusive=True, group="bk-last")
     def _scan_last(self) -> None:
         folder = self.settings.last_backup_folder
-        text = "No backups made with ReWii yet."
+        text = ""
         if folder:
             try:
                 found = BK.find_backups(Path(folder))
@@ -63,9 +63,12 @@ class BackupsPane(Pane):
                 b = found[0]
                 text = (f"Last backup: {b.created[:16].replace('T', ' ')} - {len(b.files)} files, "
                         f"{human_size(b.size)}{', with games' if b.include_games else ''}\nin {b.dir}")
-            else:
-                text = f"Last backup folder: {folder} (not reachable right now)"
-        self.from_thread(self.query_one("#last", Static).update, text)
+        self.from_thread(self._show_last, text)
+
+    def _show_last(self, text: str) -> None:
+        last = self.query_one("#last", Static)
+        last.update(text)
+        last.display = bool(text)
 
     def _start(self) -> Path | None:
         last = Path(self.settings.last_backup_folder) if self.settings.last_backup_folder else None

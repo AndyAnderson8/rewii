@@ -11,14 +11,14 @@ from collections.abc import Callable, Sequence
 from textual import on
 from textual.containers import Vertical
 from textual.css.query import NoMatches
-from textual.widgets import Button, DataTable
+from textual.widgets import Button, DataTable, Static
 
 from ..core.config import Settings
 from ..core.fileops import explain_os_error
 from ..core.findings import Severity
 from ..core.layout import DriveLayout
 from ..core.progress import Cancelled
-from .widgets import (Checklist, Choice, Confirm, JobFailed, Message, Options, PickPath, Prompt,
+from .widgets import (Checklist, Choice, Confirm, JobFailed, MarkTable, Message, Options, PickPath, Prompt,
                       cursor_key)
 
 if TYPE_CHECKING:
@@ -76,6 +76,7 @@ class Pane(Vertical):
     Pane .toolbar Select > SelectCurrent { border: none; height: 1; padding: 0 1; }
     Pane .toolbar Input { height: 1; border: none; width: 30; margin-right: 1; }
     Pane DataTable { height: 1fr; }
+    Pane .selcount { height: 1; color: $text-muted; }
     """
 
     @property
@@ -137,6 +138,17 @@ class Pane(Vertical):
     def button_actions(self) -> dict[str, Callable[[], Any]]:
         """Button id -> what it does. Ids not listed are ignored."""
         return {}
+
+    @on(MarkTable.MarksChanged)
+    def _show_selected_count(self, ev: MarkTable.MarksChanged) -> None:
+        """Every ticked list has a "N selected" line above it (``#<list id>-count``)."""
+        t = ev.table
+        try:
+            line = self.query_one(f"#{t.id}-count", Static)
+        except NoMatches:
+            return
+        n = len(t.selected_keys())
+        line.update(f"{n} selected" if n else "Tick items with the boxes (the top box ticks all)")
 
     @on(Button.Pressed)
     def _button_pressed(self, ev: Button.Pressed) -> None:

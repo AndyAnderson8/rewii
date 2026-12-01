@@ -36,17 +36,13 @@ def cursor_key(table: DataTable) -> Optional[str]:
         return None
 
 
-CHECKED, UNCHECKED = "☑", "☐"
+CHECKED, UNCHECKED = "[✓]", "[ ]"
 
 
 def set_count_label(button: Button, word: str, n: int) -> None:
-    """Label a button with how many ticked items it acts on ("Delete (3)"), greyed out
-    at zero, and size it to the new label (a button doesn't re-measure by itself)."""
-    from rich.cells import cell_len
-    text = f"{word} ({n})" if n else word
-    button.label = text
+    """Grey a button out while none of the ticked items is something it acts on. (The
+    number ticked is shown once, above the list - see ``Pane`` and ``#<list>-count``.)"""
     button.disabled = not n
-    button.styles.width = cell_len(text) + 2
 
 
 class MarkTable(DataTable):
@@ -58,6 +54,8 @@ class MarkTable(DataTable):
     ``selected_keys()`` - what the buttons act on - is the ticked rows that are
     *currently shown*, in the order shown; rows hidden by a filter are never part of it.
     A :class:`MarkTable.MarksChanged` message is posted whenever the ticks change.
+    With ``open_on_click`` a click on a row opens it (``RowSelected``), as in the file
+    picker; otherwise a click only highlights it - the buttons do the work.
     """
 
     BINDINGS = [Binding("space", "toggle_mark", "Tick")]
@@ -71,10 +69,11 @@ class MarkTable(DataTable):
         def control(self) -> "MarkTable":
             return self.table
 
-    def __init__(self, **kw: Any) -> None:
+    def __init__(self, *, open_on_click: bool = False, **kw: Any) -> None:
         kw.setdefault("cursor_type", "row")
         kw.setdefault("zebra_stripes", True)
         super().__init__(**kw)
+        self.open_on_click = open_on_click
         self.marked: set[str] = set()
         self._mark_col: Any = None
         self.boxless: set[str] = set()      # rows without a checkbox (e.g. folders in a picker)
@@ -183,8 +182,9 @@ class MarkTable(DataTable):
             event.stop()
             event.prevent_default()
             self.move_cursor(row=row)
-            self.post_message(DataTable.RowSelected(self, self.cursor_row,
-                                                    self.coordinate_to_cell_key(self.cursor_coordinate).row_key))
+            if self.open_on_click:
+                self.post_message(DataTable.RowSelected(
+                    self, self.cursor_row, self.coordinate_to_cell_key(self.cursor_coordinate).row_key))
             return
         await super()._on_click(event)
 
@@ -622,7 +622,7 @@ class PickPath(ModalScreen[Optional[list[Path]]]):
                 for i, r in enumerate(self._root_paths):
                     yield Button(_root_label(r), id=f"root{i}", classes="root")
             yield Input(str(self.cwd), id="path", placeholder="Type or paste a folder or file, then press Enter")
-            yield MarkTable(id="list")
+            yield MarkTable(id="list", open_on_click=True)
             yield Static("", id="picked", markup=False)
             with Horizontal(id="btns"):
                 yield Button("Cancel", id="cancel")
