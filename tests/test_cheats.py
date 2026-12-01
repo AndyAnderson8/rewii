@@ -130,7 +130,7 @@ def test_refresh_offline_uses_cache(tmp_path, cache):
     lay2.root.mkdir(parents=True, exist_ok=True)   # the drive is plugged in
     cf = cheats.fetch_cheats(lay2, "RMCE01", wiiflow=False, refresh=True)
     assert cf is not None and (lay2.txtcodes / "RMCE01.txt").exists()
-    assert cheats.load_cheats(lay2, "RMCE01").title == "Mario Kart Wii"
+    assert cf.title == "Mario Kart Wii"
 
 
 # --------------------------------------------------------------------------- regressions
@@ -149,7 +149,6 @@ def test_fetch_never_raises_cheaterror_and_repairs_bad_drive_copy(tmp_path, cach
     lay = DriveLayout(tmp_path / "usb")
     lay.txtcodes.mkdir(parents=True)
     (lay.txtcodes / "RMCE01.txt").write_bytes(b"\r\n\r\n")           # unparseable
-    assert cheats.load_cheats(lay, "RMCE01") is None
     serve({url("RMCE01"): TXT.encode()})
     cf = cheats.fetch_cheats(lay, "RMCE01", wiiflow=False)
     assert cf is not None and cf.game_id == "RMCE01"
@@ -166,7 +165,6 @@ def test_invalid_ids_never_reach_urls_or_paths(tmp_path, cache):
     for bad in ("../../x", "RMCE01&a=b", "/etc/x", "??????", "RM E01"):
         assert cheats.fetch_cheats(lay, bad) is None
         assert cheats.download_txtcodes(bad) is None
-        assert cheats.load_cheats(lay, bad) is None
         for p in (cheats.txt_path(lay, bad), cheats.gct_path(lay, bad),
                   cheats.wiiflow_txt_path(lay, bad), cheats.wiiflow_gct_path(lay, bad)):
             assert p.parent.name in ("txtcodes", "codes", "gct") and ".." not in p.parts
@@ -196,3 +194,8 @@ def test_cheats_with_values_are_read_back_from_the_saved_file():
     data = gct_bytes([plain, lives, speed], {1: {"X": "63"}, 2: {"Y": "01F4"}})
     assert selected_in_gct(cf, data) == [0]
     assert values_in_gct(cf, data) == {1: {"X": "63"}, 2: {"Y": "01F4"}}
+    # a look-alike straddling two code lines must not hide the real, line-aligned one
+    tricky = Cheat("Tricky", [("0000XXXX", "00000000")])
+    lines = bytes.fromhex("1234000011110000" "0000BEEF00000000")
+    assert values_in_gct(CheatFile("RAAE01", "A", [tricky]),
+                         cheats.GCT_HEADER + lines + cheats.GCT_FOOTER) == {0: {"X": "BEEF"}}

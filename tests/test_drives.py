@@ -259,6 +259,8 @@ def test_list_drives_macos_runner():
     def run_bytes(args):
         calls.append(args)
         if args[:3] == ["diskutil", "list", "-plist"]:
+            if args[3:] == ["internal", "physical"]:        # the look for a card in a built-in slot
+                return plistlib.dumps({"AllDisksAndPartitions": []})
             assert args[-1] == "external"
             return DISKUTIL_LIST_XML
         ident = args[-1]
@@ -365,7 +367,9 @@ def test_parse_windows_single_objects():
 
 def test_list_drives_windows_runner():
     def runner(args):
-        assert args[0] == "powershell" and "-NonInteractive" in args
+        # by full path: a powershell.exe lying in the current folder must never be run
+        assert args[0].endswith("\\System32\\WindowsPowerShell\\v1.0\\powershell.exe")
+        assert "-NonInteractive" in args and "[Console]::OutputEncoding" in args[-1]
         return WINDOWS_JSON
     out = list_drives(platform="win32", runner=runner, do_enrich=False)
     assert [d.device for d in out] == ["\\\\.\\PhysicalDrive1", "\\\\.\\PhysicalDrive2",

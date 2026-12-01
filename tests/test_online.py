@@ -63,12 +63,6 @@ def test_rejects_bad_input(tmp_path):
     assert not layout.gx_config.exists()
 
 
-def test_options_table():
-    assert O.GX_OPTIONS["PrivateServer"].choices["2"] == "Wiimmfi"
-    assert O.GX_OPTIONS["GameCubeMode"].choices["2"] == "Nintendont"
-    assert set(O.PRIVATE_SERVERS.values()) == {0, 1, 2, 3, 4}
-
-
 def test_rewrite_keeps_non_utf8_bytes_in_other_lines(tmp_path):
     layout = DriveLayout(tmp_path)
     layout.gx_config.parent.mkdir(parents=True)

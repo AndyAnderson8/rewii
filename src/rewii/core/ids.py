@@ -29,9 +29,12 @@ def is_disc_id(game_id: object) -> bool:
 
 
 def id_in_brackets(name: str) -> str | None:
-    """The disc ID in a ``Title [GAMEID]`` style name, or None."""
-    m = BRACKETED_ID_RE.search(name)
-    return m.group(1) if m else None
+    """The disc ID in a ``Title [GAMEID]`` style name, or None. Other six-character words
+    in brackets are told apart by their case: in ``Mario Kart [Europe] [RMCE01]`` (or the
+    other way round) the ID is RMCE01, as real IDs are capitals and digits. Failing that,
+    the last bracketed word counts."""
+    found = BRACKETED_ID_RE.findall(name)
+    return next((x for x in reversed(found) if x == x.upper()), found[-1] if found else None)
 
 
 def platform_guess(game_id: str) -> str:

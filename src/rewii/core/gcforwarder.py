@@ -28,7 +28,7 @@ from . import lz77 as fast_lz77
 from .disc import open_disc, parse_fst, parse_header
 from .disc import DiscError
 from .layout import DriveLayout
-from .forwarder import ChannelInfo, ForwarderError, asset, add_argv, build_wad, save_channel
+from .forwarder import ChannelInfo, ForwarderError, add_argv, asset, build_wad, default_channel_id, save_channel
 
 NIN_MAGIC = 0x01070CF6
 NIN_CFG_VERSION = 0x0B                  # Nintendont v6.509+
@@ -52,11 +52,7 @@ class NintendontMissing(ForwarderError):
 MAX_GC_BANNER = 1024 * 1024             # a real opening.bnr is 6.5-8 KiB
 
 
-def gc_channel_id(game_id: str) -> str:
-    """The usual channel title ID for a GameCube game: 'G' + the game ID's 2nd-4th
-    characters (channels built through ``channels.build_channel`` get a registered,
-    unique ID instead - see ``channels.ChannelIdRegistry``)."""
-    return "G" + game_id[1:4]
+
 
 
 # --------------------------------------------------------------------------- Nintendont
@@ -275,6 +271,18 @@ def _set_tpl(u8: bytearray, files: dict, name: str, img) -> None:
     u8[doff:doff + len(enc)] = enc
 
 
+def _utf16(text: str, max_bytes: int) -> bytes:
+    """``text`` as UTF-16-BE cut to at most ``max_bytes`` - by bytes, since a character
+    outside the basic plane (emoji...) takes four, and never through the middle of one."""
+    out = b""
+    for ch in text:
+        enc = ch.encode("utf-16-be", "replace")
+        if len(out) + len(enc) > max_bytes:
+            break
+        out += enc
+    return out
+
+
 def _set_text(u8: bytearray, files: dict, layout: str, pane: str, text: str) -> None:
     """Write ``text`` into a txt1 pane's existing buffer (never grows the layout)."""
     off, size = files[layout]
@@ -286,8 +294,7 @@ def _set_text(u8: bytearray, files: dict, layout: str, pane: str, text: str) -> 
         if kind == b"txt1" and lyt[p + 0x0C:p + 0x1C].split(b"\0")[0].decode() == pane:
             _len, maxlen = struct.unpack(">HH", lyt[p + 0x4C:p + 0x50])
             toff = struct.unpack(">I", lyt[p + 0x58:p + 0x5C])[0]
-            chars = maxlen // 2 - 1
-            enc = text[:chars].encode("utf-16-be") + b"\0\0"
+            enc = _utf16(text, maxlen - 2) + b"\0\0"
             buf = enc + bytes(maxlen - len(enc))
             a = off + p + toff
             u8[a:a + maxlen] = buf
@@ -355,7 +362,7 @@ def build_gc_banner(title: str, banner: GcBanner | None, *, publisher: str = "",
     new_icon = _imd5_wrap(bytes(raw))
 
     # --- IMET names (sizes are of the uncompressed parts and don't change)
-    name = title[:40].encode("utf-16-be")
+    name = _utf16(title, 80)
     for lang in range(10):
         a = 0x5C + lang * 84
         imet[a:a + 84] = name + bytes(84 - len(name))
@@ -406,7 +413,7 @@ def make_gc_channel(game_path: Path, layout: DriveLayout | Path, out_dir: Path, 
     gct = layout.codes / f"{gid}.gct"
     dol = build_gc_dol(nintendont, rel, gid, base_cfg, f"/{layout.codes.name}/{gid}.gct" if gct.is_file() else None)
     banner = build_gc_banner(title, gb, publisher=publisher, year=year, game_id=gid, synopsis=synopsis)
-    chan = channel_id or gc_channel_id(gid)
+    chan = channel_id or default_channel_id(gid, "gc")
     wad = build_wad(banner, dol, gid, cert_chain=cert_chain, channel_id=chan, ios=IOS58, access_rights=TMD_ACCESS_AHB_DVD)
     out = save_channel(wad, out_dir, title, chan, gid)
     return ChannelInfo(gid, title, chan, "gamecube", out, len(wad))

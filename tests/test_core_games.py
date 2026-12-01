@@ -8,7 +8,7 @@ from rewii.core import forwarder as F
 from rewii.core import games as G
 from rewii.core.config import Settings
 from rewii.core.layout import DriveLayout, game_folder_name, safe_name
-from rewii.core.wbfs import SplitWriter, WbfsPartition, write_iso, write_wbfs
+from rewii.core.wbfs import WbfsPartition, write_wbfs
 
 CERTS = bytes(2560)       # a stand-in certificate chain (the builders only embed it)
 
@@ -36,8 +36,7 @@ def lay(tmp_path):
 
 @pytest.fixture
 def settings(tmp_path):
-    s = Settings(library_dir=str(tmp_path / "lib"))
-    s.ensure_library()
+    s = Settings()
     return s
 
 
@@ -69,9 +68,7 @@ def test_wbfs_roundtrip(wii, tmp_path):
             for s, u in enumerate(used):
                 if u:
                     assert w.read(s * D.WII_SECTOR, D.WII_SECTOR) == d.read(s * D.WII_SECTOR, D.WII_SECTOR)
-            iso = write_iso(w, tmp_path / "back.iso")[0]
-    with D.open_disc(iso) as d2:
-        assert D.read_wii_file(d2, "data.bin") == b"\x5A" * 70000
+            assert D.read_wii_file(w, "data.bin") == b"\x5A" * 70000
 
 
 def test_wbfs_split(wii, tmp_path):
@@ -88,14 +85,6 @@ def test_ciso_reader(wii, tmp_path):
     with D.open_disc(c) as r:
         assert r.format == "CISO"
         assert D.read_wii_file(r, "data.bin") == b"\x5A" * 70000
-
-
-def test_split_writer_part_naming(tmp_path):
-    w = SplitWriter(tmp_path / "a.iso", 10, naming="part")
-    w.write_at(0, b"x" * 25)
-    w.truncate(25)
-    w.close()
-    assert [p.name for p in w.paths] == ["a.iso", "a.part1.iso", "a.part2.iso"]
 
 
 def test_verify(wii, tmp_path):
@@ -204,10 +193,3 @@ def test_splash_fits():
     assert Image.open(io.BytesIO(png)).size == (640, 480)
 
 
-def test_rename_on_drive(wii, lay, tmp_path):
-    d = G.install_game(lay, wii)
-    r = G.rename_game(lay, d, "Other")
-    assert r.path == lay.wbfs / "Other [RTST01]" / "RTST01.wbfs"
-    gc = G.install_game(lay, make_gc_iso(tmp_path / "gc.iso"))
-    r3 = G.rename_game(lay, gc, "GC Renamed")
-    assert r3.path.parent.name == "GC Renamed [GTST01]"

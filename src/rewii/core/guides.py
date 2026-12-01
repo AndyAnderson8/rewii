@@ -25,7 +25,6 @@ class Guide:
     summary: str
     body: str                       # markdown
     prepare: str = ""               # action id the UI can run before the steps
-    consoles: tuple[str, ...] = ("wii", "vwii", "mini", "family")
     essential: bool = False
     link: str = ""
 

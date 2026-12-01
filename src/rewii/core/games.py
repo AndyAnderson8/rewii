@@ -1,14 +1,12 @@
-"""Wii and GameCube game management: the PC library and the Wii's drive.
+"""Wii and GameCube games on the Wii's drive: add, list, check, move, remove.
 
-Library (on the PC):   <library>/Games/Wii/Title [ID].wbfs, <library>/Games/GameCube/Title [ID]/game.iso
-Drive (USB):           wbfs/Title [ID]/ID.wbfs (+.wbf1...), games/Title [ID]/game.iso (+disc2.iso)
+Drive layout:  wbfs/Title [ID]/ID.wbfs (+.wbf1...), games/Title [ID]/game.iso (+disc2.iso)
 """
 from __future__ import annotations
 
-import json
-
 import contextlib
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -20,26 +18,19 @@ from typing import Optional
 from collections.abc import Callable, Iterable, Iterator
 
 from . import config as _config
-from .config import Settings
-from .ids import valid_game_id
-from .disc import (FAT32_SPLIT, GC_DRIVE_EXTS, INCOMPLETE, LIBRARY_EXTS, WII_DRIVE_EXTS, cleanrip_part, NEEDS_CONVERSION, NEEDS_CONVERSION_EXTS, WII_DL_SECTORS,
-                   WII_SECTOR, DiscError, aes_cbc_decrypt, incomplete_reason,
-                   open_disc, parse_header, region_of, sniff_format, split_parts, used_sectors,
-                   wii_partitions, wii_usage_table)
 from . import fileops
-from .fileops import (write_atomic, TEMP_PREFIX as TMP_PREFIX, DriveNotConnected, explain_os_error, is_temp_name,
-                      remove_quietly, rename_path, same_file, same_spelling)
-from .ids import is_disc_id, platform_guess
-from .layout import DriveLayout, game_folder_name, id_from_folder
-from .progress import UNIT_STEPS, CancelToken, ProgressFn, Reporter
-from .wbfs import WbfsPartition, copy_file, write_wbfs
+from .disc import (FAT32_SPLIT, GC_DRIVE_EXTS, INCOMPLETE, NEEDS_CONVERSION, NEEDS_CONVERSION_EXTS, WII_DL_SECTORS,
+                   WII_DRIVE_EXTS, WII_SECTOR, DiscError, WiiPartition, aes_cbc_decrypt, cleanrip_part,
+                   incomplete_reason, open_disc, parse_header, region_of, sniff_format, split_parts, used_sectors,
+                   wii_partitions, wii_usage_table)
 from .errors import ReWiiError
+from .fileops import (TEMP_PREFIX, DriveNotConnected, explain_os_error, is_temp_name, remove_quietly, rename_path,
+                      same_file, same_spelling, write_atomic)
+from .ids import platform_guess, valid_game_id
+from .layout import DriveLayout, game_folder_name, gc_disc_name, id_from_folder
+from .progress import UNIT_STEPS, CancelToken, ProgressFn, Reporter
+from .wbfs import WBFS_SEC_S, WbfsPartition, write_wbfs
 
-#: Formats that must be converted before a console can use them (defined in ``disc``).
-CONVERTIBLE = NEEDS_CONVERSION
-CONVERTIBLE_EXTS = NEEDS_CONVERSION_EXTS
-DRIVE_WII_EXTS = WII_DRIVE_EXTS
-DRIVE_GC_EXTS = GC_DRIVE_EXTS
 UNKNOWN_ID = "??????"             # a game that needs conversion and has no [ID] in its name
 STALE_TMP_AGE = 24 * 3600
 WORK_DIR_NAME = "work"             # under the cache folder: joined / converted images
@@ -72,7 +63,6 @@ class Game:
     path: Path                 # main file
     files: list[Path] = field(default_factory=list)
     size: int = 0
-    location: str = "library"  # "library" | "drive"
     problem: str = ""          # NEEDS_CONVERSION_PROBLEM, MISPLACED or INCOMPLETE_PROBLEM
 
     @property
@@ -81,7 +71,7 @@ class Game:
 
     @property
     def needs_conversion(self) -> bool:
-        return self.fmt in CONVERTIBLE
+        return self.fmt in NEEDS_CONVERSION
 
     @property
     def key(self) -> str:
@@ -99,7 +89,7 @@ def _title(lookup: TitleLookup | None, gid: str, fallback: str) -> str:
     return fallback
 
 
-def identify(path: Path, lookup: TitleLookup | None = None, location: str = "library") -> Optional[Game]:
+def identify(path: Path, lookup: TitleLookup | None = None) -> Optional[Game]:
     """Read a game file's header. Returns None if it isn't a disc image."""
     path = Path(path)
     try:
@@ -111,11 +101,11 @@ def identify(path: Path, lookup: TitleLookup | None = None, location: str = "lib
         size = sum(p.stat().st_size for p in files)
     except OSError:
         return None
-    if fmt in CONVERTIBLE:
+    if fmt in NEEDS_CONVERSION:
         gid = id_from_folder(path.stem) or id_from_folder(path.parent.name) or UNKNOWN_ID
         plat = platform_guess(gid)
         t = _title(lookup, gid, path.stem)
-        return Game(gid, t, path.stem, plat, 0, region_of(gid), fmt, path, files, size, location,
+        return Game(gid, t, path.stem, plat, 0, region_of(gid), fmt, path, files, size,
                     NEEDS_CONVERSION_PROBLEM)
     if fmt not in ("ISO", "WBFS", "CISO"):
         return None
@@ -129,7 +119,7 @@ def identify(path: Path, lookup: TitleLookup | None = None, location: str = "lib
     except (DiscError, OSError):       # includes damaged headers and invalid game IDs
         return None
     return Game(gid, _title(lookup, gid, dt), dt, plat, num, region_of(gid), fmt, path, files, size,
-                location, problem)
+                problem)
 
 
 def _part_gap(path: Path, files: list[Path]) -> bool:
@@ -164,31 +154,10 @@ def _is_stale(p: Path) -> bool:
         return False
 
 
-_SWAP_SUFFIXES = (fileops.PARTIAL_DIR_SUFFIX, fileops.NEW_SUFFIX, fileops.OLD_SUFFIX)
-
-
-def _swap_leftovers(base: Path) -> list[Path]:
-    """Staging/swap leftovers under ``base``; a leftover folder isn't looked into."""
-    out: list[Path] = []
-    if not base.is_dir():
-        return out
-    for dirpath, dirnames, filenames in os.walk(base):
-        keep: list[str] = []
-        for d in dirnames:
-            if d.lower().endswith(_SWAP_SUFFIXES):
-                out.append(Path(dirpath) / d)
-            else:
-                keep.append(d)
-        dirnames[:] = keep
-        out += [Path(dirpath) / f for f in filenames if f.lower().endswith(_SWAP_SUFFIXES)]
-    return out
-
-
-def purge_stale_temp(settings: Settings | None = None, layout: DriveLayout | None = None) -> list[Path]:
+def purge_stale_temp(layout: DriveLayout | None = None) -> list[Path]:
     """Delete what an interrupted copy or conversion left behind, and return what was removed.
 
-    * game staging files (``.rewii-tmp-*``) in the library (``settings``) and in the
-      drive's game folders (``layout``),
+    * game staging files (``.rewii-tmp-*``) in the drive's game folders (``layout``),
     * job folders in the cache's work folder,
 
     but only ones nothing has touched for a day - younger ones may belong to a copy
@@ -196,42 +165,15 @@ def purge_stale_temp(settings: Settings | None = None, layout: DriveLayout | Non
     never deletes anything. The app calls it once at start, ``rewii health`` when run.
     """
     removed: list[Path] = []
-    roots: list[Path] = []
-    if settings is not None:
-        roots += [settings.wii_games_dir, settings.gc_games_dir]
+    stale: list[Path] = []
     if layout is not None and layout.connected():
-        roots += [layout.wbfs, layout.gc_games]
-    for root in roots:
-        try:
-            found = [p for p in root.rglob(TMP_PREFIX + "*") if p.is_file() and not p.is_symlink()]
-        except OSError:
-            continue
-        for p in found:
-            if _is_stale(p):
-                try:
-                    p.unlink()
-                    removed.append(p)
-                except OSError:
-                    pass
-    # library: snapshot/NAND staging folders, save and mod swaps (``*.partial``,
-    # ``*.rewii-new``, ``*.rewii-old``). A ``*.rewii-old`` whose original is missing is
-    # put back instead of deleted - it is the only copy left.
-    if settings is not None:
-        for base in (settings.saves_dir, settings.mods_dir, settings.drive_backups_dir,
-                     settings.nand_backups_dir):
-            for p in _swap_leftovers(base):
-                if fileops.idle_for(p, STALE_TMP_AGE):
-                    try:
-                        if fileops.settle_leftover(p):
-                            removed.append(p)
-                    except OSError:
-                        pass
-    try:
+        for root in (layout.wbfs, layout.gc_games):
+            with contextlib.suppress(OSError):
+                stale += [p for p in root.rglob(TEMP_PREFIX + "*") if p.is_file() and not p.is_symlink()]
+    with contextlib.suppress(OSError):
         work = _config.cache_dir() / WORK_DIR_NAME
-        jobs = list(work.iterdir()) if work.is_dir() else []
-    except OSError:
-        jobs = []
-    for old in jobs:
+        stale += list(work.iterdir()) if work.is_dir() else []
+    for old in stale:
         if _is_stale(old):
             try:
                 shutil.rmtree(old) if old.is_dir() else old.unlink()
@@ -243,8 +185,8 @@ def purge_stale_temp(settings: Settings | None = None, layout: DriveLayout | Non
 
 def scan_drive(layout: DriveLayout, lookup: TitleLookup | None = None) -> list[Game]:
     out: list[Game] = []
-    for p in _iter_images(layout.wbfs, DRIVE_WII_EXTS | CONVERTIBLE_EXTS):
-        g = identify(p, lookup, "drive")
+    for p in _iter_images(layout.wbfs, WII_DRIVE_EXTS | NEEDS_CONVERSION_EXTS):
+        g = identify(p, lookup)
         if not g:
             continue
         _folder_title(g, p)
@@ -252,13 +194,13 @@ def scan_drive(layout: DriveLayout, lookup: TitleLookup | None = None) -> list[G
                 or p.name != f"{g.game_id}{p.suffix.lower()}":
             g.problem = g.problem or MISPLACED
         out.append(g)
-    for p in _iter_images(layout.gc_games, DRIVE_GC_EXTS | CONVERTIBLE_EXTS):
-        g = identify(p, lookup, "drive")
+    for p in _iter_images(layout.gc_games, GC_DRIVE_EXTS | NEEDS_CONVERSION_EXTS):
+        g = identify(p, lookup)
         if not g:
             continue
         _folder_title(g, p)
         # the same rules as health.check_gc_games, so both agree on what is misplaced
-        want = ("game" if g.disc_number == 0 else f"disc{g.disc_number + 1}") + p.suffix.lower()
+        want = gc_disc_name(g.disc_number) + p.suffix.lower()
         if p.parent.parent != layout.gc_games or id_from_folder(p.parent.name) != g.game_id \
                 or p.name != want:
             g.problem = g.problem or MISPLACED
@@ -287,7 +229,7 @@ def estimate_install_size(path: Path, scrub: bool = True) -> int:
     need converting or can't be read)."""
     raw = sum(p.stat().st_size for p in split_parts(path))
     g_fmt = sniff_format(path)
-    if g_fmt in CONVERTIBLE:
+    if g_fmt in NEEDS_CONVERSION:
         from . import convert
         return convert.expected_iso_size(path, g_fmt) or raw * 3
     try:
@@ -296,12 +238,11 @@ def estimate_install_size(path: Path, scrub: bool = True) -> int:
             if plat == "gc":
                 return raw
             used = used_sectors(d, scrub=scrub)
-            blocks = {i * WII_SECTOR // (2 << 20) for i, u in enumerate(used) if u}
-            return (len(blocks) + 1) * (2 << 20)
+            block = 1 << WBFS_SEC_S              # as write_wbfs stores it: whole WBFS blocks + block 0
+            blocks = {i * WII_SECTOR // block for i, u in enumerate(used) if u}
+            return (len(blocks) + 1) * block
     except DiscError:
         return raw
-
-
 
 
 @contextlib.contextmanager
@@ -344,13 +285,12 @@ def _prepare_source(src: Path, tmpdir: Path, rep: Reporter) -> Path:
             _need_work_space(tmpdir, dump.size, "join the dump")
             rep.note(f"Joining CleanRip dump {dump.name}")
             out = tmpdir / "joined.iso"
-            # the redump DAT is only informational; the install doesn't use it
-            res = cleanrip.join_dump(dump, out, rep.fn, rep.cancel, use_dat=False)
+            res = cleanrip.join_dump(dump, out, rep.fn, rep.cancel)
             if res.dumpinfo_match is False:
                 raise GameError(f"{dump.name}: the dump is damaged ({', '.join(res.mismatches)}) - rip it again")
             return out
         fmt = sniff_format(src)
-        if fmt not in CONVERTIBLE:
+        if fmt not in NEEDS_CONVERSION:
             return src
         _need_work_space(tmpdir, convert.expected_iso_size(src, fmt), "convert the game")
         rep.note(f"Converting {src.name} ({fmt}) - this can take a while")
@@ -367,10 +307,7 @@ def _part_targets(files: list[Path], dest_main: Path) -> list[Path]:
     return [dest_main] + [dest_main.with_suffix(p.suffix.lower()) for p in files[1:]]
 
 
-_same_file = same_file
-
-
-def _move_files(files: list[Path], dest_main: Path) -> list[Path]:
+def move_files(files: list[Path], dest_main: Path) -> list[Path]:
     """Move a game's files (main + split parts) to a new main name.
 
     Every target is checked first and a failed move is rolled back, so a game is
@@ -378,7 +315,7 @@ def _move_files(files: list[Path], dest_main: Path) -> list[Path]:
     source (a case-only rename on FAT32/NTFS) is fine."""
     targets = _part_targets(files, dest_main)
     for src, dst in zip(files, targets):
-        if dst.exists() and not _same_file(src, dst):
+        if dst.exists() and not same_file(src, dst):
             raise GameError(f"{dst.name} already exists in {dst.parent.name}")
     made_dir = not dest_main.parent.exists()
     dest_main.parent.mkdir(parents=True, exist_ok=True)
@@ -455,7 +392,7 @@ def _replace_game(old: Optional[Game], swap_in: Callable[[], list[Path]], layout
         _put_back(pairs)
         raise
     remove_quietly([aside for _orig, aside in pairs])
-    if old is not None and not _same_file(old.path.parent, keep):
+    if old is not None and not same_file(old.path.parent, keep):
         _rmdir_if_empty(old.path.parent, layout.wbfs, layout.gc_games, keep)
     return files
 
@@ -463,7 +400,7 @@ def _replace_game(old: Optional[Game], swap_in: Callable[[], list[Path]], layout
 def _rmdir_if_empty(folder: Path, *keep: Path) -> None:
     """Remove a game folder that only has macOS "._" droppings left in it."""
     try:
-        if any(_same_file(folder, k) or folder == k for k in keep):
+        if any(same_file(folder, k) or folder == k for k in keep):
             return
         if not [x for x in folder.iterdir() if not x.name.startswith("._")]:
             shutil.rmtree(folder, ignore_errors=True)
@@ -522,7 +459,7 @@ def install_game(layout: DriveLayout, src: Path, *, title: str | None = None, sc
                 layout.wbfs.mkdir(parents=True, exist_ok=True)
                 with open_disc(real) as d:
                     rep.note(f"Writing {t}")
-                    staged = write_wbfs(d, layout.wbfs / f"{TMP_PREFIX}{info.game_id}.wbfs", scrub=scrub,
+                    staged = write_wbfs(d, layout.wbfs / f"{TEMP_PREFIX}{info.game_id}.wbfs", scrub=scrub,
                                         split=FAT32_SPLIT, progress=progress, cancel=cancel)
                 files = _replace_game(existing, lambda: _replace_files(staged, dest), layout, dest.parent)
             else:
@@ -543,10 +480,10 @@ def install_game(layout: DriveLayout, src: Path, *, title: str | None = None, sc
                     if d1:
                         dest = d1.path.parent / dest.name
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                tmp = dest.with_name(f"{TMP_PREFIX}{dest.name}")
+                tmp = dest.with_name(f"{TEMP_PREFIX}{dest.name}")
                 staged = [tmp]
                 rep.set_total(real.stat().st_size, f"Copying {t}")
-                copy_file(real, tmp, rep=rep)
+                fileops.copy_into(real, tmp, rep, fsync=True)
 
                 def swap_gc() -> list[Path]:
                     tmp.replace(dest)
@@ -563,7 +500,7 @@ def install_game(layout: DriveLayout, src: Path, *, title: str | None = None, sc
         except BaseException:
             remove_quietly(staged)           # no-op for files already moved into place
             raise
-    g = identify(files[0], lookup, "drive")
+    g = identify(files[0], lookup)
     if g is None:
         raise GameError(f"{t} was copied but can't be read back from the drive")
     return g
@@ -587,71 +524,23 @@ def remove_game(layout: DriveLayout, game: Game) -> None:
     _rmdir_if_empty(game.path.parent, layout.wbfs, layout.gc_games, layout.root)
 
 
-def _proper_dest(layout: DriveLayout, g: Game, title: str) -> Path:
-    """Where a drive game's main file belongs in the ReWii layout."""
-    ext = g.path.suffix.lower()
-    if g.is_wii:
-        return layout.wii_game_file(title, g.game_id, ext)
-    return layout.gc_game_file(title, g.game_id, g.disc_number, ".iso" if ext == ".gcm" else ext)
-
-
-def _is_own_folder(folder: Path, container: Path, game: Game) -> bool:
-    """True if ``folder`` is a game folder directly inside ``container`` that holds
-    only this game - i.e. renaming the folder renames this game and nothing else."""
-    if _same_file(folder, container) or not _same_file(folder.parent, container):
-        return False
-    mine = {p.name.lower() for p in (game.files or [game.path])}
-    try:
-        others = [x for x in folder.iterdir() if x.is_file() and x.name.lower() not in mine
-                  and x.suffix.lower() in LIBRARY_EXTS and not x.name.startswith(".")]
-    except OSError:
-        return False
-    for x in others:
-        o = identify(x)
-        if o is not None and o.game_id != game.game_id:
-            return False
-    return True
-
-
-def _rename_folder(folder: Path, new: Path) -> None:
-    if same_spelling(new, folder):
-        return
-    if new.exists() and not _same_file(folder, new):       # same file = case-only rename
-        raise GameError("a folder with that name already exists")
-    rename_path(folder, new)       # also does case-only renames, which FAT32 needs a detour for
-
-
-def _check_renamable(game: Game) -> None:
-    if game.game_id == UNKNOWN_ID or game.needs_conversion or not is_disc_id(game.game_id):
-        raise GameError("this game has no readable game ID yet - convert it first, then rename it")
-
-
-def rename_game(layout: DriveLayout, game: Game, new_title: str) -> Game:
-    """Rename a drive game's ``Title [ID]`` folder (the title USB Loader GX shows
-    comes from GameTDB, not this).
-
-    Only a folder that belongs to this game alone is renamed. A game lying loose
-    in ``wbfs/`` or ``games/``, or sharing a folder with other games, is moved
-    into its own properly named folder instead - the container is never renamed."""
-    if game.location != "drive":
-        raise GameError("only drive games can be renamed here")
-    _check_renamable(game)
-    folder = game.path.parent
-    container = next((c for c in (layout.wbfs, layout.gc_games)
-                      if _same_file(folder, c) or _same_file(folder.parent, c)), None)
-    if container is not None and _is_own_folder(folder, container, game):
-        new = folder.with_name(game_folder_name(new_title, game.game_id))
-        _rename_folder(folder, new)
-        path = new / game.path.name
-    else:
-        path = _proper_dest(layout, game, new_title)
-        _move_files(game.files or [game.path], path)
-        _rmdir_if_empty(folder, layout.wbfs, layout.gc_games, layout.root)
-    g = identify(path, None, "drive")
-    if g is None:
-        raise GameError("the game could not be read after renaming")
-    g.title = new_title
-    return g
+def game_dest(layout: DriveLayout, src: Path, game_id: str, is_wii: bool, disc_number: int,
+              title: str) -> Path:
+    """Where a drive game's main file ``src`` belongs in the ReWii layout. A game already
+    in a folder named for it keeps that folder (only the file name is put right), and a
+    GameCube disc joins the folder its game already has, whatever title that is under."""
+    ext = src.suffix.lower()
+    container = layout.wbfs if is_wii else layout.gc_games
+    name = (game_id if is_wii else gc_disc_name(disc_number)) + ext
+    folder = src.parent
+    if folder.parent == container and id_from_folder(folder.name) == game_id:
+        return folder / name
+    if not is_wii:
+        with contextlib.suppress(OSError):
+            for d in sorted(x for x in container.iterdir() if x.is_dir()):
+                if id_from_folder(d.name) == game_id:
+                    return d / name
+    return container / game_folder_name(title, game_id) / name
 
 
 def normalize_drive(layout: DriveLayout, lookup: TitleLookup | None = None,
@@ -662,13 +551,10 @@ def normalize_drive(layout: DriveLayout, lookup: TitleLookup | None = None,
     rep = Reporter(progress, cancel, total=len(games), unit=UNIT_STEPS)
     for g in games:
         rep.check()
-        dest = _proper_dest(layout, g, g.title)
+        dest = game_dest(layout, g.path, g.game_id, g.is_wii, g.disc_number, g.title)
         old_folder = g.path.parent
         try:
-            # a name that differs only in case is the same file on FAT32: that is a rename
-            if dest.exists() and not _same_file(g.path, dest):
-                raise GameError(f"{dest} already exists")
-            _move_files(g.files or [g.path], dest)
+            move_files(g.files or [g.path], dest)
         except (GameError, OSError) as e:
             msgs.append(f"skipped {g.path.name}: {explain_os_error(e, layout.root)}")
             rep.advance(1)
@@ -768,18 +654,25 @@ def verify_game(path: Path, progress: ProgressFn | None = None,
             return VerifyResult(False, message=str(e))
         if not parts:
             return VerifyResult(False, message="no readable partitions")
-        todo = []
-        for p in parts:
-            first = p.data_offset // WII_SECTOR
-            n = max(0, min((p.data_size + WII_SECTOR - 1) // WII_SECTOR, WII_DL_SECTORS - first))
-            for i in range(n):
-                needed = table[first + i]
-                if needed or d.sector_present(first + i):
-                    todo.append((p, i, needed))
-        rep.set_total(len(todo), "Verifying", unit=UNIT_STEPS)
+        def clusters() -> Iterator[tuple[WiiPartition, int, int]]:
+            """(partition, cluster number in it, does the game need it) for every cluster to
+            look at. Generated, never stored: a disc has up to 290,000 of them."""
+            for p in parts:
+                first = p.data_offset // WII_SECTOR
+                n = max(0, min((p.data_size + WII_SECTOR - 1) // WII_SECTOR, WII_DL_SECTORS - first))
+                for i in range(n):
+                    needed = table[first + i]
+                    if needed or d.sector_present(first + i):
+                        yield p, i, needed
+
+        total = 0
+        for total, _ in enumerate(clusters(), 1):
+            if total % 4096 == 0:
+                rep.check()
+        rep.set_total(total, "Verifying", unit=UNIT_STEPS)
         bad = checked = lost = 0
-        for k, (p, i, needed) in enumerate(todo, 1):
-            if k % 64 == 0 or k == len(todo):
+        for k, (p, i, needed) in enumerate(clusters(), 1):
+            if k % 64 == 0 or k == total:
                 rep.update(k)                   # also checks for cancel
             off = p.data_offset + i * WII_SECTOR
             if needed and (d.missing(off, WII_SECTOR) or not d.sector_present(off // WII_SECTOR)):
@@ -862,10 +755,10 @@ def migrate_wbfs_partition(source: Path, layout: DriveLayout | None = None,
             jobs: list[tuple[str, Path, Path, Path, int | None]] = []
             if layout is not None and pg.game_id not in on_drive:
                 jobs.append(("drive", layout.root, layout.wii_game_file(title, pg.game_id),
-                             layout.wbfs / f"{TMP_PREFIX}{pg.game_id}.wbfs", FAT32_SPLIT))
+                             layout.wbfs / f"{TEMP_PREFIX}{pg.game_id}.wbfs", FAT32_SPLIT))
             if out_dir is not None:
                 dest = Path(out_dir) / f"{game_folder_name(title, pg.game_id)}.wbfs"
-                jobs.append(("folder", Path(out_dir), dest, dest.with_name(TMP_PREFIX + dest.name), None))
+                jobs.append(("folder", Path(out_dir), dest, dest.with_name(TEMP_PREFIX + dest.name), None))
             if jobs and _cut_off(part, pg.slot):
                 # readers give zeros past the end, which would otherwise surface as a
                 # baffling "no Wii/GameCube magic" (or be copied as a broken game)

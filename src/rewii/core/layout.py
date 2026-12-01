@@ -30,6 +30,12 @@ def game_folder_name(title: str, game_id: str) -> str:
     return f"{safe_name(title)} [{game_id}]"
 
 
+def gc_disc_name(disc_number: int) -> str:
+    """A GameCube disc's file name (without extension) in its game folder: Nintendont
+    wants ``game`` for the first disc and ``disc2`` for the second."""
+    return "game" if disc_number == 0 else f"disc{disc_number + 1}"
+
+
 def id_from_folder(name: str) -> str | None:
     """The disc ID in a ``Title [GAMEID]`` folder name (see :mod:`rewii.core.ids`)."""
     return id_in_brackets(name)
@@ -42,7 +48,6 @@ WBFS_DIR = "wbfs"                 # Wii games
 GC_GAMES_DIR = "games"            # GameCube games (Nintendont)
 WAD_DIR = "wad"
 REWII_DIR = "rewii"               # ReWii's own records
-THEMES_DIR = "themes"
 BOOTMII_DIR = "bootmii"
 RIIVOLUTION_DIR = "riivolution"
 #: The folders that hold games (what "back up without games" leaves out).
@@ -98,8 +103,7 @@ class DriveLayout:
         return self.gc_games / game_folder_name(title, game_id)
 
     def gc_game_file(self, title: str, game_id: str, disc: int = 0, ext: str = ".iso") -> Path:
-        name = "game" if disc == 0 else f"disc{disc + 1}"
-        return self.gc_game_dir(title, game_id) / f"{name}{ext}"
+        return self.gc_game_dir(title, game_id) / f"{gc_disc_name(disc)}{ext}"
 
     # USB Loader GX
     @property
@@ -190,22 +194,6 @@ class DriveLayout:
     @property
     def riivolution(self) -> Path:
         return self.root / RIIVOLUTION_DIR
-
-    @property
-    def themes(self) -> Path:         # csm-installer
-        return self.root / THEMES_DIR
-
-    @property
-    def bootmii(self) -> Path:
-        return self.root / BOOTMII_DIR
-
-    @property
-    def bootmii_ini(self) -> Path:
-        return self.bootmii / "bootmii.ini"
-
-    @property
-    def nand_dumps(self) -> Path:     # nanddumper@ios output
-        return self.root / "wii" / "backups"
 
     # ReWii's own folder on the drive
     @property

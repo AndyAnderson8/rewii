@@ -139,6 +139,31 @@ def test_not_a_wad(tmp_path):
         W.inspect_wad(p)
 
 
+def test_a_huge_file_called_wad_is_not_loaded(tmp_path, monkeypatch):
+    """The size is checked before the file is read into memory."""
+    p = write_wad(tmp_path)
+    monkeypatch.setattr(W, "MAX_WAD_BYTES", p.stat().st_size - 1)
+    monkeypatch.setattr(W, "load_title", lambda data: pytest.fail("the file was loaded"))
+    with pytest.raises(W.WadError, match="too large"):
+        W.inspect_wad(p)
+    assert W.scan_wads(tmp_path).wads == [] and len(W.scan_wads(tmp_path).errors) == 1
+
+
+def test_a_ticket_for_another_title_is_blocked(tmp_path):
+    """A "WiiWare" WAD carrying a Wii Menu ticket: the rules look at the TMD, the Wii at the ticket."""
+    t = make_title(fakesign=False)                           # TMD says WiiWare WAAA
+    t.load_ticket(make_ticket("0000000100000002", bytes(range(16))))
+    t.fakesign()
+    p = tmp_path / "sneaky.wad"
+    p.write_bytes(t.dump_wad())
+    info = W.inspect_wad(p, verify_hashes=False)
+    assert info.title_type != W.T_SYSTEM_MENU and not info.ticket_matches
+    assert _blocking(info, WII_US) == ["ticket_mismatch"]
+    with pytest.raises(W.Refused, match="different title"):
+        W.ensure_allowed(info, WII_US)
+    assert W.inspect_wad(write_wad(tmp_path)).ticket_matches
+
+
 @pytest.mark.parametrize("tid,expected", [
     ("0000000100000001", W.T_BOOT2), ("0000000100000002", W.T_SYSTEM_MENU),
     ("000000010000003a", W.T_IOS), ("0000000100000100", W.T_BC), ("0000000100000101", W.T_MIOS),
@@ -282,7 +307,7 @@ def test_ensure_allowed_verifies_unchecked_wads(tmp_path):
 def test_ios_rules(tmp_path):
     ios = W.inspect_wad(write_wad(tmp_path, "ios.wad", tid="0000000100000026", ios=0, region=3,
                                   name=None))
-    assert ios.title_type == W.T_IOS and ios.name == "IOS38" and ios.ios_slot == 38
+    assert ios.title_type == W.T_IOS and ios.name == "IOS38"
     assert ios.region == "World" and ios.required_ios == 0
     assert not W.is_blocked(W.classify_risk(ios, WII_US))
     assert W.is_blocked(W.classify_risk(ios, VWII_US))       # Wii IOS on vWii
@@ -371,16 +396,6 @@ def test_stage_cancel(tmp_path):
     with pytest.raises(Cancelled):
         W.stage_wads(layout, [write_wad(tmp_path)], cancel=tok, settings=WII_US)
     assert not list(layout.wad.glob("*.wad"))
-
-
-# --------------------------------------------------------------------------- pack / unpack
-
-
-def test_region_changed_korean_console_never_gets_a_system_menu(tmp_path, nintendo_signed):
-    sm_u = _sm(tmp_path, 513)
-    flagged = Settings(console_type="wii", console_region="NTSC-U", korean_region_changed=True)
-    assert "korean_region_changed" in _blocking(sm_u, flagged)
-    assert "korean_region_changed" not in _blocking(sm_u, WII_US)
 
 
 def test_forwarder_game_id_is_lazy_and_cached(tmp_path, monkeypatch):

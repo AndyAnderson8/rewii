@@ -18,7 +18,6 @@ from ..core.layout import DriveLayout
 from .widgets import JobBar
 
 if TYPE_CHECKING:
-    from ..core.drives import Drive
     from ..core.gametdb import GameInfo, TitleDB
     from .base import Pane
 
@@ -41,10 +40,9 @@ SECTIONS = [
 def _make_pane(key: str) -> Pane:
     from .panes import backups, drive, games, guides, home, homebrew, mods, saves, settings
     return {
-        "home": home.HomePane, "drive": drive.DrivePane, "games": games.GamesPane, "cheats": mods.CheatsPane, "mods": mods.ModsPane,
-        "homebrew": homebrew.HomebrewPane,
-        "saves": saves.SavesPane, "backups": backups.BackupsPane,
-        "guides": guides.GuidesPane, "settings": settings.SettingsPane,
+        "home": home.HomePane, "drive": drive.DrivePane, "games": games.GamesPane, "saves": saves.SavesPane,
+        "cheats": mods.CheatsPane, "mods": mods.ModsPane, "homebrew": homebrew.HomebrewPane,
+        "backups": backups.BackupsPane, "guides": guides.GuidesPane, "settings": settings.SettingsPane,
     }[key](id=key)
 
 
@@ -72,7 +70,6 @@ class ReWiiApp(App):
         super().__init__()
         self.settings = settings or Settings.load()
         self.drive_layout: Optional[DriveLayout] = None
-        self.drive_info: Optional[Drive] = None
         self._titles: Optional[TitleDB] = None
         self.startup_problems: list[str] = []
         self.update_info: object = None        # a newer release found at start (core.update.UpdateInfo)
@@ -122,17 +119,31 @@ class ReWiiApp(App):
 
     @work(exclusive=True, group="quit")
     async def _quit_while_busy(self) -> None:
-        """Quitting while a job runs would cut it off: ask first, and cancel it."""
+        """Quitting while a job runs would cut it off mid-file: ask first, then wait until
+        the job has really stopped (and cleaned up after itself) before closing."""
+        import asyncio
         from .widgets import Confirm
         bar = self.job_bar
         if bar.busy:
-            ok = await self.push_screen_wait(Confirm(
-                "Stop and quit?", f"“{bar.title_text}” is still running. Stop it and quit? (Nothing is "
-                "left half-copied: an unfinished copy is cleaned up.)", yes="Stop and quit", no="Keep going"))
-            if ok is not True:
-                return
-            if bar.token is not None:
-                bar.token.cancel()
+            if bar.cancellable:
+                ok = await self.push_screen_wait(Confirm(
+                    "Stop and quit?", f"“{bar.title_text}” is still running. Stop it and quit? What it has "
+                    "finished is kept; the item it is working on is undone.", yes="Stop and quit", no="Keep going"))
+                if ok is not True:
+                    return
+                bar.cancel()
+            else:
+                ok = await self.push_screen_wait(Confirm(
+                    "Quit when it's done?", f"“{bar.title_text}” can't be stopped part-way. ReWii will quit as "
+                    "soon as it has finished.", yes="Quit when done", no="Keep going"))
+                if ok is not True:
+                    return
+            self.notify("Finishing up…")
+            try:
+                # a cancelled job stops after its current step; don't hang on one that can't
+                await asyncio.wait_for(bar.wait(), 60 if bar.cancellable else None)
+            except asyncio.TimeoutError:
+                pass
         self.exit()
 
     def pane(self, key: str) -> Pane:
@@ -165,21 +176,20 @@ class ReWiiApp(App):
         self.call_after_refresh(pane.focus_main)
 
     def show_guide(self, guide_id: str) -> None:
-        """Open the Guides section with this guide showing (the "How do I…?" buttons, SysCheck)."""
+        """Open the Guides section with this guide showing (the "How do I…?" buttons)."""
         from .panes.guides import GuidesPane
         self.action_section("guides")
         self.query_one("#guides", GuidesPane).show_guide(guide_id)
 
     def action_reload(self) -> None:
+        """F5: read the section again - and, where it shows downloaded lists, fetch those again."""
         sw = self.query_one(ContentSwitcher)
         if sw.current:
-            pane = self.pane(sw.current)
-            getattr(pane, "refresh_data", pane.reload)()
+            self.pane(sw.current).refresh_data()
 
     # ------------------------------------------------------------------ state
-    def set_drive(self, root: Path | None, info: Optional[Drive] = None) -> None:
+    def set_drive(self, root: Path | None) -> None:
         self.drive_layout = DriveLayout(root) if root else None
-        self.drive_info = info
         self.settings.last_drive = str(root) if root else ""
         self.save_settings()
         self._update_subtitle()
@@ -223,7 +233,7 @@ class ReWiiApp(App):
         (listing games no longer does this as a side effect)."""
         try:
             from ..core.games import purge_stale_temp
-            removed = purge_stale_temp(self.settings, self.drive_layout)
+            removed = purge_stale_temp(self.drive_layout)
             if removed:
                 log.info("removed %d leftover temporary file(s): %s", len(removed), ", ".join(map(str, removed)))
         except Exception as e:  # noqa: BLE001 - housekeeping must never stop the app

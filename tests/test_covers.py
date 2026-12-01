@@ -203,3 +203,23 @@ def test_missing_covers_are_asked_again_after_a_week(tmp_path, cache, monkeypatc
     monkeypatch.setattr(covers.time, "time", lambda: real() + covers.MISSING_RECHECK_SECONDS + 60)
     rep = covers.fetch_covers(lay, ["RMCE01"], ["cover"], Settings(), wiiflow=False)
     assert rep.results["RMCE01"]["cover"] == "ok"
+
+
+def test_offline_stops_asking_after_the_first_failure(tmp_path, cache):
+    """No connection: one request per worker at most, not every region of every cover."""
+    lay = DriveLayout(tmp_path / "usb")
+    lay.root.mkdir(parents=True)
+    calls: list[str] = []
+
+    def boom(req):
+        calls.append(str(req.url))
+        raise httpx.ConnectTimeout("timed out")
+    net.set_client(httpx.Client(transport=httpx.MockTransport(boom)))
+    with pytest.raises(net.Unreachable):
+        covers.download_cover("RMCE01", "cover")
+    assert len(calls) == 1
+    calls.clear()
+    ids = [f"R{i:02d}E01" for i in range(30)]
+    rep = covers.fetch_covers(lay, ids, ["cover", "cover3D"], Settings(), wiiflow=False, workers=4)
+    assert rep.count("error") == 60 and len(calls) <= 4
+    assert "internet" in next(iter(rep.errors.values()))

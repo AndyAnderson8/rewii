@@ -4,13 +4,12 @@ from __future__ import annotations
 from typing import Any
 from collections.abc import Callable
 
-from textual import work
 from textual.app import ComposeResult
 from textual.containers import Horizontal, VerticalScroll
 from textual.widgets import Button, Label, Markdown
 
 from ... import __version__
-from ..base import Pane
+from ..base import Pane, action
 
 WELCOME = """\
 **ReWii** manages everything on the computer side of a softmodded Wii
@@ -62,7 +61,7 @@ class HomePane(Pane):
             return lambda: self.rapp.action_section(key)
         return {f"go-{k}": go(k) for k in ("drive", "games", "homebrew", "backups", "guides")}
 
-    @work(exclusive=True, group="home")
+    @action("home")
     async def first_run(self) -> None:
         s = self.settings
         await self.message(

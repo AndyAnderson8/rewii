@@ -57,8 +57,10 @@ def fake_tool(tmp_path, monkeypatch):
     p.parent.mkdir()
     p.write_text(FAKE_TOOL.format(python=sys.executable, header=gc_header(), size=OUT_SIZE))
     p.chmod(0o755)
-    # the cached tool is only run if it matches the digest recorded when it was downloaded
-    convert._digest_file(p).write_text(hashlib.sha256(p.read_bytes()).hexdigest())
+    # the cached tool is only run if it matches the digest pinned for this computer
+    monkeypatch.setitem(convert.NOD_ASSETS, convert.host_platform(),
+                        ("nodtool-fake", hashlib.sha256(p.read_bytes()).hexdigest()))
+    convert._verified.clear()
     monkeypatch.setattr(convert, "cached_tool_path", lambda: p)
     monkeypatch.setattr(convert, "POLL", 0.05)
     return p
@@ -121,13 +123,6 @@ def test_wdf_needs_wit(tmp_path, monkeypatch):
         convert.to_iso(p, tmp_path / "g.iso")
 
 
-def test_plain_iso_is_copied(tmp_path):
-    src = tmp_path / "a.iso"
-    src.write_bytes(gc_header() + bytes(5000))
-    out = convert.to_iso(src, tmp_path / "b.iso")
-    assert out.read_bytes() == src.read_bytes()
-
-
 def test_unknown_file(tmp_path):
     p = tmp_path / "x.bin"
     p.write_bytes(b"\x00" * 100)
@@ -175,14 +170,14 @@ def test_ensure_tool_download(tmp_path, monkeypatch):
     net.set_client(httpx.Client(transport=httpx.MockTransport(handler)))
     try:
         monkeypatch.setitem(convert.NOD_ASSETS, ("linux", "x86_64"), ("nodtool-linux-x86_64", "0" * 64))
-        assert not convert.tool_available()
+        assert convert.find_tool("RVZ") is None
         with pytest.raises(convert.ConvertError, match="checksum"):
             convert.ensure_tool()
-        assert not convert.tool_available() and list(tmp_path.iterdir()) == []
+        assert convert.find_tool("RVZ") is None and list(tmp_path.iterdir()) == []
         monkeypatch.setitem(convert.NOD_ASSETS, ("linux", "x86_64"), ("nodtool-linux-x86_64", good))
         p = convert.ensure_tool()
         assert p.read_bytes() == blob and os.access(p, os.X_OK)
-        assert convert.tool_available()
+        assert convert.find_tool("RVZ").path == p
         assert seen[-1].endswith(f"/{convert.NOD_VERSION}/nodtool-linux-x86_64")
         n = len(seen)
         assert convert.ensure_tool() == p and len(seen) == n   # cached, no download

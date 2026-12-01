@@ -19,7 +19,6 @@ WiiLink WFC is *not* offered by the loader; the guide uses the separate
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Optional, Union
 from collections.abc import Mapping
 
@@ -41,33 +40,6 @@ class OnlineError(ReWiiError, ValueError):
 class UnsupportedServer(OnlineError):
     """The requested online service can't be set through the loader."""
 
-
-@dataclass(frozen=True)
-class GxOption:
-    """A GXGlobal.cfg key ReWii knows (verified in CSettings.cpp)."""
-
-    key: str
-    label: str
-    choices: Optional[dict[str, str]] = None   # value -> label; None = free text
-    default: str = ""
-
-
-#: Small, verified set of settings ReWii's settings screen may edit.
-GX_OPTIONS: dict[str, GxOption] = {o.key: o for o in [
-    GxOption("PrivateServer", "Online play server",
-             {"0": "Off", "1": "NoSSL only", "2": "Wiimmfi", "3": "AltWFC", "4": "Custom"}, "0"),
-    GxOption("CustomAddress", "Custom server address", None, "wiimmfi.de"),
-    GxOption("BannerAnimStart", "Start banner animation",
-             {"0": "When zooming in", "1": "After zooming in"}, "0"),
-    GxOption("GameCubeMode", "GameCube loader",
-             {"0": "MIOS (disc only)", "1": "Devolution", "2": "Nintendont"}, "2"),
-    GxOption("NINLoaderPath", "Nintendont folder", None, "usb1:/apps/nintendont/"),
-    GxOption("GameCubePath", "GameCube games folder (USB)", None, "usb1:/games/"),
-    GxOption("language", "Game language",
-             {"0": "Japanese", "1": "English", "2": "German", "3": "French", "4": "Spanish",
-              "5": "Italian", "6": "Dutch", "7": "Simplified Chinese", "8": "Traditional Chinese",
-              "9": "Korean", "10": "Console default"}, "10"),
-]}
 
 Value = Union[str, int, None]
 

@@ -29,7 +29,7 @@ CHUNK = 4 * 1024 * 1024
 #: A FILE that is still being written: ``<final name>.rewii-part`` next to its final name
 #: (see :func:`part_path`, :func:`write_atomic`, :func:`copy_atomic`).
 PART_SUFFIX = ".rewii-part"
-#: A FOLDER that is still being filled (a snapshot, a NAND archive): ``<name>.partial``.
+#: A FOLDER that is still being filled (a drive backup): ``<name>.partial``.
 PARTIAL_DIR_SUFFIX = ".partial"
 #: The two names used while a finished file/folder is swapped in for an existing one.
 NEW_SUFFIX, OLD_SUFFIX = ".rewii-new", ".rewii-old"
@@ -81,6 +81,21 @@ def is_reserved_name(part: str) -> bool:
     """True for Windows device names (``CON``, ``nul.txt``, ``COM1`` ...), which can't be
     file or folder names there - so they must never be put on a FAT32 drive."""
     return _RESERVED.match(part.split(".", 1)[0].rstrip(" ")) is not None
+
+
+def align(n: int, to: int) -> int:
+    """``n`` rounded up to a multiple of ``to`` (padding in WADs, discs and save files)."""
+    return (n + to - 1) // to * to
+
+
+def user_path(text: str) -> Path:
+    """The path a user typed, with ``~`` expanded. An unknown ``~user`` is left as it is
+    (``Path.expanduser`` raises for it) and simply won't exist."""
+    p = Path(text)
+    try:
+        return p.expanduser()
+    except RuntimeError:
+        return p
 
 
 def same_content(a: Path, b: Path) -> bool:

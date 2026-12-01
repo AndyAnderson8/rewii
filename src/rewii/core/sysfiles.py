@@ -7,19 +7,17 @@ Downloads are pinned by SHA-256 where the file never changes.
 from __future__ import annotations
 
 import hashlib
-import io
-import zipfile
 from pathlib import Path
 
-from . import net
-from . import config
+from . import archive, config, net
+from .errors import ReWiiError
 from .layout import APPS_DIR, DriveLayout
 from .progress import CancelToken, ProgressFn
-from .errors import ReWiiError
 
 D2XL_MINI_URL = "https://wii.hacks.guide/assets/files/d2xl-cios-installer-mini.zip"
 D2XL_MINI_SHA256 = "c63659112453c6b2d8383d3bdeca5ad60c400781e571d9c32016528b594ab934"
-
+D2XL_MINI_FOLDER = "d2x-cios-installer-mini"
+MAX_BYTES = 64 * 1024 * 1024          # far more than the installer's zip
 
 
 class SysFileError(ReWiiError):
@@ -27,43 +25,26 @@ class SysFileError(ReWiiError):
 
 
 def _fetch_pinned(url: str, sha256: str, name: str, progress: ProgressFn | None,
-                  cancel: CancelToken | None) -> bytes:
+                  cancel: CancelToken | None) -> Path:
+    """The file at ``url`` in the cache, downloaded unless a copy with the right hash is there."""
     p = config.cache_dir() / "sysfiles" / name
     if p.is_file() and hashlib.sha256(p.read_bytes()).hexdigest() == sha256:
-        return p.read_bytes()
+        return p
     try:
-        net.download(url, p, sha256=sha256, progress=progress, cancel=cancel)
+        return net.download(url, p, sha256=sha256, progress=progress, cancel=cancel, max_bytes=MAX_BYTES)
     except net.ChecksumMismatch:
         raise SysFileError(f"{name}: the download doesn't match the known file - not using it") from None
-    return p.read_bytes()
-
-
-# --------------------------------------------------------------------------- HackMii
-HACKMII_META = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<app version="1">
-  <name>HackMii Installer</name>
-  <coder>Team Twiizers</coder>
-  <version>1.2</version>
-  <short_description>Install/update the Homebrew Channel and BootMii</short_description>
-  <long_description>Staged by ReWii. Use it to update or reinstall the Homebrew Channel, or to install/remove BootMii.</long_description>
-  <ahb_access/>
-</app>
-"""
 
 
 def stage_d2xl_mini(layout: DriveLayout, progress: ProgressFn | None = None,
                     cancel: CancelToken | None = None) -> Path:
     """Put the Wii mini d2xl cIOS installer in apps/ (from wii.hacks.guide)."""
     layout.require_root()
-    data = _fetch_pinned(D2XL_MINI_URL, D2XL_MINI_SHA256, "d2xl-cios-installer-mini.zip", progress, cancel)
-    root = layout.require_root().resolve()
-    with zipfile.ZipFile(io.BytesIO(data)) as zf:
-        for info in zf.infolist():
-            if info.is_dir():
-                continue
-            target = (layout.root / info.filename).resolve()
-            if root not in target.parents or not info.filename.startswith(APPS_DIR + "/"):
-                raise SysFileError("unexpected file in the d2xl zip")
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(zf.read(info))
-    return layout.app_dir("d2x-cios-installer-mini")
+    zpath = _fetch_pinned(D2XL_MINI_URL, D2XL_MINI_SHA256, "d2xl-cios-installer-mini.zip", progress, cancel)
+    try:
+        res = archive.extract_zip(zpath, layout.root, cancel=cancel)
+    except archive.ArchiveError as e:
+        raise SysFileError(f"the d2xl installer's zip can't be used ({e})") from e
+    if not all(p.relative_to(layout.root.resolve()).parts[0].lower() == APPS_DIR for p in res.written):
+        raise SysFileError("unexpected file in the d2xl zip")
+    return layout.app_dir(D2XL_MINI_FOLDER)

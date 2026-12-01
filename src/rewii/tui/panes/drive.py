@@ -10,26 +10,24 @@ from textual import on, work
 from textual.app import ComposeResult
 from textual.containers import Horizontal
 from rich.text import Text
-from textual.widgets import Button, DataTable, Label, ListItem, ListView, Static
+from textual.widgets import Button, Label, ListItem, ListView, Static
 
 from ...core import drives as DR
 from ...core import formatting as FM
 from ...core import health as H
-from ...core.findings import Fix
-from ...core.findings import Severity
-from ..base import FAILED, Pane, severity_icon
-from ..widgets import MarkTable, cursor_key, human_size
+from ...core.findings import Fix, Severity
+from ...core.layout import DriveLayout
+from ..base import FAILED, SEVERITY_STYLE, SEVERITY_WORD, Pane, action, severity_icon
+from ..widgets import MarkTable, human_size
 
 #: Fixes that need more than one click (a question, a download, formatting) - see ``action_fix``.
 ELSEWHERE_FIXES = {Fix.FORMAT_DRIVE, Fix.INSTALL_STARTER_APPS, Fix.CONVERT_GAME, Fix.REBUILD_GC_CHANNELS,
                    Fix.DOWNLOAD_COVERS}
-SEVERITY_STYLE = {Severity.ERROR: "bold red", Severity.WARNING: "bold yellow", Severity.INFO: "bold cyan"}
-SEVERITY_WORD = {Severity.ERROR: "Problem", Severity.WARNING: "Warning", Severity.INFO: "Note"}
 
 
 def needs_format(d: DR.Drive) -> bool:
-    """The Wii can't use this drive as it is: not FAT32 (or not readable at all), or GPT."""
-    return not d.mount_point or d.filesystem != DR.FAT32 or d.partition_style == "GPT"
+    """The Wii can't use this drive as it is: not FAT32, or GPT."""
+    return d.filesystem != DR.FAT32 or d.partition_style == "GPT"
 
 
 #: What each problem's button says: the fix, in a word or two.
@@ -70,7 +68,7 @@ class DrivePane(Pane):
     DrivePane #findings Horizontal { height: auto; }
     DrivePane #findings .icon { width: 2; }
     DrivePane #findings .text { width: 1fr; height: auto; }
-    DrivePane #findings .fixbtn { height: 1; border: none; min-width: 16; margin-left: 2; }
+    DrivePane #findings .fixbtn { min-width: 16; margin-left: 2; }
     DrivePane #checked { width: 1fr; height: auto; margin-top: 1; }
     """
 
@@ -95,7 +93,9 @@ class DrivePane(Pane):
         self.set_interval(4, self._watch)      # notice drives being plugged in or out
 
     def _watch(self) -> None:
-        if self.display and self.is_on_screen and not self.app.screen.is_modal:
+        # not while a scan is still going (a slow one would be thrown away and started again
+        # every time), and not behind a dialog
+        if self.display and self.is_on_screen and not self.app.screen.is_modal and not self.working("drv-scan"):
             self._scan()
 
     def reload(self) -> None:
@@ -140,7 +140,7 @@ class DrivePane(Pane):
 
     def _cur_drive(self) -> DR.Drive | None:
         """The drive highlighted in the list."""
-        key = cursor_key(self.query_one("#drives", DataTable))
+        key = self.query_one("#drives", MarkTable).current_key()
         return next((d for d in self.drives if d.id == key), None)
 
     def _current_listed(self) -> DR.Drive | None:
@@ -164,16 +164,15 @@ class DrivePane(Pane):
     def button_actions(self) -> dict[str, Callable[[], Any]]:
         return {"use": self.action_use, "rescan": self.reload}
 
-    @work(exclusive=True, group="drv")
+    @action("drv")
     async def action_use(self) -> None:
         d = self._cur_drive()
         if not d:
             self.app.notify("Plug in the Wii's USB drive and highlight it in the list", severity="warning")
             return
         if needs_format(d):
-            what = ("The computer can't open this drive" if not d.mount_point else
-                    f"This drive uses {d.filesystem or 'a format'}" + (" with GPT partitions"
-                                                                       if d.partition_style == "GPT" else ""))
+            what = ("The computer can't read this drive" if d.filesystem in ("", DR.UNKNOWN) else
+                    f"This drive uses {d.filesystem}" + (" with GPT partitions" if d.partition_style == "GPT" else ""))
             body = (f"{what}, which the Wii can't use well. Formatting it as FAT32 fixes that - "
                     "and erases everything on it.")
             if not d.mount_point:
@@ -187,18 +186,36 @@ class DrivePane(Pane):
             if ch == "a":
                 await self._format(d)
                 return
+        if not d.mount_point:
+            # a good FAT32 drive the computer just hasn't opened: open it, don't offer to erase it
+            await asyncio.to_thread(FM.mount_volume, d)
+            opened = await self._find_mounted(d, tries=4)
+            if opened is None:
+                await self.message("The drive isn't open yet", "This drive is fine for the Wii, but the computer "
+                                   "hasn't opened (mounted) it. Open it in your file manager, or unplug it and "
+                                   "plug it back in, then press Rescan.")
+                return
+            d = opened
         assert d.mount_point
-        self.rapp.set_drive(Path(d.mount_point), d)
+        self.rapp.set_drive(Path(d.mount_point))
         self.reload()
         await self._offer_setup()
+
+    async def _find_mounted(self, d: DR.Drive, tries: int = 10) -> DR.Drive | None:
+        """The drive at ``d``'s device once the computer has mounted it (None if it doesn't)."""
+        for _ in range(tries):
+            for x in await asyncio.to_thread(DR.list_drives):
+                if x.device == d.device and x.mount_point:
+                    return x
+            await asyncio.sleep(0.5)
+        return None
 
     async def _offer_setup(self) -> None:
         """A drive without the Wii's essential apps: offer to install them."""
         lay = self.live_layout
         if lay is None:
             return
-        from ...core import health as H2
-        missing = await self.bg("Looking at the drive", lambda: [f for f in H2.check_apps(lay)
+        missing = await self.bg("Looking at the drive", lambda: [f for f in H.check_apps(lay)
                                                                  if f.fix_id == Fix.INSTALL_STARTER_APPS])
         if missing is not FAILED and missing and await self.confirm(
                 "Set up the drive?", "This drive doesn't have the apps the Wii needs yet (USB Loader GX, "
@@ -208,18 +225,15 @@ class DrivePane(Pane):
     # ------------------------------------------------------------------ health
     @work(thread=True, exclusive=True, group="drv-check")
     def _check(self) -> None:
-        try:
-            lay = self.layout_
-            if not lay:
-                fs: list[H.Finding] = []
-            elif not lay.root.exists():
-                fs = [H.Finding("gone", H.ERROR, "The drive isn't connected.", None)]
-            else:
-                fs = H.check(lay, self.rapp.drive_info or DR.drive_for_path(lay.root))
-        except Exception as e:  # noqa: BLE001 - an unreadable drive must not close the app
-            self.scan_failed("Checking the drive", e)
-            return
-        self.from_thread(self._fill_findings, fs)
+        self.scan("Checking the drive", self._read_findings, self._fill_findings)
+
+    def _read_findings(self, lay: DriveLayout | None) -> list[H.Finding]:
+        if self.layout_ is None:
+            return []
+        if lay is None:
+            return [H.Finding("gone", H.ERROR, "The drive isn't connected.", None)]
+        # looked up now, not remembered from when the drive was chosen: free space changes
+        return H.check(lay, DR.drive_for_path(lay.root))
 
     def _fill_findings(self, fs: list[H.Finding]) -> None:
         self.findings = fs = sorted(fs, key=lambda f: Severity(f.severity).rank)
@@ -243,7 +257,7 @@ class DrivePane(Pane):
         if i < len(self.findings):
             self.action_fix(self.findings[i])
 
-    @work(exclusive=True, group="drv")
+    @action("drv")
     async def action_fix(self, f: H.Finding) -> None:
         if f.fix_id == Fix.FORMAT_DRIVE:
             # the finding is about the drive in use - never about whatever row is highlighted
@@ -253,10 +267,10 @@ class DrivePane(Pane):
                                    "ReWii can't match the folder in use to a drive in the list. Highlight the "
                                    "drive in the list above and press 'Use drive'.")
                 return
-            self.action_format(d)
+            await self._format(d)
             return
         if f.fix_id == Fix.INSTALL_STARTER_APPS:
-            self.action_setup()
+            await self._setup()
             return
         if f.fix_id == Fix.DOWNLOAD_COVERS:
             lay = self.need_drive()
@@ -269,6 +283,8 @@ class DrivePane(Pane):
             if res is not FAILED:
                 self.app.notify(f"Cover art: {res.ok} downloaded" + (f", {res.missing} not available"
                                                                      if res.missing else ""))
+                if res.errors:
+                    self.app.notify(covers.error_note(res), severity="warning", timeout=10)
             self.reload()
             return
         if f.fix_id == Fix.REBUILD_GC_CHANNELS:
@@ -315,21 +331,16 @@ class DrivePane(Pane):
             with self.app.suspend():
                 print("\nReWii needs administrator rights to format the drive.")
                 print("Type your password for sudo below (nothing appears while you type).\n")
-                rc = FM.run_elevated(FM.helper_args(d.id))
+                rc, why = FM.run_format_helper(d.id, in_terminal=True)
                 if rc != 0:
                     input("\nFormatting didn't finish. Press Enter to go back to ReWii.")
         except Exception as e:  # noqa: BLE001 - e.g. a terminal that can't be suspended
             await self.message("Formatting failed", self.explain(e), error=True)
             return FAILED
         if rc != 0:
-            await self.message("Formatting failed", "Formatting was cancelled or failed"
-                               + (f" (code {rc})." if rc > 0 else "."), error=True)
+            await self.message("Formatting failed", why, error=True)
             return FAILED
         return True
-
-    @work(exclusive=True, group="drv")
-    async def action_format(self, d: DR.Drive) -> None:
-        await self._format(d)
 
     async def _format(self, d: DR.Drive) -> None:
         try:
@@ -360,32 +371,26 @@ class DrivePane(Pane):
                 return FM.execute_plan(FM.plan_format(fresh), d.id, progress, cancel)
             from ...core.progress import Reporter
             Reporter(progress, cancel).note("Formatting (approve the administrator prompt)…")
-            rc = FM.run_elevated(FM.helper_args(d.id))
+            rc, why = FM.run_format_helper(d.id)
             if rc != 0:
-                raise FM.FormatFailed("Formatting was cancelled or failed" + (f" (code {rc})" if rc > 0 else ""))
+                raise FM.FormatFailed(why)
             return True
 
-        needs_terminal = (not (plan.is_image or not plan.requires_admin or FM.is_admin())
-                          and FM.relaunch_elevated_command(FM.helper_args(d.id))[0] == "sudo")
-        if needs_terminal:
+        direct = plan.is_image or not plan.requires_admin or FM.is_admin()
+        if not direct and FM.helper_needs_terminal():
             # no graphical password prompt (pkexec) on this system: sudo asks in the terminal,
             # so hand the terminal over to it instead of drawing the app on top of the prompt
             res = await self._format_in_terminal(d)
         else:
-            res = await self.job("Formatting", run, cancellable=plan.is_image or FM.is_admin())
+            res = await self.job("Formatting", run, cancellable=direct)
         if res is FAILED:
             return
-        # find the freshly mounted volume
-        new = None
-        for _ in range(10):
-            await asyncio.sleep(0.5)
-            for x in await asyncio.to_thread(DR.list_drives):
-                if x.device == d.device and x.mount_point:
-                    new = x
-            if new:
-                break
+        if not plan.is_image:
+            await asyncio.sleep(1)                              # let the computer notice the new volume
+            await asyncio.to_thread(FM.mount_volume, d, fresh=True)
+        new = await self._find_mounted(d)
         if new and new.mount_point:
-            self.rapp.set_drive(Path(new.mount_point), new)
+            self.rapp.set_drive(Path(new.mount_point))
             self.reload()
             await self._offer_setup()
             return
@@ -394,10 +399,6 @@ class DrivePane(Pane):
         self.reload()
 
     # ------------------------------------------------------------------ set up
-    @work(exclusive=True, group="drv")
-    async def action_setup(self) -> None:
-        await self._setup()
-
     async def _setup(self) -> None:
         lay = self.need_drive()
         if lay is None:

@@ -1,10 +1,9 @@
 """The console profile and the tables that go with it - in one place.
 
-Which Wii the user has (type and region) decides which system files are safe:
-a wrong Wii Menu, IOS or theme bricks a console. Every module that needs to
-turn a console type into a platform, a region into its letter, or a region
-into "its" Wii Menu 4.3 reads the tables here (``wad``, ``nus``, ``themes``,
-``osc``, ``syscheck`` and the Settings pane), so they can't drift apart.
+Which Wii the user has (type and region) decides which system files are safe: a wrong
+Wii Menu or IOS bricks a console. Every module that needs to turn a console type into a
+platform, or a region into "its" Wii Menu 4.3, reads the tables here (``wad``, ``nus``,
+``osc`` and the Settings pane), so they can't drift apart.
 
 Terms:
 
@@ -24,7 +23,6 @@ CONSOLE_TYPES = ("wii", "vwii", "mini", "family")
 REGIONS = ("NTSC-U", "PAL", "NTSC-J", "NTSC-K")
 
 PLATFORM_WII, PLATFORM_VWII, PLATFORM_MINI = "wii", "vwii", "mini"
-PLATFORMS = (PLATFORM_WII, PLATFORM_VWII, PLATFORM_MINI)
 
 #: console type -> platform
 PLATFORM_OF = {"wii": PLATFORM_WII, "family": PLATFORM_WII, "vwii": PLATFORM_VWII, "mini": PLATFORM_MINI}
@@ -53,7 +51,6 @@ class SystemMenu43:
     platform: str
     region: str
     version: int            # title version (v513 = 4.3U ...)
-    content_id: int         # the menu's main archive, which is also the base file of a theme
     nus_title_id: str       # where NUS serves it
 
     @property
@@ -61,18 +58,17 @@ class SystemMenu43:
         return REGION_LETTER[self.region]
 
 
-#: The only Wii Menus ReWii handles: 4.3 per (platform, region). Versions from NUSGet's
-#: database, content ids verified against the NUS TMDs (wii.hacks.guide docs/themes.md
-#: for vWii). There is no Korean vWii and no downloadable Wii mini menu.
+#: The only Wii Menus ReWii knows: 4.3 per (platform, region). Versions from NUSGet's
+#: database. There is no Korean vWii and no downloadable Wii mini menu.
 SYSMENU_43: dict[tuple[str, str], SystemMenu43] = {
     (m.platform, m.region): m for m in (
-        SystemMenu43(PLATFORM_WII, "NTSC-J", 512, 0x94, WII_SYSMENU_TITLE),
-        SystemMenu43(PLATFORM_WII, "NTSC-U", 513, 0x97, WII_SYSMENU_TITLE),
-        SystemMenu43(PLATFORM_WII, "PAL", 514, 0x9A, WII_SYSMENU_TITLE),
-        SystemMenu43(PLATFORM_WII, "NTSC-K", 518, 0x9D, WII_SYSMENU_TITLE),
-        SystemMenu43(PLATFORM_VWII, "NTSC-J", 608, 0x1C, VWII_SYSMENU_TITLE),
-        SystemMenu43(PLATFORM_VWII, "NTSC-U", 609, 0x1F, VWII_SYSMENU_TITLE),
-        SystemMenu43(PLATFORM_VWII, "PAL", 610, 0x22, VWII_SYSMENU_TITLE),
+        SystemMenu43(PLATFORM_WII, "NTSC-J", 512, WII_SYSMENU_TITLE),
+        SystemMenu43(PLATFORM_WII, "NTSC-U", 513, WII_SYSMENU_TITLE),
+        SystemMenu43(PLATFORM_WII, "PAL", 514, WII_SYSMENU_TITLE),
+        SystemMenu43(PLATFORM_WII, "NTSC-K", 518, WII_SYSMENU_TITLE),
+        SystemMenu43(PLATFORM_VWII, "NTSC-J", 608, VWII_SYSMENU_TITLE),
+        SystemMenu43(PLATFORM_VWII, "NTSC-U", 609, VWII_SYSMENU_TITLE),
+        SystemMenu43(PLATFORM_VWII, "PAL", 610, VWII_SYSMENU_TITLE),
     )
 }
 
@@ -100,17 +96,11 @@ def sysmenu_region(version: int) -> Optional[str]:
     return REGION_BY_LETTER.get(letter) if letter else None
 
 
-def same_platform(a: str, b: str) -> bool:
-    """True if two console types run the same system software (``wii`` and ``family``)."""
-    return bool(platform_of(a)) and platform_of(a) == platform_of(b)
-
-
 @dataclass(frozen=True)
 class ConsoleProfile:
-    """The user's console as the system features need it (see ``Settings.profile``)."""
+    """The user's console (see ``Settings.profile``)."""
     console_type: str = ""              # one of CONSOLE_TYPES, "" = not set
     region: str = ""                    # one of REGIONS, "" = not set
-    korean_region_changed: bool = False  # a Korean console changed to another region
 
     @property
     def is_set(self) -> bool:
@@ -126,14 +116,5 @@ class ConsoleProfile:
         return self.platform == PLATFORM_WII
 
     @property
-    def osc_platform(self) -> str:
-        return osc_platform(self.console_type)
-
-    @property
     def label(self) -> str:
         return console_label(self.console_type)
-
-    @property
-    def region_letter(self) -> str:
-        return REGION_LETTER.get(self.region, "")
-

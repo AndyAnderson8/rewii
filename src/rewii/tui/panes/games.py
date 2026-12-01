@@ -19,8 +19,8 @@ from ...core.disc import PICKABLE_EXTS, cleanrip_part
 from ...core.forwarder import brick_risk
 from ...core.layout import DriveLayout
 from ...core.progress import UNIT_STEPS, Cancelled, ProgressEvent, Reporter
-from ..base import FAILED, Pane, titles
-from ..widgets import MarkTable, human_size, set_count_label
+from ..base import FAILED, NO_DRIVE, Pane, action, titles
+from ..widgets import MarkTable, human_size
 from ._channels import build_channels
 
 GAME_EXTS = set(PICKABLE_EXTS)
@@ -167,9 +167,8 @@ class GamesPane(Pane):
     def _marks(self) -> None:
         rows = self._selected()
         games = [r for r in rows if r.game is not None]
-        chan = [r for r in games if r.channel != CH_NOT_POSSIBLE]
-        for bid, n in (("channel", len(chan)), ("remove", len(rows))):
-            set_count_label(self.query_one(f"#{bid}", Button), "", n)
+        self.query_one("#channel", Button).disabled = not any(r.channel != CH_NOT_POSSIBLE for r in games)
+        self.query_one("#remove", Button).disabled = not rows
 
     def reload(self) -> None:
         self._scan()
@@ -181,38 +180,32 @@ class GamesPane(Pane):
 
     @work(thread=True, exclusive=True, group="games-scan")
     def _scan(self) -> None:
-        rows: list[Row] = []
-        free = ""
+        self.scan("Reading the game list", self._read, lambda found: self._fill(*found))
+
+    def _read(self, lay: Optional[DriveLayout]) -> tuple[list[Row], str]:
+        """The rows to show and the free-space note (runs in the scan thread)."""
+        if lay is None:
+            return [], ""
+        from ...core import covers
+        games = G.scan_drive(lay, self.rapp.title_lookup)
+        known = CH.ChannelIdRegistry.open(lay).ids
+        moved = {m.game_id for m in CH.find_moved_gamecube_channels(lay, games)}
+        rows = build_rows(games, W.list_staged(lay).wads, known, moved)
+        bad = G.damaged_games(lay, games)
+        for r in rows:
+            if r.game is None:
+                continue
+            r.damaged = bad.get(str(r.game.path), "")
+            try:
+                st = covers.cover_status(lay, r.game.game_id)
+                r.cover = "yes" if any(v for k, v in st.items() if k != "cached") else "-"
+            except Exception:  # noqa: BLE001 - cosmetic
+                r.cover = "?"
         try:
-            lay = self.layout_
-            if lay is not None and lay.connected():
-                look = self.rapp.title_lookup
-                games = G.scan_drive(lay, look)
-                wads = W.list_staged(lay).wads
-                known = CH.ChannelIdRegistry.open(self.settings, lay).ids
-                moved = {m.game_id for m in CH.find_moved_gamecube_channels(None, lay, games)}
-                rows = build_rows(games, wads, known, moved)
-                bad = G.damaged_games(lay, games)
-                for r in rows:
-                    if r.game is not None:
-                        r.damaged = bad.get(str(r.game.path), "")
-                from ...core import covers
-                for r in rows:
-                    if r.game is None:
-                        continue
-                    try:
-                        st = covers.cover_status(lay, r.game.game_id)
-                        r.cover = "yes" if any(v for k, v in st.items() if k != "cached") else "-"
-                    except Exception:  # noqa: BLE001 - cosmetic
-                        r.cover = "?"
-                try:
-                    free = f" · {human_size(G.free_space(lay.root))} free on the drive"
-                except OSError:
-                    free = ""
-        except Exception as e:  # noqa: BLE001 - an unreadable drive must not close the app
-            self.scan_failed("Reading the game list", e)
-            return
-        self.from_thread(self._fill, rows, free)
+            free = f" · {human_size(G.free_space(lay.root))} free on the drive"
+        except OSError:
+            free = ""
+        return rows, free
 
     def _fill(self, rows: list[Row], free: str = "") -> None:
         self.rows = {r.key: r for r in rows}
@@ -261,7 +254,7 @@ class GamesPane(Pane):
         ready = sum(1 for r in rows if r.channel == CH_READY)
         dups = sum(1 for r in rows if r.duplicate)
         self.query_one("#summary", Static).update(
-            "No drive selected - choose one in the Drive section." if not self.layout_ else
+            NO_DRIVE if not self.layout_ else
             f"{n_games} games on the drive{self._free}"
             + (f" · {ready} channel(s) ready to install with YAWMME" if ready else "")
             + (f" · {dups} rows are extra copies of the same game" if dups else ""))
@@ -272,8 +265,7 @@ class GamesPane(Pane):
         if new == self.filter:
             return
         self.filter = new
-        self.table.clear_marks()      # ticks never apply to rows you can no longer see
-        self._render_rows()
+        self._render_rows()           # filling drops the ticks of rows that are no longer shown
 
     def _selected(self) -> list[Row]:
         return [self.rows[k] for k in self.table.selected_keys() if k in self.rows]
@@ -287,7 +279,7 @@ class GamesPane(Pane):
         self.reload()
 
     # ------------------------------------------------------------------ add
-    @work(exclusive=True, group="games-act")
+    @action("games-act")
     async def action_add(self) -> None:
         layout = self.need_drive()
         if layout is None:
@@ -408,11 +400,14 @@ class GamesPane(Pane):
         s = self.settings
         res = await self.job(f"Getting cover art for {len(ids)} game(s)",
                              lambda p, c: covers.fetch_covers(layout, ids, s.cover_types, s, p, c), quiet=True)
-        if res is not FAILED:
-            self.reload()
+        if res is FAILED:
+            return
+        self.reload()
+        if res.errors:
+            self.app.notify(covers.error_note(res), severity="warning", timeout=10)
 
     # ------------------------------------------------------------------ remove
-    @work(exclusive=True, group="games-act")
+    @action("games-act")
     async def action_remove(self) -> None:
         layout = self.need_drive()
         if layout is None:
@@ -421,7 +416,7 @@ class GamesPane(Pane):
         games = [r for r in rows if r.game is not None]
         wads = [r for r in rows if r.wad is not None and r.wad.path is not None]
         if not rows:
-            self.app.notify("Highlight or tick what to remove", severity="warning")
+            self.app.notify("Tick what to remove", severity="warning")
             return
         their_wads = [p for r in games for p in r.channel_wads]
         lines = [r.title for r in games] + [f"{r.title} (WAD in wad/)" for r in wads]
@@ -467,7 +462,7 @@ class GamesPane(Pane):
             await self.message("Some things couldn't be removed", "\n".join(errs), error=True)
 
     # ------------------------------------------------------------------ channels
-    @work(exclusive=True, group="games-act")
+    @action("games-act")
     async def action_channel(self) -> None:
         layout = self.need_drive()
         if layout is None:
@@ -512,7 +507,7 @@ class GamesPane(Pane):
                                   "If it is moved, the drive check offers to rebuild its channel." if n_gc else ""))
 
     # ------------------------------------------------------------------ details
-    @work(exclusive=True, group="games-act")
+    @action("games-view")           # alongside a running copy: looking never waits
     async def action_details(self, key: str) -> None:
         r = self.rows.get(key)
         if r is None:
@@ -551,8 +546,7 @@ class GamesPane(Pane):
         w = r.wad
         assert w is not None and w.path is not None
         path = w.path
-        full = await self.job(f"Checking {r.title}", lambda p, c: W.inspect_wad(path, verify_hashes=True),
-                              cancellable=False, quiet=True)
+        full = await self.bg(f"Checking {r.title}", lambda: W.inspect_wad(path, verify_hashes=True))
         if full is FAILED:
             return
         risks = W.classify_risk(w, self.settings)

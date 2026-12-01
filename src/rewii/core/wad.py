@@ -30,7 +30,8 @@ from .layout import DriveLayout, safe_name
 from .progress import CancelToken, ProgressFn, Reporter
 from .errors import ReWiiError
 
-COPY_CHUNK = 4 * 1024 * 1024
+MAX_WAD_BYTES = 1024 ** 3        # nothing installable is larger: the Wii's whole NAND is 512 MB
+WAD_MAGICS = (b"\x00\x00\x00\x20Is\x00\x00", b"\x00\x00\x00\x20ib\x00\x00")
 
 
 class WadError(ReWiiError):
@@ -195,6 +196,7 @@ class WadInfo:
     hashes_ok: Optional[bool]     # None when the check was skipped
     bad_contents: list[int] = field(default_factory=list)
     wad_type: str = "Is"          # "Is" normal, "ib" boot2
+    ticket_matches: bool = True   # the ticket is for the same title as the TMD
 
     @property
     def fakesigned(self) -> bool:
@@ -215,15 +217,9 @@ class WadInfo:
     def pretty_id(self) -> str:
         return pretty_title_id(self.title_id)
 
-
     @property
     def is_system(self) -> bool:
         return self.title_type in SYSTEM_LEVEL_TYPES
-
-    @property
-    def ios_slot(self) -> Optional[int]:
-        """IOS number when this WAD is an IOS (e.g. 58)."""
-        return int(self.title_id[8:], 16) if self.title_type == T_IOS else None
 
     @functools.cached_property
     def forwarder_game_id(self) -> Optional[str]:
@@ -364,6 +360,7 @@ def info_from_title(title: Title, *, path: Optional[Path] = None, file_size: int
         hashes_ok=hashes_ok,
         bad_contents=bad,
         wad_type=title.wad.wad_type,
+        ticket_matches=bytes(tik.title_id).hex() == tid,
     )
 
 
@@ -372,15 +369,21 @@ def inspect_wad(path: Path | str, *, verify_hashes: bool = True,
     """Read a WAD file and describe it.
 
     ``verify_hashes`` decrypts every content and compares its SHA-1 with the TMD
-    (slower; set False for quick library listings).
+    (slower; set False for quick listings).
     """
     path = Path(path)
     try:
-        data = path.read_bytes()
+        # look before loading: any file can be called .wad, and the whole WAD goes into memory
+        with open(path, "rb") as f:
+            magic = f.read(8)
+            size = path.stat().st_size
+            if size < 0x40 or magic not in WAD_MAGICS:
+                raise WadError(f"{path.name} is not a WAD file")
+            if size > MAX_WAD_BYTES:
+                raise WadError(f"{path.name} is too large to be a WAD the Wii could install")
+            data = magic + f.read()
     except OSError as e:
         raise WadError(f"Could not read {path.name}: {e.strerror or e}") from e
-    if len(data) < 0x40 or data[:8] not in (b"\x00\x00\x00\x20Is\x00\x00", b"\x00\x00\x00\x20ib\x00\x00"):
-        raise WadError(f"{path.name} is not a WAD file")
     title = load_title(data)
     rep = Reporter(progress, cancel) if (progress or cancel) else None
     return info_from_title(title, path=path, file_size=len(data), verify_hashes=verify_hashes,
@@ -432,6 +435,12 @@ def classify_risk(info: WadInfo, settings: Settings) -> list[Risk]:
     if info.title_type == T_BOOT2 or info.wad_type == "ib":
         add("error", "boot2", "This WAD contains boot2, the Wii's lowest-level boot code. "
             "Installing it is extremely dangerous and ReWii will never do it.")
+        return risks
+
+    if not info.ticket_matches:
+        # every rule below judges the TMD's title; the ticket is what the Wii installs under
+        add("error", "ticket_mismatch", "This WAD's ticket is for a different title than its contents, "
+            "so it isn't what it claims to be. ReWii won't use it.")
         return risks
 
     if info.is_system:
@@ -496,9 +505,6 @@ def _system_risks(info: WadInfo, profile: ConsoleProfile, add: _AddRisk) -> bool
 def _system_menu_risks(info: WadInfo, profile: ConsoleProfile, add: _AddRisk) -> None:
     """A Wii Menu WAD: only 4.3 for exactly this console's platform and region gets through."""
     reg = profile.region
-    if profile.korean_region_changed:
-        add("error", "korean_region_changed", "This Wii was made for Korea and later changed to another "
-            "region. Installing a Wii Menu 4.2 or newer on it causes Error 003 (a brick).")
     sm_reg = system_menu_region(info.version)
     if sm_reg is None:
         add("error", "region_unknown", "ReWii can't tell which region this Wii Menu is for, "
@@ -517,8 +523,7 @@ def _system_menu_risks(info: WadInfo, profile: ConsoleProfile, add: _AddRisk) ->
                 "can brick the console.")
     if not info.signed:
         add("error", "modified_menu", "This Wii Menu is modified or not signed by Nintendo. "
-            "Installing a changed Wii Menu can brick the console; use themes "
-            "(csm-installer) to change its look instead.")
+            "Installing a changed Wii Menu can brick the console.")
     add("warning", "system_menu", "Replacing the Wii Menu is risky. Make sure Priiloader "
         "(and BootMii, on a Wii) is installed before you continue.")
 
@@ -578,7 +583,7 @@ def ensure_allowed(info: WadInfo, settings: Settings) -> tuple[WadInfo, list[Ris
         info = dataclasses.replace(
             info, hashes_ok=full.hashes_ok, bad_contents=list(full.bad_contents), signed=full.signed,
             tmd_fakesigned=full.tmd_fakesigned, ticket_fakesigned=full.ticket_fakesigned,
-            wad_type=full.wad_type, platform=full.platform)
+            wad_type=full.wad_type, platform=full.platform, ticket_matches=full.ticket_matches)
     risks = classify_risk(info, settings)
     for r in risks:
         if r.blocks:
@@ -586,7 +591,7 @@ def ensure_allowed(info: WadInfo, settings: Settings) -> tuple[WadInfo, list[Ris
     return info, risks
 
 
-# --------------------------------------------------------------------------- library
+# --------------------------------------------------------------------------- finding and staging
 @dataclass
 class ScanResult:
     wads: list[WadInfo] = field(default_factory=list)
@@ -631,6 +636,8 @@ def stage_wads(layout: DriveLayout, paths: Iterable[Path | str], progress: Progr
     srcs = [Path(p) for p in paths]
     layout.require_root()
     for s in srcs:
+        if cancel is not None:
+            cancel.check()
         if not s.is_file():
             raise WadError(f"{s.name} not found")
         info = inspect_wad(s, verify_hashes=True)
@@ -684,7 +691,3 @@ def unstage(layout: DriveLayout, items: Iterable[Path | str]) -> list[Path]:
             rp.unlink()
             removed.append(rp)
     return removed
-
-
-# --------------------------------------------------------------------------- pack / unpack
-

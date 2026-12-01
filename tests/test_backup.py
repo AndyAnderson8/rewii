@@ -8,13 +8,7 @@ from pathlib import Path
 import pytest
 
 from rewii.core import backup as B
-from rewii.core.config import Settings
 from rewii.core.progress import CancelToken, Cancelled
-
-
-@pytest.fixture
-def settings(tmp_path: Path) -> Settings:
-    return Settings(library_dir=str(tmp_path / "lib"))
 
 
 def make_drive(root: Path) -> Path:
@@ -43,82 +37,105 @@ def test_scan_tree_excludes(tmp_path: Path) -> None:
                         "saves/GALE.raw"]
 
 
-def test_snapshot_incremental_hardlinks(tmp_path: Path, settings: Settings) -> None:
-    drive = make_drive(tmp_path / "drive")
-    s1 = B.create_snapshot(drive, settings, "My USB", include_games=False,
-                           now=datetime(2026, 1, 1))
-    assert s1.dir.name == "20260101-000000" and len(s1.files) == 3
+def test_backup_again_hardlinks_unchanged_files(tmp_path: Path) -> None:
+    drive, into = make_drive(tmp_path / "drive"), tmp_path / "backups"
+    s1 = B.create_snapshot(drive, into, "My USB", include_games=False, now=datetime(2026, 1, 1))
+    assert s1.dir == into / "ReWii backup My USB 2026-01-01 00.00.00" and len(s1.files) == 3
+    assert s1.when == "2026-01-01 00:00"
     assert (s1.files_dir / "saves" / "GALE.raw").read_bytes() == b"S" * 200
     (drive / "saves" / "GALE.raw").write_bytes(b"T" * 300)
-    s2 = B.create_snapshot(drive, settings, "My USB", include_games=False, hash_files=True,
-                           now=datetime(2026, 1, 2))
+    s2 = B.create_snapshot(drive, into, "My USB", include_games=False, now=datetime(2026, 1, 2))
     dol1 = s1.files_dir / "apps/usbloader_gx/boot.dol"
     dol2 = s2.files_dir / "apps/usbloader_gx/boot.dol"
     assert os.path.samefile(dol1, dol2)                       # unchanged -> hard link
     assert not os.path.samefile(s1.files_dir / "saves/GALE.raw", s2.files_dir / "saves/GALE.raw")
-    assert all(e.sha1 for e in s2.files)
-    assert [s.dir for s in B.list_snapshots(settings, "My USB")] == [s1.dir, s2.dir]
-    assert B.verify_snapshot(s2) == []
+    # every file has its hash, copied or linked
+    assert all(len(e.sha1) == 40 for e in s1.files) and all(len(e.sha1) == 40 for e in s2.files)
+    assert [b.dir for b in B.find_backups(into)] == [s2.dir, s1.dir]          # newest first
+    assert B.find_backups(s1.dir) == [s1]
 
 
-def test_diff_and_restore(tmp_path: Path, settings: Settings) -> None:
+def test_restore_copies_back_and_never_deletes(tmp_path: Path) -> None:
     drive = make_drive(tmp_path / "drive")
-    snap = B.create_snapshot(drive, settings, "usb", include_games=True, hash_files=True)
+    snap = B.create_snapshot(drive, tmp_path / "backups", "usb")
     (drive / "saves" / "GALE.raw").write_bytes(b"changed!")
     (drive / "apps" / "usbloader_gx" / "meta.xml").unlink()
     (drive / "new.txt").write_text("new")
-    d = B.diff_snapshot(snap, drive)
-    assert d.added == ["new.txt"]
-    assert d.removed == ["apps/usbloader_gx/meta.xml"]
-    assert d.changed == ["saves/GALE.raw"]
-
-    rep = B.restore_snapshot(snap, drive, paths=["saves"])
-    assert rep.copied == ["saves/GALE.raw"]
+    rep = B.restore_snapshot(snap, drive)
+    assert rep.copied == ["apps/usbloader_gx/meta.xml", "saves/GALE.raw"] and not rep.failed_verify
+    assert len(rep.skipped) == 3 and rep.bytes_copied == 206
     assert (drive / "saves" / "GALE.raw").read_bytes() == b"S" * 200
-    assert (drive / "new.txt").exists()                       # never deleted without mirror
-
-    rep = B.restore_snapshot(snap, drive, mirror=True)
-    assert rep.copied == ["apps/usbloader_gx/meta.xml"]
-    assert rep.deleted == ["new.txt"] and not rep.failed_verify
-    assert B.diff_snapshot(snap, drive, deep=True).identical
+    assert (drive / "new.txt").exists()                       # never deleted
+    assert B.restore_snapshot(snap, drive).copied == []
 
 
-def test_mirror_keeps_games_when_snapshot_excluded_them(tmp_path: Path, settings: Settings) -> None:
+def test_restore_reports_files_that_did_not_land_intact(tmp_path: Path, monkeypatch) -> None:
+    """What was written is read back: a drive that returns other bytes is reported."""
     drive = make_drive(tmp_path / "drive")
-    snap = B.create_snapshot(drive, settings, "usb", include_games=False)
-    B.restore_snapshot(snap, drive, mirror=True)
-    assert (drive / "wbfs" / "Game [RMCE01]" / "RMCE01.wbfs").exists()
+    snap = B.create_snapshot(drive, tmp_path / "backups", "usb", include_games=False)
+    target = tmp_path / "new"
+    target.mkdir()
+    real = B.copy_atomic
+
+    def flaky(src, dst, *a, **kw):
+        digest = real(src, dst, *a, **kw)
+        if dst.name == "GALE.raw":
+            dst.write_bytes(b"X" * 200)                       # the drive corrupts this one
+        return digest
+    monkeypatch.setattr(B, "copy_atomic", flaky)
+    rep = B.restore_snapshot(snap, target)
+    assert rep.failed_verify == ["saves/GALE.raw"] and len(rep.copied) == 3
+    # a backup made before hashes were stored is still checked against what was read
+    for e in snap.files:
+        e.sha1 = ""
+    (target / "saves" / "GALE.raw").unlink()
+    assert B.restore_snapshot(snap, target).failed_verify == ["saves/GALE.raw"]
 
 
-def test_restore_space_check(tmp_path: Path, settings: Settings, monkeypatch) -> None:
+def test_space_is_checked_before_copying(tmp_path: Path, monkeypatch) -> None:
     drive = make_drive(tmp_path / "drive")
-    snap = B.create_snapshot(drive, settings, "usb")
+    snap = B.create_snapshot(drive, tmp_path / "backups", "usb")
     monkeypatch.setattr(B, "_free_space", lambda p: 10)
+    (tmp_path / "empty").mkdir()
     with pytest.raises(B.InsufficientSpace):
-        (tmp_path / "empty").mkdir()
         B.restore_snapshot(snap, tmp_path / "empty")
+    assert not any((tmp_path / "empty").iterdir())
+    with pytest.raises(B.InsufficientSpace):                  # backing up, too
+        B.create_snapshot(drive, tmp_path / "small", "usb")
+    assert not any((tmp_path / "small").iterdir())
 
 
-def test_clone_and_cancel(tmp_path: Path, settings: Settings) -> None:
+def test_cancelled_backup_leaves_nothing(tmp_path: Path) -> None:
     src = make_drive(tmp_path / "a")
-    dst = tmp_path / "b"
-    (dst / "keep.txt").parent.mkdir(parents=True)
-    (dst / "keep.txt").write_text("mine")
-    rep = B.clone_drive(src, dst)
-    assert len(rep.copied) == 5 and not rep.failed_verify
-    assert (dst / "keep.txt").exists()
-    assert (dst / "games/Melee [GALE01]/game.iso").read_bytes() == b"G" * 3000
-    rep2 = B.clone_drive(src, dst)
-    assert rep2.copied == [] and len(rep2.skipped) == 5
-    with pytest.raises(B.BackupError):
-        B.clone_drive(src, src / "apps")
-
     tok = CancelToken()
     tok.cancel()
     with pytest.raises(Cancelled):
-        B.create_snapshot(src, settings, "c", cancel=tok)
-    assert B.list_snapshots(settings, "c") == []
-    assert not any((settings.drive_backups_dir / "c").glob("*.partial"))
+        B.create_snapshot(src, tmp_path / "backups", "c", cancel=tok)
+    assert B.find_backups(tmp_path / "backups") == []
+    assert not (tmp_path / "backups").exists() or not any((tmp_path / "backups").iterdir())
+
+
+def test_backup_folder_on_the_drive_itself_is_refused(tmp_path: Path) -> None:
+    src = make_drive(tmp_path / "a")
+    with pytest.raises(B.BackupError, match="isn't on the drive"):
+        B.create_snapshot(src, src / "backups", "c")
+
+
+def test_a_manifest_with_wrong_types_is_not_a_backup(tmp_path: Path) -> None:
+    """The manifest is a file anyone can edit: odd values must not crash the app later."""
+    import json
+    snap = B.create_snapshot(make_drive(tmp_path / "drive"), tmp_path / "backups", "usb")
+    good = json.loads((snap.dir / B.MANIFEST).read_text())
+    for key, bad in (("created", 20260101), ("label", None), ("files", {"a": 1}),
+                     ("files", [{"path": 5, "size": 1, "mtime": 1}]),
+                     ("files", [{"path": "a", "size": "big", "mtime": 1}]),
+                     ("files", [{"path": "a", "size": -1, "mtime": 1}]),
+                     ("files", [{"path": "a", "size": 1, "mtime": 1, "extra": 1, "sha1": 7}]),
+                     ("files", ["x"])):
+        (snap.dir / B.MANIFEST).write_text(json.dumps({**good, key: bad}))
+        assert B.find_backups(snap.dir) == [], (key, bad)
+    (snap.dir / B.MANIFEST).write_text(json.dumps(good))
+    assert len(B.find_backups(snap.dir)) == 1
 
 
 def test_safe_join_rejects_windows_escapes(tmp_path):
@@ -127,34 +144,3 @@ def test_safe_join_rejects_windows_escapes(tmp_path):
         with pytest.raises(UnsafePath):
             safe_join(tmp_path, bad)
     assert safe_join(tmp_path, "apps/x/boot.dol") == tmp_path / "apps" / "x" / "boot.dol"
-
-
-def test_mirror_delete_is_case_insensitive(tmp_path):
-    from rewii.core import backup as BK
-    from rewii.core.backup import CopyReport
-    (tmp_path / "apps" / "wiixplorer").mkdir(parents=True)
-    (tmp_path / "apps" / "wiixplorer" / "boot.dol").write_bytes(b"x")
-    rep = CopyReport()
-    BK._mirror_delete(tmp_path, {"apps/WiiXplorer/boot.dol"}, True, None, rep)
-    assert (tmp_path / "apps" / "wiixplorer" / "boot.dol").exists() and not rep.deleted
-
-
-def test_clone_refuses_overlap(tmp_path):
-    from rewii.core import backup as BK
-    (tmp_path / "sub").mkdir()
-    (tmp_path / "sub" / "f").write_bytes(b"x")
-    with pytest.raises(BK.BackupError):
-        BK.clone_drive(tmp_path / "sub", tmp_path, mirror=True)
-    assert (tmp_path / "sub" / "f").exists()
-
-
-def test_snapshot_skips_library_inside_source(tmp_path):
-    from rewii.core import backup as BK
-    from rewii.core.config import Settings
-    src = tmp_path / "drive"
-    (src / "apps").mkdir(parents=True)
-    (src / "apps" / "a.txt").write_bytes(b"1")
-    s = Settings(library_dir=str(src / "ReWii"))
-    BK.create_snapshot(src, s, "self")
-    snap = BK.create_snapshot(src, s, "self")
-    assert [e.path for e in snap.files] == ["apps/a.txt"]

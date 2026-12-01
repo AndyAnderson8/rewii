@@ -24,11 +24,11 @@ import time
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
-from typing import Optional
+from typing import BinaryIO, Optional
 
 from .disc import DiscError, aes_cbc_decrypt, aes_cbc_encrypt, common_key, open_disc, parse_header, read_wii_file
 from .errors import ReWiiError
-from .fileops import part_path
+from .fileops import align, part_path
 from .ids import BRACKETED_ID_BYTES_RE
 from .layout import safe_name
 
@@ -66,12 +66,21 @@ def asset(name: str) -> bytes:
     return resources.files("rewii.assets.forwarder").joinpath(name).read_bytes()
 
 
-def channel_id_for(game_id: str) -> str:
-    """The usual title ID of a Wii game's channel: 'U' + the game ID's 2nd-4th
-    characters. Games that share those characters would clash, so channels built
-    through :func:`rewii.core.channels.build_channel` get a registered, unique ID
+#: First letters a game channel's title ID may start with, in order of preference.
+#: The first is the usual convention ('U' + ID chars 2-4 for Wii games, as CRAP did);
+#: the others are used only when that ID already belongs to another game. None of them
+#: is a letter Nintendo uses for channels (H system, W WiiWare, C/E/F/J/L/M/N/P/Q/X
+#: Virtual Console, R/S disc channels), and the Wii and GameCube sets don't overlap.
+WII_PREFIXES = ("U", "V", "Y", "Z")
+GC_PREFIXES = ("G", "K", "O", "T")
+
+
+def default_channel_id(game_id: str, platform: str = "wii") -> str:
+    """The usual title ID of a game's channel: 'U' (Wii) or 'G' (GameCube) + the game
+    ID's 2nd-4th characters. Games that share those characters would clash, so channels
+    built through :func:`rewii.core.channels.build_channel` get a registered, unique ID
     instead (see :class:`rewii.core.channels.ChannelIdRegistry`)."""
-    return "U" + game_id[1:4]
+    return (GC_PREFIXES if platform == "gc" else WII_PREFIXES)[0] + game_id[1:4].upper()
 
 
 def brick_risk(game_id: str) -> Optional[str]:
@@ -241,12 +250,8 @@ def build_loader_dol(game_id: str, fat: bool = True, style: str = "cover",
 
 
 # --------------------------------------------------------------------------- WAD building
-def _align(n: int, a: int) -> int:
-    return (n + a - 1) // a * a
-
-
 def _pad(b: bytes, a: int) -> bytes:
-    return b + bytes(_align(len(b), a) - len(b))
+    return b + bytes(align(len(b), a) - len(b))
 
 
 def fakesign(blob: bytes, brute_off: int) -> bytes:
@@ -289,7 +294,7 @@ def build_wad(banner: bytes, dol: bytes, game_id: str, *, cert_chain: bytes,
         raise ForwarderError("game banner has an unexpected format")
     nand = asset("nand_loader.app")
     contents = [banner, dol, nand]
-    chan_id = channel_id or channel_id_for(game_id)
+    chan_id = channel_id or default_channel_id(game_id)
     if not re.fullmatch(r"[A-Z0-9]{4}", chan_id):
         raise ForwarderError(f"invalid channel ID {chan_id!r}")
     tid = struct.pack(">I", 0x00010001) + chan_id.encode("ascii")
@@ -355,7 +360,7 @@ def save_channel(wad: bytes, out_dir: Path, title: str, channel_id: str, game_id
 
 
 def make_channel(game_path: Path, out_dir: Path, *, style: str = "cover", fat: bool = True,
-                 cover_png: bytes | None = None, allow_risky: bool = False,
+                 cover_png: bytes | None = None,
                  title: str | None = None, cert_chain: bytes,
                  channel_id: str | None = None) -> ChannelInfo:
     """Build a channel WAD for a Wii game image (WBFS/ISO/CISO).
@@ -375,7 +380,7 @@ def make_channel(game_path: Path, out_dir: Path, *, style: str = "cover", fat: b
             if platform != "wii":
                 raise ForwarderError("Channels can only be made for Wii games")
             risk = brick_risk(gid)
-            if risk and not allow_risky:
+            if risk:
                 raise BannerBrickRisk(f"{risk} is known to brick the Wii Menu as a channel - refusing")
             try:
                 banner = read_wii_file(d, "opening.bnr", MAX_BANNER_SIZE)
@@ -384,7 +389,7 @@ def make_channel(game_path: Path, out_dir: Path, *, style: str = "cover", fat: b
     except DiscError as e:
         raise ForwarderError(f"{Path(game_path).name} can't be read: {e}") from e
     dol = build_loader_dol(gid, fat=fat, style=style, cover_png=cover_png)
-    chan = channel_id or channel_id_for(gid)
+    chan = channel_id or default_channel_id(gid)
     wad = build_wad(banner, dol, gid, cert_chain=cert_chain, channel_id=chan)
     out = save_channel(wad, out_dir, title, chan, gid)
     return ChannelInfo(gid, title, chan, style, out, len(wad))
@@ -399,6 +404,11 @@ def ticket_common_key(index: int) -> bytes:
     return common_key(index if index in (1, 2) else 0)
 
 
+def _title_key(tik: bytes) -> bytes:
+    """The key a WAD's contents are encrypted with, unwrapped from its ticket."""
+    return aes_cbc_decrypt(ticket_common_key(tik[TIK_KEY_INDEX]), tik[0x1DC:0x1E4] + bytes(8), tik[0x1BF:0x1CF])
+
+
 def verify_unpack(data: bytes) -> dict:
     """Independently re-parse a WAD ReWii has just built, to check it (no libWiiPy,
     on purpose: a second implementation catches mistakes the first can't see).
@@ -409,15 +419,15 @@ def verify_unpack(data: bytes) -> dict:
     Returns ``title_id``, the decrypted ``contents``, ``hashes_ok``,
     ``fakesigned`` and the ticket's raw ``key_index`` byte."""
     hsz, _t, _v, csz, _r, tsz, msz, _dsz, _fsz = struct.unpack(">I2sHIIIIII", data[:0x20])
-    pos = _align(hsz, 64)
-    pos = _align(pos + csz, 64)                    # certificate chain: not needed
-    tik = data[pos:pos + tsz]; pos = _align(pos + tsz, 64)
-    tmd = data[pos:pos + msz]; pos = _align(pos + msz, 64)
+    pos = align(hsz, 64)
+    pos = align(pos + csz, 64)                    # certificate chain: not needed
+    tik = data[pos:pos + tsz]; pos = align(pos + tsz, 64)
+    tmd = data[pos:pos + msz]; pos = align(pos + msz, 64)
     if len(tik) < 0x2A4 or len(tmd) < 0x1E4:
         raise ForwarderError("WAD is too short")
     key_index = tik[TIK_KEY_INDEX]
     tid = tik[0x1DC:0x1E4]
-    tkey = aes_cbc_decrypt(ticket_common_key(key_index), tid + bytes(8), tik[0x1BF:0x1CF])
+    tkey = _title_key(tik)
     n = struct.unpack(">H", tmd[0x1DE:0x1E0])[0]
     if len(tmd) < 0x1E4 + 36 * n:
         raise ForwarderError("WAD content table is cut short")
@@ -426,11 +436,11 @@ def verify_unpack(data: bytes) -> dict:
         rec = 0x1E4 + 36 * i
         idx = struct.unpack(">H", tmd[rec + 4:rec + 6])[0]
         size = struct.unpack(">Q", tmd[rec + 8:rec + 16])[0]
-        encsz = _align(size, 16)
+        encsz = align(size, 16)
         if pos + encsz > len(data):
             raise ForwarderError("WAD content is cut short")
         dec = aes_cbc_decrypt(tkey, struct.pack(">H", idx) + bytes(14), data[pos:pos + encsz])[:size]
-        pos += _align(encsz, 64)
+        pos += align(encsz, 64)
         ok &= hashlib.sha1(dec).digest() == tmd[rec + 16:rec + 36]
         contents.append(dec)
     fake = hashlib.sha1(tik[0x140:]).digest()[0] == 0 and hashlib.sha1(tmd[0x140:]).digest()[0] == 0
@@ -476,26 +486,37 @@ class WadHeader:
         return self.is_channel and self.ios == IOS58 and self.access_rights == TMD_ACCESS_AHB_DVD
 
 
+def _read_prelude(f: BinaryIO) -> Optional[tuple[bytes, bytes, int]]:
+    """A WAD file's ticket and TMD, and the offset its contents start at - reading only
+    the first few KiB. None if the file isn't a readable WAD."""
+    head = f.read(0x20)
+    if len(head) < 0x20:
+        return None
+    hsz, _t, _v, csz, _r, tsz, msz, _dsz, _fsz = struct.unpack(">I2sHIIIIII", head)
+    if hsz != 0x20 or tsz > 0x10000 or msz > MAX_TMD_BYTES:
+        return None
+    pos = align(align(hsz, 64) + csz, 64)          # past the certificate chain
+    f.seek(pos)
+    tik = f.read(tsz)
+    pos = align(pos + tsz, 64)
+    f.seek(pos)
+    tmd = f.read(msz)
+    if len(tik) < 0x2A4 or len(tmd) < 0x1E4:
+        return None
+    return tik, tmd, align(pos + msz, 64)
+
+
 def read_wad_header(path: Path) -> Optional[WadHeader]:
     """The few fields ReWii needs to sort WADs, from the first few KiB of the file.
     None if it isn't a readable WAD."""
     try:
         with open(path, "rb") as f:
-            head = f.read(0x20)
-            if len(head) < 0x20:
-                return None
-            hsz, _t, _v, csz, _r, tsz, msz, _dsz, _fsz = struct.unpack(">I2sHIIIIII", head)
-            if hsz != 0x20 or tsz > 0x10000 or msz > MAX_TMD_BYTES:
-                return None
-            pos = _align(_align(hsz, 64) + csz, 64)
-            f.seek(pos)
-            tik = f.read(tsz)
-            f.seek(_align(pos + tsz, 64))
-            tmd = f.read(min(msz, 0x1E4))
+            prelude = _read_prelude(f)
     except OSError:
         return None
-    if len(tik) < 0x2A4 or len(tmd) < 0x1E4:
+    if prelude is None:
         return None
+    tik, tmd, _pos = prelude
     return WadHeader(tik[0x1DC:0x1E4].hex(), struct.unpack(">Q", tmd[0x184:0x18C])[0],
                      struct.unpack(">I", tmd[0x1D8:0x1DC])[0], struct.unpack(">H", tmd[0x1DE:0x1E0])[0])
 
@@ -506,33 +527,22 @@ def read_wad_content(path: Path, position: int, max_size: int = MAX_LOADER_DOL) 
     no such content or it is larger than ``max_size``. Raises ForwarderError/OSError
     for files that aren't readable WADs."""
     with open(path, "rb") as f:
-        head = f.read(0x20)
-        if len(head) < 0x20:
-            raise ForwarderError("WAD is too short")
-        hsz, _t, _v, csz, _r, tsz, msz, _dsz, _fsz = struct.unpack(">I2sHIIIIII", head)
-        if hsz != 0x20 or tsz > 0x10000 or msz > MAX_TMD_BYTES:
-            raise ForwarderError("not a WAD file")
-        pos = _align(_align(hsz, 64) + csz, 64)
-        f.seek(pos)
-        tik = f.read(tsz)
-        pos = _align(pos + tsz, 64)
-        f.seek(pos)
-        tmd = f.read(msz)
-        pos = _align(pos + msz, 64)
-        if len(tik) < 0x2A4 or len(tmd) < 0x1E4:
-            raise ForwarderError("WAD is too short")
+        prelude = _read_prelude(f)
+        if prelude is None:
+            raise ForwarderError("not a readable WAD file")
+        tik, tmd, pos = prelude
         n = struct.unpack(">H", tmd[0x1DE:0x1E0])[0]
         if len(tmd) < 0x1E4 + 36 * n:
             raise ForwarderError("WAD content table is cut short")
         if not 0 <= position < n:
             return None
-        for i in range(n):
+        for i in range(position + 1):
             rec = 0x1E4 + 36 * i
             idx = struct.unpack(">H", tmd[rec + 4:rec + 6])[0]
             size = struct.unpack(">Q", tmd[rec + 8:rec + 16])[0]
-            encsz = _align(size, 16)
+            encsz = align(size, 16)
             if i < position:
-                pos += _align(encsz, 64)
+                pos += align(encsz, 64)
                 continue
             if size > max_size:
                 return None
@@ -540,9 +550,7 @@ def read_wad_content(path: Path, position: int, max_size: int = MAX_LOADER_DOL) 
             enc = f.read(encsz)
             if len(enc) < encsz:
                 raise ForwarderError("WAD content is cut short")
-            tid = tik[0x1DC:0x1E4]
-            tkey = aes_cbc_decrypt(ticket_common_key(tik[TIK_KEY_INDEX]), tid + bytes(8), tik[0x1BF:0x1CF])
-            return aes_cbc_decrypt(tkey, struct.pack(">H", idx) + bytes(14), enc)[:size]
+            return aes_cbc_decrypt(_title_key(tik), struct.pack(">H", idx) + bytes(14), enc)[:size]
     return None
 
 

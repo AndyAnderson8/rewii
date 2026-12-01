@@ -13,39 +13,41 @@ github.com/AerialX/rawksd ``launcher/source/riivolution_config.cpp``):
   ``<param>`` values of the chosen options, and anything unset becomes empty.
 
 ReWii copies the mod's XMLs to ``riivolution/`` and each referenced data
-folder to where those rules point, records what it placed in
-``rewii/riivolution.json`` and keeps a copy of the mod in ``settings.mods_dir``.
+folder to where those rules point, and records what it placed in
+``rewii/riivolution.json`` so the mod can be updated and removed again.
 """
 from __future__ import annotations
 
-import filecmp
-import json
+import fnmatch
+import glob
 import itertools
+import json
+import math
 import posixpath
 import re
-import shutil
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Callable, Optional
+from typing import Callable, Optional, Sequence
 
 from . import archive, fileops
-from .config import Settings
-from .fileops import copy_atomic
-from .layout import BOOTMII_DIR, REWII_DIR, RIIVOLUTION_DIR, WAD_DIR, DriveLayout, safe_name
 from .errors import ReWiiError
+from .fileops import copy_atomic, same_content
+from .layout import BOOTMII_DIR, REWII_DIR, RIIVOLUTION_DIR, WAD_DIR, DriveLayout, safe_name
+from .progress import CancelToken, ProgressFn, Reporter
 
 RECORD = "riivolution.json"
 JUNK = {"__macosx", ".ds_store", "thumbs.db", "desktop.ini"}
 MAX_MOD_BYTES = 8 * 1024 ** 3          # largest unpacked mod ReWii accepts
+MAX_EXPANSIONS = 256                   # most spellings of one ``{$name}`` path that are listed
 PROTECTED_TOPS = {REWII_DIR, BOOTMII_DIR, WAD_DIR}
 PROTECTED_PREFIXES = (("private", "wii", "title"),)
-"""Drive folders a mod's XML may not point into: ReWii's own records, BootMii/NAND
-backups, staged WADs and Wii saves. (``apps/`` and the rest of ``private/`` are
-allowed - mod packs legitimately ship there - but a mod can never replace a
-different file that already exists.)"""
+"""Drive folders a mod may not put files into: ReWii's own records, BootMii files,
+staged WADs and Wii saves. (``apps/`` and the rest of ``private/`` are allowed - mod
+packs legitimately ship there - but a mod can never replace a different file that
+already exists.)"""
 
 
 class ModError(ReWiiError):
@@ -77,9 +79,7 @@ class RiivoXml:
     """Parsed Riivolution XML."""
     path: Optional[Path]
     targets: list[GameTarget]
-    patches: dict[str, str]                       # patch id -> resolved root (drive path)
     externals: list[str]                          # resolved drive paths (POSIX, absolute)
-    savegame_paths: list[str] = field(default_factory=list)
     param_externals: list[list[str]] = field(default_factory=list)
     """Paths that use ``{$params}``: for each, every way it can expand (a name
     whose value can't be known in advance is left as ``{$name}``). The mod
@@ -98,11 +98,6 @@ class RiivoXml:
 
     def targets_game(self, game_id: str) -> bool:
         return not self.targets or any(t.matches(game_id) for t in self.targets)
-
-    def top_dirs(self) -> set[str]:
-        """First path components of all external paths (folders the mod needs)."""
-        return {PurePosixPath(p).parts[1] for p in self.externals
-                if len(PurePosixPath(p).parts) > 1}
 
 
 def combine(root: str, attr: str) -> str:
@@ -134,13 +129,10 @@ def parse_xml(source: Path | str | bytes, xml_dir: str = "/riivolution") -> Riiv
         regions = [r.get("type", "").upper() for r in idel.findall("region") if r.get("type")]
         targets.append(GameTarget(idel.get("game", ""), regions, idel.get("developer", "")))
     values = _param_values(root, targets)
-    patches: dict[str, str] = {}
     externals: list[str] = []
-    saves: list[str] = []
     param_externals: list[list[str]] = []
     for p in root.findall("patch"):
         proot = combine(xmlroot, p.get("root", "")) if p.get("root") else xmlroot
-        patches[p.get("id", "")] = proot
         for el in p:
             for attr in ("external", "valuefile"):
                 v = el.get(attr)
@@ -148,14 +140,12 @@ def parse_xml(source: Path | str | bytes, xml_dir: str = "/riivolution") -> Riiv
                     continue
                 full = combine(proot, v)
                 if el.tag in ("savegame", "dlc"):
-                    # folders the game creates/writes at runtime, not files the mod ships
-                    if "{$" not in full:
-                        saves.append(full)
-                elif "{$" in full:
+                    continue      # folders the game creates/writes at runtime, not files the mod ships
+                if "{$" in full:
                     param_externals.append(_expand(full, values))
                 else:
                     externals.append(full)
-    return RiivoXml(path, targets, patches, externals, saves, param_externals)
+    return RiivoXml(path, targets, externals, param_externals)
 
 
 _PARAM = re.compile(r"\{\$([^}]*)\}")
@@ -193,8 +183,11 @@ def _replacer(sub: dict[str, str]) -> Callable[[re.Match[str]], str]:
 
 
 def _expand(path: str, values: dict[str, set[str]]) -> list[str]:
-    """All the drive paths ``path`` can become; unknown names stay ``{$name}``."""
+    """All the drive paths ``path`` can become; unknown names stay ``{$name}``
+    (as do all of them when there would be too many spellings to list)."""
     names = sorted({n for n in _PARAM.findall(path) if n in values})
+    if math.prod(len(values[n]) for n in names) > MAX_EXPANSIONS:
+        names = []
     out: list[str] = []
     for combo in itertools.product(*(sorted(values[n]) for n in names)):
         sub = dict(zip(names, combo))
@@ -205,11 +198,12 @@ def _expand(path: str, values: dict[str, set[str]]) -> list[str]:
 
 
 # --------------------------------------------------------------------------- sources
-def _safe_extract(zpath: Path, dest: Path) -> None:
+def _safe_extract(zpath: Path, dest: Path, progress: ProgressFn | None = None,
+                  cancel: CancelToken | None = None) -> None:
     """Unpack a mod zip with :func:`rewii.core.archive.extract_zip` (path tricks,
     reserved names, duplicate names and oversized archives raise :class:`ModError`)."""
     try:
-        archive.extract_zip(zpath, dest, max_total=MAX_MOD_BYTES)
+        archive.extract_zip(zpath, dest, max_total=MAX_MOD_BYTES, progress=progress, cancel=cancel)
     except archive.ArchiveError as e:
         raise ModError(str(e)) from e
 
@@ -275,12 +269,13 @@ def _match_ci(folder: Path, parts: tuple[str, ...]) -> list[tuple[tuple[str, ...
     if "{$" not in head:
         c = _child_ci(folder, head) if folder.is_dir() else None
         return [((c.name,) + r, q) for r, q in _match_ci(c, rest)] if c is not None else []
-    rx = re.compile("".join(".*" if i % 2 else re.escape(x)
-                            for i, x in enumerate(_PARAM.split(head))), re.IGNORECASE | re.DOTALL)
+    # the text between the names, with "*" for each name (fnmatch never backtracks badly)
+    rx = re.compile(fnmatch.translate("*".join(glob.escape(x) for x in _PARAM.split(head)[0::2])),
+                    re.IGNORECASE)
     out: list[tuple[tuple[str, ...], Path]] = []
     if folder.is_dir():
         for c in sorted(folder.iterdir()):
-            if c.name.lower() not in JUNK and rx.fullmatch(c.name):
+            if c.name.lower() not in JUNK and rx.match(c.name):
                 out += [((c.name,) + r, q) for r, q in _match_ci(c, rest)]
     return out
 
@@ -298,6 +293,16 @@ def _resolve_pattern(base: Path, xml_folder: Path, drive_path: str) -> list[tupl
     return sorted(found.items())
 
 
+def _refuse_protected(parts: Sequence[str]) -> None:
+    """Refuse a drive path (its components) that lies in a protected folder."""
+    low = tuple(x.lower() for x in parts)
+    hit = next((pre for pre in [(t,) for t in sorted(PROTECTED_TOPS)] + list(PROTECTED_PREFIXES)
+                if low[:len(pre)] == pre), None)
+    if hit is not None:
+        raise ModError(f"the mod wants to put files into /{'/'.join(hit)}, which ReWii doesn't allow "
+                       f"(/{'/'.join(parts)})")
+
+
 def _check_drive_path(drive_path: str) -> None:
     """Refuse XML paths that leave the drive or point into protected folders."""
     parts = PurePosixPath(drive_path).parts[1:]
@@ -306,10 +311,7 @@ def _check_drive_path(drive_path: str) -> None:
             raise archive.ArchiveError("empty")
     except archive.ArchiveError:
         raise ModError(f"the mod refers to an unsafe path: {drive_path!r}") from None
-    low = tuple(x.lower() for x in parts)
-    if parts and (low[0] in PROTECTED_TOPS or any(low[:len(pre)] == pre for pre in PROTECTED_PREFIXES)):
-        raise ModError(f"the mod wants to write into /{parts[0]}, which ReWii doesn't allow "
-                       f"({drive_path})")
+    _refuse_protected(parts)
 
 
 # --------------------------------------------------------------------------- install
@@ -320,7 +322,6 @@ class InstallResult:
     xmls: list[RiivoXml]
     placed: list[str]                  # drive paths (POSIX, relative to the root)
     warnings: list[str]
-    library_copy: Optional[Path]
 
 
 def _record_path(drive_root: Path) -> Path:
@@ -368,27 +369,45 @@ def _plan_tree(src: Path, dst: Path) -> list[tuple[Path, Path]]:
             if f.is_file() and not any(x.lower() in JUNK for x in f.relative_to(src).parts)]
 
 
-def _copy_plan(plan: list[tuple[Path, Path]], overwrite: bool, root: Path) -> list[str]:
-    """Copy every pair of ``plan``. All conflicts are found *before* anything is
-    written; if a copy fails midway the files this call created are removed again.
-    Returns the drive-relative POSIX paths placed."""
+def _check_conflicts(plan: list[tuple[Path, Path]], root: Path, rec: dict, name: str) -> None:
+    """Raise before anything is written if the plan leaves the drive, enters a protected
+    folder, or would replace a different file that isn't this mod's own.
+
+    A file another installed mod put there is never replaced: that mod would stay listed
+    but be broken (and removing this one later would take the shared file with it). The
+    mod's own recorded files may be: adding it again updates it. FAT32 ignores case, so
+    "MODA.XML" is another mod's "ModA.xml"."""
     rroot = root.resolve()
-    for _f, target in plan:
+    own = {q.casefold() for q in _record_paths(rec.get(name))}
+    owners = {q.casefold(): n for n, d in rec.items() if n != name for q in _record_paths(d)}
+    for f, target in plan:
         if not target.resolve().is_relative_to(rroot):
             raise ModError(f"the mod refers to a path outside the drive: {target}")
-    if not overwrite:
-        for f, target in plan:
-            if target.exists() and not (target.is_file() and filecmp.cmp(f, target, shallow=False)):
-                raise ModError(f"{target.relative_to(root).as_posix()} already exists and is "
-                               "different (another mod?); use overwrite to replace it")
+        rel = target.relative_to(root)
+        # every file is checked, not just the XML's paths: whole folders are copied
+        _refuse_protected(rel.parts)
+        if not target.exists() or (target.is_file() and same_content(f, target)):
+            continue
+        owner = owners.get(rel.as_posix().casefold())
+        if owner:
+            raise ModError(f"{rel.as_posix()} belongs to the installed mod \"{owner}\" and is "
+                           f"different in this one. Remove \"{owner}\" first if you want this mod instead.")
+        if rel.as_posix().casefold() not in own:
+            raise ModError(f"{rel.as_posix()} is already on the drive and is different. Remove or "
+                           "rename it first if you want this mod's version.")
+
+
+def _copy_plan(plan: list[tuple[Path, Path]], root: Path, rep: Reporter | None = None) -> list[str]:
+    """Copy every pair of ``plan`` (already checked by :func:`_check_conflicts`). If a copy
+    fails or is cancelled midway, the files this call created are removed again.
+    Returns the drive-relative POSIX paths placed."""
     placed: list[str] = []
     created: list[Path] = []
     try:
         for f, target in plan:
-            existed = target.exists()
-            if not existed:
+            if not target.exists():
                 created.append(target)
-            copy_atomic(f, target)
+            copy_atomic(f, target, rep, message=f"Copying {target.name}")
             placed.append(target.relative_to(root).as_posix())
     except BaseException:
         fileops.remove_quietly(created)
@@ -396,42 +415,13 @@ def _copy_plan(plan: list[tuple[Path, Path]], overwrite: bool, root: Path) -> li
     return placed
 
 
-def _store_in_library(source: Path, lib: Path) -> Path:
-    """Keep a copy of the mod at ``lib`` (replacing an older copy only once the new
-    one is complete). A mod installed *from* its library copy is left untouched."""
-    rs, rl = source.resolve(), lib.resolve()
-    if rs == rl or rl in rs.parents:
-        return lib
-    lib.parent.mkdir(parents=True, exist_ok=True)
-    tmp = lib.with_name(lib.name + fileops.NEW_SUFFIX)
-    old = lib.with_name(lib.name + fileops.OLD_SUFFIX)
-    for junk in (tmp, old):
-        if junk.exists():
-            shutil.rmtree(junk, ignore_errors=True)
-    try:
-        if source.is_file():
-            tmp.mkdir()
-            shutil.copyfile(source, tmp / source.name)
-        else:
-            shutil.copytree(source, tmp, copy_function=shutil.copyfile)
-        if lib.exists():
-            lib.rename(old)
-        tmp.rename(lib)
-    except BaseException:
-        shutil.rmtree(tmp, ignore_errors=True)
-        if old.exists() and not lib.exists():
-            old.rename(lib)
-        raise
-    shutil.rmtree(old, ignore_errors=True)
-    return lib
-
-
-def _open_mod(source: Path, scratch: Path) -> Path:
+def _open_mod(source: Path, scratch: Path, progress: ProgressFn | None = None,
+              cancel: CancelToken | None = None) -> Path:
     """The folder holding the mod's files: ``source`` itself, or its zip unpacked into ``scratch``."""
     if source.is_file():
         if not zipfile.is_zipfile(source):
             raise ModError(f"{source.name} isn't a zip file or folder")
-        _safe_extract(source, scratch)
+        _safe_extract(source, scratch, progress, cancel)
         return scratch
     if source.is_dir():
         return source
@@ -495,20 +485,6 @@ def _build_plan(layout: DriveLayout, base: Path, xml_folder: Path, xml_files: li
     return list(uniq.values())
 
 
-def _refuse_other_mods_files(plan: list[tuple[Path, Path]], drive_root: Path, rec: dict, name: str) -> None:
-    """Files another installed mod put there are never replaced, not even with
-    ``overwrite``: that mod would stay listed but be broken (and removing this
-    one later would take the shared file with it). FAT32 ignores case, so
-    "MODA.XML" is another mod's "ModA.xml"."""
-    owners = {q.casefold(): n for n, d in rec.items() if n != name for q in _record_paths(d)}
-    for f, target in plan:
-        owner = owners.get(target.relative_to(drive_root).as_posix().casefold())
-        if owner and target.exists() and not (target.is_file() and filecmp.cmp(f, target, shallow=False)):
-            raise ModError(f"{target.relative_to(drive_root).as_posix()} belongs to the installed "
-                           f"mod \"{owner}\" and is different in this one. Remove \"{owner}\" "
-                           "first if you want this mod instead.")
-
-
 def _same_mod(entry: object, xml_names: list[str]) -> bool:
     """Is an installed mod (its record entry) the same mod as one with these XML files?
     Reinstalling or updating a mod replaces it; a different mod that merely came in a
@@ -517,85 +493,61 @@ def _same_mod(entry: object, xml_names: list[str]) -> bool:
         {x.lower() for x in xml_names}
 
 
-def _library_xmls(lib: Path) -> list[str]:
-    """XML file names in a mod's library copy (a zip or a folder)."""
-    names: list[str] = []
-    try:
-        for p in lib.rglob("*"):
-            if p.suffix.lower() == ".xml":
-                names.append(p.name)
-            elif p.suffix.lower() == ".zip":
-                with zipfile.ZipFile(p) as z:
-                    names += [PurePosixPath(n).name for n in z.namelist() if n.lower().endswith(".xml")]
-    except (OSError, zipfile.BadZipFile):
-        pass
-    return names
-
-
-def _unique_mod_name(name: str, rec: dict, xml_names: list[str], settings: Settings | None) -> str:
-    """``name``, or ``name (2)``, ``name (3)``... if a *different* mod already uses it -
-    many mods ship as ``riivolution.zip`` or ``mod.zip``."""
+def _unique_mod_name(name: str, rec: dict, xml_names: list[str]) -> str:
+    """The name to record the mod under: the existing entry's when this mod is already
+    installed (whatever the case), else ``name``, or ``name (2)``, ``name (3)``... if a
+    *different* mod already uses it - many mods ship as ``riivolution.zip`` or ``mod.zip``."""
     lowered = {k.lower(): k for k in rec}
     candidate, n = name, 1
     while True:
         key = lowered.get(candidate.lower())
-        taken_on_drive = key is not None and not _same_mod(rec[key], xml_names)
-        lib = settings.mods_dir / candidate if settings is not None else None
-        taken_in_library = (key is None and lib is not None and lib.exists()
-                            and {x.lower() for x in _library_xmls(lib)} != {x.lower() for x in xml_names})
-        if not taken_on_drive and not taken_in_library:
+        if key is None:
             return candidate
+        if _same_mod(rec[key], xml_names):
+            return key
         n += 1
         candidate = f"{name} ({n})"
 
 
-def install_mod(source: Path, layout: DriveLayout | Path, settings: Settings | None = None, *,
-                name: str | None = None, game_id: str | None = None,
-                overwrite: bool = False) -> InstallResult:
-    """Install a Riivolution mod (zip or folder) onto a drive.
+def install_mod(source: Path, layout: DriveLayout | Path, *, progress: ProgressFn | None = None,
+                cancel: CancelToken | None = None) -> InstallResult:
+    """Install a Riivolution mod (zip or folder) onto a drive; adding a mod that is already
+    installed updates it (files it no longer has are removed).
 
-    Every XML must parse. With ``game_id`` (e.g. ``RMCE01``), a warning is added
-    when no XML targets that game/region. Missing referenced files are warned
-    about, not fatal. A copy of the mod is kept in ``settings.mods_dir``.
+    Every XML must parse. Missing referenced files are warned about, not fatal.
 
-    Nothing is written when the mod conflicts with existing files (unless
-    ``overwrite``) or points into a protected folder (``rewii/``, ``apps/``,
-    ``bootmii/``, ``private/``, ``wad/``); a copy that fails midway is rolled back.
+    Nothing is written when the mod would replace a different file that isn't its own, or
+    put a file into a protected folder (see :data:`PROTECTED_TOPS`); a copy that fails or is
+    cancelled midway is rolled back.
     """
     layout = DriveLayout.of(layout)
     source, drive_root = Path(source), layout.require_root()
-    explicit_name = name is not None
-    name = safe_name(name or source.stem)
     with tempfile.TemporaryDirectory(prefix="rewii-mod-") as td:
-        folder = _open_mod(source, Path(td))
+        folder = _open_mod(source, Path(td), progress, cancel)
         base, xml_folder = _find_base(folder)
         xml_files = sorted(p for p in xml_folder.iterdir()
                            if p.is_file() and p.suffix.lower() == ".xml")
+        xml_names = [p.name for p in xml_files]
         xmls = [parse_xml(p) for p in xml_files]
         warnings: list[str] = []
-        if game_id and not any(x.targets_game(game_id) for x in xmls):
-            want = ", ".join(sorted({g for x in xmls for g in x.game_ids})) or "?"
-            warnings.append(f"This mod is for {want}, not {game_id.upper()} (wrong game or "
-                            "region); Riivolution won't offer it for that disc.")
         copies, missing = _resolve_externals(xmls, base, xml_folder)
         if missing:
             warnings.append(f"{len(missing)} file(s) the XML refers to aren't in the mod, e.g. "
                             + ", ".join(sorted(missing)[:3]))
         plan = _build_plan(layout, base, xml_folder, xml_files, copies)
         rec = _load_record(drive_root)
-        if not explicit_name:
-            name = _unique_mod_name(name, rec, [p.name for p in xml_files], settings)
-        _refuse_other_mods_files(plan, drive_root, rec, name)
-        placed = _copy_plan(plan, overwrite, drive_root)
+        name = _unique_mod_name(safe_name(source.stem), rec, xml_names)
+        before = _record_paths(rec.get(name))
+        _check_conflicts(plan, drive_root, rec, name)
+        rep = Reporter(progress, cancel, total=sum(f.stat().st_size for f, _ in plan))
+        placed = sorted(set(_copy_plan(plan, drive_root, rep)))
         # record what is on the drive before anything else can fail
-        rec[name] = {"xmls": [p.name for p in xml_files], "paths": sorted(set(placed)),
-                     "games": sorted({g for x in xmls for g in x.game_ids}),
-                     "source": str(source)}
+        rec[name] = {"xmls": xml_names, "paths": placed,
+                     "games": sorted({g for x in xmls for g in x.game_ids})}
         _save_record(drive_root, rec)
-        lib: Optional[Path] = None
-        if settings is not None:
-            lib = _store_in_library(source, settings.mods_dir / name)
-    return InstallResult(name, xmls, sorted(set(placed)), warnings, lib)
+        now = {q.casefold() for q in placed}
+        _delete_recorded(drive_root, rec, name, [q for q in before if q.casefold() not in now])
+    return InstallResult(name, xmls, placed, warnings)
 
 
 # --------------------------------------------------------------------------- list / remove
@@ -633,29 +585,21 @@ def list_installed_mods(layout: DriveLayout | Path) -> list[InstalledMod]:
     return out
 
 
-def remove_mod(layout: DriveLayout | Path, name: str) -> list[str]:
-    """Remove a ReWii-installed mod's files (shared files used by other mods stay).
-
-    Returns the removed paths. Empty folders left behind are pruned.
-    """
-    drive_root = DriveLayout.of(layout).root
-    rec = _load_record(drive_root)
-    if name not in rec:
-        raise ModError(f"{name} wasn't installed by ReWii")
+def _delete_recorded(drive_root: Path, rec: dict, name: str, paths: list[str]) -> list[str]:
+    """Delete ``paths`` (recorded for the mod ``name``) unless another mod uses them too,
+    then prune the folders that became empty. Returns the removed paths."""
     # compared without regard to case, as FAT32 does: "modshared/FILES/A.BIN" recorded
     # by another mod is this mod's "ModShared/files/a.bin"
     others = {p.casefold() for n, d in rec.items() if n != name for p in _record_paths(d)}
     removed = []
     dirs: set[Path] = set()
-    for rel in _record_paths(rec[name]):
+    for rel in paths:
         if rel.casefold() in others:
             continue
         # the record lives on the drive, so it is untrusted: only ever delete
         # plain relative paths that stay inside the drive
         p = _inside_drive(drive_root, rel)
-        if p is None:
-            continue
-        if p.is_file():
+        if p is not None and p.is_file():
             p.unlink()
             removed.append(rel)
             dirs.update(p.parents)
@@ -669,6 +613,19 @@ def remove_mod(layout: DriveLayout | Path, name: str) -> list[str]:
             d.rmdir()
         except OSError:
             pass
+    return removed
+
+
+def remove_mod(layout: DriveLayout | Path, name: str) -> list[str]:
+    """Remove a ReWii-installed mod's files (shared files used by other mods stay).
+
+    Returns the removed paths. Empty folders left behind are pruned.
+    """
+    drive_root = DriveLayout.of(layout).root
+    rec = _load_record(drive_root)
+    if name not in rec:
+        raise ModError(f"{name} wasn't installed by ReWii")
+    removed = _delete_recorded(drive_root, rec, name, _record_paths(rec[name]))
     del rec[name]
     _save_record(drive_root, rec)
     return removed

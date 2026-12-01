@@ -50,8 +50,7 @@ def lay(tmp_path):
 
 @pytest.fixture
 def settings(tmp_path):
-    s = Settings(library_dir=str(tmp_path / "lib"))
-    s.ensure_library()
+    s = Settings()
     return s
 
 
@@ -63,43 +62,6 @@ def certs(monkeypatch):
 def big_wii(path, mb: int = 9):
     """A fake Wii disc with enough data to span several 2 MiB WBFS blocks."""
     return make_wii_iso(path, files={"opening.bnr": fakedisc.imet_banner(), "data.bin": os.urandom(mb << 20)})
-
-
-# ------------------------------------------------------------------ #1 / #10 rename
-def test_rename_flat_drive_game_moves_it_instead_of_renaming_wbfs(wii, lay):
-    with D.open_disc(wii) as d:
-        W.write_wbfs(d, lay.wbfs / "RTST01.wbfs", split=3 << 20)          # loose in wbfs/, split
-    other = lay.wbfs / "Other [RXXX01]"
-    other.mkdir()
-    g = G.scan_drive(lay)[0]
-    assert g.path.parent == lay.wbfs and len(g.files) > 1
-    r = G.rename_game(lay, g, "New Name")
-    assert lay.wbfs.is_dir() and other.is_dir()                          # container untouched
-    assert r.path == lay.wbfs / "New Name [RTST01]" / "RTST01.wbfs"
-    assert len(r.files) == len(g.files) and all(p.exists() for p in r.files)
-    assert not (lay.wbfs / "RTST01.wbfs").exists() and not (lay.wbfs / "RTST01.wbf1").exists()
-    assert G.verify_game(r.path).ok and not G.scan_drive(lay)[0].problem
-
-
-def test_rename_game_in_shared_folder_leaves_the_other_game_alone(tmp_path, lay):
-    shared = lay.gc_games / "stuff"
-    shared.mkdir()
-    make_gc_iso(shared / "a.iso", game_id="GAAE01")
-    make_gc_iso(shared / "b.iso", game_id="GBBE01")
-    g = next(x for x in G.scan_drive(lay) if x.game_id == "GAAE01")
-    r = G.rename_game(lay, g, "Alpha")
-    assert r.path == lay.gc_games / "Alpha [GAAE01]" / "game.iso"
-    assert (shared / "b.iso").exists() and not (shared / "a.iso").exists()
-
-
-def test_case_only_rename_is_allowed(wii, lay):
-    g = G.install_game(lay, wii, title="mario")
-    r = G.rename_game(lay, g, "Mario")
-    assert r.path.parent.name == "Mario [RTST01]" and r.path.exists()
-    assert "Mario [RTST01]" in os.listdir(lay.wbfs)
-    with pytest.raises(G.GameError):                                      # a real clash still refuses
-        (lay.wbfs / "Taken [RTST01]").mkdir()
-        G.rename_game(lay, r, "Taken")
 
 
 # ------------------------------------------------------------------ #2 incomplete images
@@ -211,8 +173,8 @@ def test_ticket_always_uses_the_standard_common_key(certs):
     for a in "ABCDEFGHIJKLMNOPQRSTUVWXYZ":
         for b in "ABCDEFGHIJKL":                                           # 312 game IDs
             gid = f"R{a}{b}E01"
-            for chan, kw in ((F.channel_id_for(gid), {}),
-                             (GC.gc_channel_id(gid), dict(channel_id=GC.gc_channel_id(gid), ios=GC.IOS58,
+            for chan, kw in ((F.default_channel_id(gid), {}),
+                             (F.default_channel_id(gid, "gc"), dict(channel_id=F.default_channel_id(gid, "gc"), ios=GC.IOS58,
                                                          access_rights=GC.TMD_ACCESS_AHB_DVD))):
                 r = F.verify_unpack(F.build_wad(banner, dol, gid, cert_chain=CERTS, **kw))
                 assert r["key_index"] == 0, gid
@@ -343,12 +305,12 @@ def test_damaged_file_table_raises_discerror_and_marks_whole_partition(tmp_path)
 # ------------------------------------------------------------------ #6 staging files
 def test_staging_files_are_hidden_and_stale_ones_removed(wii, lay):
     g = G.install_game(lay, wii)
-    fresh = lay.wbfs / f"{G.TMP_PREFIX}RXXX01.wbfs"
-    stale = lay.gc_games / "Some Game [GTST01]" / f"{G.TMP_PREFIX}game.iso"
+    fresh = lay.wbfs / f"{G.TEMP_PREFIX}RXXX01.wbfs"
+    stale = lay.gc_games / "Some Game [GTST01]" / f"{G.TEMP_PREFIX}game.iso"
     stale.parent.mkdir()
     make_gc_iso(stale)                                                    # a valid-looking partial copy
     make_gc_iso(fresh)
-    stale_part = lay.wbfs / f"{G.TMP_PREFIX}RYYY01.wbf1"
+    stale_part = lay.wbfs / f"{G.TEMP_PREFIX}RYYY01.wbf1"
     stale_part.write_bytes(b"x")
     old = time.time() - G.STALE_TMP_AGE - 60
     os.utime(stale, (old, old))
@@ -453,37 +415,21 @@ def test_work_folder_is_cleaned_after_a_failure_and_stale_jobs_are_purged(tmp_pa
     assert G.purge_stale_temp() == [stale] and list(work.iterdir()) == []
 
 
-# ------------------------------------------------------------------ #8 redump DAT is optional
+# ------------------------------------------------------------------ #8 split dumps
 def _split_dump(folder, data, base="RTST01", parts=2):
     size = -(-len(data) // parts)
     for i in range(parts):
         (folder / f"{base}.part{i}.iso").write_bytes(data[i * size:(i + 1) * size])
 
 
-def test_broken_dat_does_not_fail_a_join(tmp_path):
-    hdr = bytearray(0x400)
-    hdr[:6] = b"RSPE01"
-    hdr[0x18:0x1C] = struct.pack(">I", D.WII_MAGIC)
-    data = bytes(hdr) + bytes(range(256)) * 400
-    _split_dump(tmp_path, data, "RSPE01")
-    (tmp_path / "wii.dat").write_text("<datafile><game name='x'><rom size='lots'")      # not even XML
-    res = C.join_dump(C.find_dumps(tmp_path)[0], tmp_path / "o.iso")
-    assert res.ok and (tmp_path / "o.iso").read_bytes() == data
-    assert not res.dat_checked and res.dat_error
-    (tmp_path / "wii.dat").write_text('<datafile><game name="G"><rom name="r" size="lots" md5="00"/></game></datafile>')
-    res = C.join_dump(C.find_dumps(tmp_path)[0], tmp_path / "o2.iso")
-    assert res.ok and res.dat_checked and res.redump_name is None
-
-
-def test_install_from_split_dump_ignores_the_dat(tmp_path, lay, monkeypatch):
+def test_install_from_split_dump(tmp_path, lay, monkeypatch):
     gc = make_gc_iso(tmp_path / "gc.iso")
     data = gc.read_bytes()
     cr = tmp_path / "cr"
     cr.mkdir()
     _split_dump(cr, data, "GTST01")
-    (cr / "gc.dat").write_text("this is not a DAT file")
+    (cr / "gc.dat").write_text("this is not a DAT file")               # CleanRip's own file: never read
     monkeypatch.setattr(C, "VALID_DISC_SIZES", (len(data),))              # a tiny "whole disc" for the test
-    monkeypatch.setattr(C, "load_dat", lambda p: pytest.fail("the DAT must not be read during an install"))
     g = G.install_game(lay, cr / "GTST01.part1.iso")                      # any part selects the dump
     assert g.path.read_bytes() == data
 
@@ -543,13 +489,18 @@ def test_cached_tool_is_only_used_if_unchanged(tmp_path, monkeypatch):
     tool.write_bytes(b"\x7fELF real tool")
     monkeypatch.setattr(convert, "cached_tool_path", lambda: tool)
     monkeypatch.setattr(convert.shutil, "which", lambda name: None)
-    assert convert.find_tool("RVZ") is None                              # no recorded digest
+    assert convert.find_tool("RVZ") is None                              # not the pinned build
     import hashlib
-    convert._digest_file(tool).write_text(hashlib.sha256(tool.read_bytes()).hexdigest())
+    # a checksum file lying next to the tool vouches for nothing (it used to)
+    tool.with_name(tool.name + ".sha256").write_text(hashlib.sha256(tool.read_bytes()).hexdigest())
+    convert._verified.clear()
+    assert convert.find_tool("RVZ") is None
+    monkeypatch.setitem(convert.NOD_ASSETS, convert.host_platform(),
+                        ("nodtool-x", hashlib.sha256(tool.read_bytes()).hexdigest()))
     convert._verified.clear()
     assert convert.find_tool("RVZ").path == tool
     tool.write_bytes(b"\x7fELF something else entirely")
-    assert convert.find_tool("RVZ") is None and not convert.tool_available()
+    assert convert.find_tool("RVZ") is None
 
 
 def test_channel_ids_never_clash(tmp_path):
@@ -579,14 +530,14 @@ def test_existing_channels_keep_their_ids_and_block_others(tmp_path, monkeypatch
     from rewii.core.config import Settings
     from test_wad import CERTS          # a structurally valid (unsigned) certificate chain
     from rewii.core.layout import DriveLayout
-    s = Settings(library_dir=str(tmp_path / "lib"))
+    s = Settings()
     lay = DriveLayout(tmp_path / "drive")
     lay.root.mkdir()
     old = F.make_channel(make_wii_iso(tmp_path / "a.iso", "RMCE01", "KART"), lay.wad,
                          style="black", cert_chain=CERTS)               # an old channel: UMCE
     assert old.channel_id == "UMCE" and not (lay.rewii / CH.REGISTRY_NAME).exists()
-    assert CH.assign_channel_id(s, "RMCEA2", layout=lay) == "VMCE"
-    assert CH.assign_channel_id(s, "RMCE01", layout=lay) == "UMCE"
+    assert CH.assign_channel_id("RMCEA2", layout=lay) == "VMCE"
+    assert CH.assign_channel_id("RMCE01", layout=lay) == "UMCE"
     assert (lay.rewii / CH.REGISTRY_NAME).is_file()                     # kept on the drive
     # end to end through build_channel: the mod's channel really carries the new ID, in wad/
     mod = CH.build_channel(make_wii_iso(tmp_path / "b.iso", "RMCEA2", "KART MOD"), s, layout=lay,
@@ -598,10 +549,6 @@ def test_existing_channels_keep_their_ids_and_block_others(tmp_path, monkeypatch
     again = CH.build_channel(make_wii_iso(tmp_path / "b.iso", "RMCEA2", "KART MOD"), s, layout=lay,
                              title="Kart Deluxe", cert_chain=CERTS)
     assert again.channel_id == "VMCE" and not mod.path.exists() and again.path.exists()
-    # IDs an older ReWii kept in its library folder still count
-    s.channels_dir.mkdir(parents=True)
-    (s.channels_dir / CH.REGISTRY_NAME).write_text('{"RXXE01": "UXXE"}')
-    assert CH.assign_channel_id(s, "SXXE01", layout=lay) == "VXXE"
     with pytest.raises(F.ForwarderError):
         CH.build_channel(make_wii_iso(tmp_path / "c.iso", "RCCE01", "C"), s, cert_chain=CERTS)  # where to?
 
@@ -712,7 +659,7 @@ def test_channel_registry_only_reads_wad_headers_for_known_channels(tmp_path, mo
     from rewii.core.config import Settings
     from test_wad import CERTS
     from rewii.core.layout import DriveLayout
-    s = Settings(library_dir=str(tmp_path / "lib"))
+    s = Settings()
     lay = DriveLayout(tmp_path / "drive")
     lay.root.mkdir()
     for i, gid in enumerate(("RAAE01", "RBBE01", "RCCE01")):
@@ -720,11 +667,11 @@ def test_channel_registry_only_reads_wad_headers_for_known_channels(tmp_path, mo
     decrypted = []
     real = F.channel_game_id
     monkeypatch.setattr(F, "channel_game_id", lambda p: decrypted.append(p) or real(p))
-    assert CH.assign_channel_id(s, "RDDE01", layout=lay) == "UDDE"
+    assert CH.assign_channel_id("RDDE01", layout=lay) == "UDDE"
     assert decrypted == []                       # all three were known: headers only
     # a WAD the registry has never seen (e.g. made by CRAP) is still identified
     (lay.rewii / CH.REGISTRY_NAME).unlink()
-    assert CH.assign_channel_id(s, "SAAE01", layout=lay) == "VAAE"   # UAAE belongs to RAAE01's WAD
+    assert CH.assign_channel_id("SAAE01", layout=lay) == "VAAE"   # UAAE belongs to RAAE01's WAD
     assert len(decrypted) == 3                    # with no registry, each WAD on disk is read once
 
 

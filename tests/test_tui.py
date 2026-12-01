@@ -46,7 +46,6 @@ def _no_real_drives(monkeypatch):
 
 def make_app(tmp_path: Path, drive: bool = True, **settings) -> ReWiiApp:
     (tmp_path / "drive").mkdir(exist_ok=True)
-    settings.setdefault("library_dir", str(tmp_path / "lib"))
     settings.setdefault("first_run_done", True)
     s = Settings(**settings)
     return ReWiiApp(settings=s, drive=(tmp_path / "drive") if drive else None)
@@ -208,7 +207,7 @@ async def test_scan_thread_exception_does_not_exit_the_app(tmp_path, monkeypatch
         raise PermissionError(13, "Permission denied", "lib")
     monkeypatch.setattr(G, "scan_drive", boom)
     monkeypatch.setattr(W, "scan_wads", boom)
-    monkeypatch.setattr(BK, "list_snapshots", boom)
+    monkeypatch.setattr(BK, "find_backups", boom)
     app = make_app(tmp_path)
     async with app.run_test(size=SIZE, notifications=True) as pilot:
         for key in ("games", "backups", "saves", "drive", "homebrew"):
@@ -258,7 +257,7 @@ async def test_escape_on_either_or_prompts_cancels_the_operation(tmp_path, monke
     async with app.run_test(size=SIZE) as pilot:
         app.action_section("drive")
         await settle(pilot)
-        app.pane("drive").action_setup()
+        app.run_worker(app.pane("drive")._setup(), group="drv")
         await dialog(pilot, Wd.Options)                  # which console? (not set yet)
         await pilot.press("escape")
         await closed(pilot)
@@ -289,7 +288,7 @@ async def test_setup_asks_the_console_then_installs_the_ticked_apps(tmp_path, mo
     async with app.run_test(size=SIZE) as pilot:
         app.action_section("drive")
         await settle(pilot)
-        app.pane("drive").action_setup()
+        app.run_worker(app.pane("drive")._setup(), group="drv")
         opts = await dialog(pilot, Wd.Options)
         assert [o[0] for o in opts.options] == ["wii", "vwii", "mini", "family"]
         opts.query_one("#opt0", Button).press()                     # a Wii
@@ -316,7 +315,7 @@ async def test_leaving_out_a_required_app_asks_first(tmp_path, monkeypatch):
     async with app.run_test(size=SIZE) as pilot:
         app.action_section("drive")
         await settle(pilot)
-        app.pane("drive").action_setup()
+        app.run_worker(app.pane("drive")._setup(), group="drv")
         box = await dialog(pilot, Wd.Checklist)                     # console known: no question
         box.query_one("#list", Wd.MarkTable).clear_marks()
         box.query_one("#ok", Button).press()
@@ -486,7 +485,7 @@ async def test_mods_are_listed_and_removed(tmp_path, monkeypatch):
     with zipfile.ZipFile(z, "w") as zf:
         zf.writestr("riivolution/mymod.xml", '<wiidisc version="1"><id game="RMC"/><options/></wiidisc>')
         zf.writestr("MyMod/file.szs", b"data")
-    RV.install_mod(z, drive, app.settings)
+    RV.install_mod(z, drive)
     assert [m.name for m in RV.list_installed_mods(drive)] == ["MyMod"]
     async with app.run_test(size=SIZE) as pilot:
         app.action_section("mods")                                # mods have their own section
@@ -598,7 +597,8 @@ async def test_pickpath_any_path_takes_a_typed_device_and_either_takes_a_folder(
 
 
 # --------------------------------------------------------------------------- smoke
-GROUPS = {"games-act", "ch", "hb", "sv", "bk", "drv", "sys", "guide", "settings", "home"}
+GROUPS = {"games-act", "games-view", "hb", "hb-view", "sv", "bk", "drv", "cheats", "mods", "guide",
+          "settings-update", "home"}
 
 
 async def _dismiss_all(app) -> None:
@@ -660,7 +660,7 @@ async def test_a_vanished_drive_is_never_recreated_by_the_app(tmp_path, monkeypa
         app.action_section("drive")
         await settle(pilot)
         shutil.rmtree(tmp_path / "drive")                    # unplugged
-        app.pane("drive").action_setup()
+        app.run_worker(app.pane("drive")._setup(), group="drv")
         await settle(pilot, 10)
         assert len(app.screen_stack) == 1                    # no "Set up the drive?" dialog at all
         app.action_section("backups")
@@ -718,10 +718,11 @@ async def test_sudo_password_prompt_gets_the_terminal(tmp_path, monkeypatch):
             yield
             calls.append("resumed")
         monkeypatch.setattr(app, "suspend", fake_suspend)
-        monkeypatch.setattr(FM, "run_elevated", lambda args, wait=True: calls.append("sudo") or 0)
+        monkeypatch.setattr(FM, "run_format_helper",
+                            lambda drive_id, in_terminal=False: (calls.append(("sudo", in_terminal)), (0, ""))[1])
         d = DR.Drive(id="sdb:X:1", device="/dev/sdb", size=10**10, removable=True, is_usb=True)
         assert await pane._format_in_terminal(d) is True
-        assert calls == ["suspended", "sudo", "resumed"]
+        assert calls == ["suspended", ("sudo", True), "resumed"]      # it may use the terminal
         await settle(pilot)
 
 
@@ -826,7 +827,7 @@ async def test_saves_are_backed_up_to_a_chosen_folder_and_restored_from_it(tmp_p
         pane = app.pane("saves")
         await until(pilot, lambda: pane.table.row_count == 1, "the save")
         assert not pane.query("#all") and not pane.query("#pc") and pane.query_one("#backup", Button).disabled
-        pane.table.toggle("0")
+        pane.table.toggle(str(raw))                    # rows are keyed by the save's path
         await settle(pilot)
         pane.query_one("#backup", Button).press()
         (await dialog(pilot, Wd.PickPath)).dismiss([keep])
@@ -1042,3 +1043,217 @@ async def test_cancelling_an_add_keeps_what_was_added_and_says_so(tmp_path, monk
         (await dialog(pilot, Wd.PickPath)).dismiss([a])
         msg = await dialog(pilot, Wd.Message)
         assert msg.t == "Already on the drive" and "ALPHA" in msg.body.upper()
+
+
+# --------------------------------------------------------------------------- December 2026 review
+async def test_a_second_action_never_cancels_the_copy_that_is_running(tmp_path, monkeypatch):
+    """Pressing another button while games are being added used to cancel the first action's
+    wait: the copy went on untracked, a second job could start beside it, and the first
+    never reported. Now the second is refused, looking at details still works, and the
+    first finishes its job properly."""
+    import threading
+    drive_game(tmp_path, "RAAE01", "Alpha")
+    src = make_wii_iso(tmp_path / "new.iso", "RBBE01", "Beta")
+    gate, started = threading.Event(), threading.Event()
+    real = G.install_game
+
+    def slow(layout, path, **kw):
+        started.set()
+        assert gate.wait(20)
+        return real(layout, path, **kw)
+    monkeypatch.setattr(G, "install_game", slow)
+    app = make_app(tmp_path)
+    async with app.run_test(size=SIZE, notifications=True) as pilot:
+        pane = await open_games(pilot, tmp_path, 1)
+        pane.action_add()
+        (await dialog(pilot, Wd.PickPath)).dismiss([src])
+        await until(pilot, started.is_set, "the copy to start")
+        pane.table.toggle("RAAE01:0")
+        await settle(pilot)
+        pane.action_remove()                                   # same kind of action: refused at once
+        await settle(pilot)
+        assert len(app.screen_stack) == 1 and app.job_bar.busy
+        assert any("Wait until" in n.message for n in app._notifications)
+        pane.action_details("RAAE01:0")                        # looking is fine meanwhile
+        (await dialog(pilot, Wd.Options)).dismiss(None)
+        await closed(pilot)
+        assert app.job_bar.busy and pane.working("games-act")  # ...and the add is still being waited for
+        gate.set()
+        await until(pilot, lambda: pane.table.row_count == 2, "the new game in the list")
+        await until(pilot, lambda: any("Added 1 game" in n.message for n in app._notifications), "the report")
+        await _dismiss_all(app)
+    assert app.return_code in (None, 0)
+
+
+async def test_quitting_waits_for_the_job_to_stop_and_clean_up(tmp_path):
+    import time
+    app = make_app(tmp_path)
+    state = {}
+
+    def work(progress, cancel):
+        while not cancel.cancelled:
+            time.sleep(0.01)
+        time.sleep(0.2)                                         # undoing the half-done item takes a moment
+        state["cleaned"] = True
+    async with app.run_test(size=SIZE) as pilot:
+        pane = app.pane("home")
+        app.run_worker(pane.job("Copying", work))
+        await until(pilot, lambda: app.job_bar.busy, "the job to start")
+        await app.action_quit()
+        dlg = await dialog(pilot, Wd.Confirm)
+        assert "Stop it and quit" in dlg.body
+        dlg.query_one("#yes", Button).press()
+        await until(pilot, lambda: not app.is_running or app._exit, "the app to quit", tries=400)
+        assert state.get("cleaned")                             # it didn't exit under the job
+    # a job that can't be stopped is waited for instead of being cut off
+    app = make_app(tmp_path)
+    async with app.run_test(size=SIZE) as pilot:
+        pane = app.pane("home")
+        app.run_worker(pane.job("Removing", lambda p, c: time.sleep(0.3) or state.update(done=True),
+                                cancellable=False))
+        await until(pilot, lambda: app.job_bar.busy, "the job to start")
+        await app.action_quit()
+        dlg = await dialog(pilot, Wd.Confirm)
+        assert "can't be stopped" in dlg.body
+        dlg.query_one("#yes", Button).press()
+        await until(pilot, lambda: not app.is_running or app._exit, "the app to quit", tries=400)
+        assert state.get("done")
+
+
+async def test_a_slow_scan_of_the_old_drive_does_not_overwrite_the_new_list(tmp_path, monkeypatch):
+    import threading
+    drive_game(tmp_path, "RAAE01", "Alpha")
+    other = tmp_path / "other"
+    f = other / "wbfs" / "Beta [RBBE01]" / "RBBE01.iso"
+    f.parent.mkdir(parents=True)
+    make_wii_iso(f, "RBBE01", "Beta")
+    gate = threading.Event()
+    real = G.scan_drive
+
+    def scan(lay, lookup=None):
+        if lay.root == tmp_path / "drive":
+            gate.wait(20)                                       # the first drive is slow to read
+        return real(lay, lookup)
+    monkeypatch.setattr(G, "scan_drive", scan)
+    app = make_app(tmp_path)
+    async with app.run_test(size=SIZE) as pilot:
+        app.action_section("games")
+        pane = app.pane("games")
+        await settle(pilot)
+        app.set_drive(other)
+        pane.reload()
+        await until(pilot, lambda: pane.table.row_count == 1, "the new drive's game")
+        assert [r.title for r in pane.rows.values()] == ["Beta"]
+        gate.set()                                              # now the old scan finishes...
+        await settle(pilot, 20)
+        assert [r.title for r in pane.rows.values()] == ["Beta"]   # ...and is ignored
+
+
+async def test_sorted_list_keeps_the_highlight_on_the_same_row_and_sorts_sizes_as_sizes(tmp_path):
+    from textual.app import App
+
+    class Demo(App):
+        def compose(self):
+            yield Wd.MarkTable(id="t")
+
+    rows = [("a", ["Alpha", "900 KB"]), ("b", ["Beta", "1.2 GB"]), ("c", ["Gamma", "35.0 MB"]),
+            ("d", ["Delta", "2 MB"])]
+    app = Demo()
+    async with app.run_test(size=(80, 20)) as pilot:
+        t = app.query_one("#t", Wd.MarkTable)
+        t.set_columns("Name", "Size")
+        t.fill(rows)
+        size_col = list(t._labels)[1]
+        t.sort_by(size_col)
+        assert t.row_keys() == ["a", "d", "c", "b"]                    # by size, not as text
+        t.sort_by(size_col)
+        assert t.row_keys() == ["b", "c", "d", "a"] and "▼" in str(t.columns[size_col].label)
+        t.move_cursor(row=t.row_keys().index("c"))
+        t.toggle("c")
+        t.fill(rows + [("e", ["Epsilon", "5.0 GB"])])                  # the list is read again
+        await pilot.pause()
+        assert t.row_keys() == ["e", "b", "c", "d", "a"]               # still sorted
+        assert t.current_key() == "c" and t.selected_keys() == ["c"]   # highlight and tick stay put
+
+
+async def test_picker_select_means_the_open_folder_not_the_first_file(tmp_path):
+    mod = tmp_path / "MyMod"
+    mod.mkdir()
+    (mod / "another.zip").write_bytes(b"z")
+    app = make_app(tmp_path)
+    got = []
+    async with app.run_test(size=SIZE) as pilot:
+        app.push_screen(Wd.PickPath("Choose a mod", start=mod, exts={".zip"}, either=True), got.append)
+        dlg = await dialog(pilot, Wd.PickPath)
+        assert dlg.query_one("#list", Wd.MarkTable).current_key() == "f:another.zip"   # merely highlighted
+        dlg.query_one("#select", Button).press()
+        await closed(pilot)
+        app.push_screen(Wd.PickPath("Choose a mod", start=mod, exts={".zip"}, either=True), got.append)
+        dlg = await dialog(pilot, Wd.PickPath)
+        dlg.query_one("#path", Input).value = "~no-such-user-xyz/x"                    # must not crash
+        await dlg.query_one("#path", Input).action_submit()
+        await settle(pilot)
+        dlg.dismiss(None)
+        dlg.dismiss([mod])                                     # a second, late answer is ignored
+        await closed(pilot)
+    assert got == [[mod], None]
+
+
+async def test_picker_ticks_do_not_follow_into_another_folder(tmp_path):
+    """Game folders all hold a "game.iso": ticking one must not tick the next folder's."""
+    for name in ("Mario", "Zelda"):
+        (tmp_path / "g" / name).mkdir(parents=True)
+        (tmp_path / "g" / name / "game.iso").write_bytes(b"x")
+    app = make_app(tmp_path)
+    async with app.run_test(size=SIZE) as pilot:
+        app.push_screen(Wd.PickPath("Add games", start=tmp_path / "g" / "Mario", exts={".iso"}, multiple=True))
+        dlg = await dialog(pilot, Wd.PickPath)
+        t = dlg.query_one("#list", Wd.MarkTable)
+        t.toggle("f:game.iso")
+        dlg._show(tmp_path / "g" / "Zelda")
+        await settle(pilot)
+        assert t.selected_keys() == [] and "Ticked" not in str(dlg.query_one("#picked", Static).render())
+        dlg.dismiss(None)
+        await closed(pilot)
+
+
+async def test_settings_keep_an_unsaved_choice_and_still_show_changes_made_elsewhere(tmp_path):
+    app = make_app(tmp_path)
+    async with app.run_test(size=SIZE) as pilot:
+        app.action_section("settings")
+        pane = app.pane("settings")
+        await settle(pilot)
+        pane.query_one("#lang", Select).value = "FR"            # changed, not saved yet
+        app.action_section("home")
+        app.settings.console_type = "vwii"                      # answered in a dialog elsewhere
+        app.action_section("settings")
+        await settle(pilot)
+        assert pane.query_one("#lang", Select).value == "FR"    # it used to snap back to EN
+        assert pane.query_one("#ctype", Select).value == "vwii"
+        pane.query_one("#save", Button).press()
+        await settle(pilot)
+    assert Settings.load().cover_lang == "FR" and Settings.load().console_type == "vwii"
+
+
+async def test_homebrew_stays_on_the_tab_you_are_on_and_f5_fetches_the_shop_again(tmp_path, monkeypatch):
+    from textual.widgets import Tabs
+    shop = [osc.App("newapp", "New App", version="1.0", category="games", supported_platforms=["wii"])]
+    asked = []
+    monkeypatch.setattr(osc, "fetch_index", lambda refresh=False: asked.append(refresh) or shop)
+    app = make_app(tmp_path, console_type="wii")
+    async with app.run_test(size=SIZE) as pilot:
+        app.action_section("homebrew")
+        pane = app.pane("homebrew")
+        await until(pilot, lambda: pane.apps, "the app list")
+        await settle(pilot)
+        tabs = pane.query_one("#show", Tabs)
+        assert tabs.active == "all"                              # nothing installed: opens on the shop
+        d = tmp_path / "drive" / "apps" / "newapp"
+        d.mkdir(parents=True)
+        (d / "boot.dol").write_bytes(b"x")                       # ...something gets installed
+        pane.reload()
+        await until(pilot, lambda: pane.installed, "the installed app")
+        await settle(pilot)
+        assert tabs.active == "all"                              # the view doesn't jump away
+        await pilot.press("f5")
+        await until(pilot, lambda: True in asked, "a fresh fetch of the shop's list")

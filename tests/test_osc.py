@@ -210,7 +210,7 @@ def test_starter_kit(tmp_path, cache):
     apps = osc.fetch_index()
     assert {i.slug for i in osc.starter_kit("vwii")} >= {"d2x-cios-installer-vwii"}
     assert "d2x-cios-installer" not in {i.slug for i in osc.starter_kit("vwii")}
-    assert all(not i.essential for i in osc.starter_kit("", "recommended"))
+    assert all(not i.essential for i in osc.starter_kit("", "optional"))
     with pytest.raises(OSCError):
         osc.starter_kit("", "bogus")
     rep = osc.install_starter_kit(lay, "wii", ["usbloader_gx", "Nintendont",
@@ -316,7 +316,7 @@ def test_allowed_dirs_and_bad_index_values():
     # mistyped fields in the index don't crash parsing
     a = App.from_api({"slug": "s", "assets": "nope", "description": 5, "subdirectories": "abc",
                       "downloads": "many", "release_date": None, "flags": {"a": 1}})
-    assert a.slug == "s" and a.subdirectories == [] and a.downloads == 0 and a.archive_url == ""
+    assert a.slug == "s" and a.subdirectories == [] and a.file_size == 0 and a.archive_url == ""
     assert not osc.extract_archive.__kwdefaults__["allowed"]        # unrestricted only when asked
 
 
@@ -361,3 +361,35 @@ def test_meta_xml_with_unknown_encoding_does_not_break_the_list(tmp_path):
     (lay.rewii).mkdir(parents=True)
     (lay.rewii / osc.RECORD_NAME).write_text('{"a": "not a dict", "b": {"slug": 7}}')
     assert [i.name for i in osc.installed_apps(lay)] == ["Odd", "Fine"]
+
+
+def test_a_download_without_the_app_installs_nothing(tmp_path, cache):
+    """No boot.dol for the app's folder: refused before a single file is written."""
+    bad = make_zip({"apps/snes9xgx/readme.txt": b"hi", "apps/other/boot.dol": b"x"})
+    serve(zips={"snes9xgx": bad})
+    e = dict(api_entry("snes9xgx", "Snes9x GX", "4.5", bad, ["/apps/snes9xgx", "/apps/other"]))
+    e["subdirectories"] = ["/apps/snes9xgx"]
+    lay = DriveLayout(tmp_path / "usb")
+    lay.root.mkdir()
+    with pytest.raises(osc.OSCError, match="no boot.dol"):
+        osc.install_app(lay, App.from_api(e))
+    assert not any(lay.root.iterdir())
+
+
+def test_cached_zip_name_cannot_leave_the_cache_and_old_versions_go(tmp_path, cache):
+    serve()
+    apps = osc.fetch_index()
+    gx = osc.find_app(apps, "usbloader_gx")
+    first = osc.download_archive(gx)
+    assert first.parent == cache / "osc" / "zips" / "usbloader_gx"
+    # a hostile index entry: the "hash" tries to climb out of the cache
+    evil = App.from_api({"slug": "../x", "name": "x", "version": "/../../../ab",
+                         "assets": {"archive": {"url": "https://hbb1.oscwii.org/api/contents/usbloader_gx/usbloader_gx.zip"}}})
+    p = osc.download_archive(evil)
+    assert p.resolve().is_relative_to((cache / "osc" / "zips").resolve()) and p.parent.parent.name == "zips"
+    # a new version of the same app replaces its cached zip
+    newer = make_zip({"apps/usbloader_gx/boot.dol": b"NEW"})
+    serve(zips={"usbloader_gx": newer})
+    gx.archive_hash = hashlib.md5(newer).hexdigest()
+    second = osc.download_archive(gx)
+    assert second != first and not first.exists() and [x.name for x in second.parent.iterdir()] == [second.name]

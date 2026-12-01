@@ -42,12 +42,12 @@ def test_disc_ids_are_defined_once_and_lowercase_is_accepted():
 
 def test_platform_guess_is_one_rule():
     from rewii.core import ids
-    from rewii.core.channels import channel_id_of
+    from rewii.core.forwarder import default_channel_id
     assert [ids.platform_guess(x) for x in ("GALE01", "DOLE01", "PZLE01", "RMCE01", "SMNE01", "")] == [
         "gc", "gc", "gc", "wii", "wii", "wii"]
     # a bare ID is guessed the same way everywhere (GameCube 'G' channel vs Wii 'U' channel)
-    assert channel_id_of("GALE01", ids.platform_guess("GALE01")) == "GALE"
-    assert channel_id_of("RALE01", ids.platform_guess("RALE01")) == "UALE"
+    assert default_channel_id("GALE01", ids.platform_guess("GALE01")) == "GALE"
+    assert default_channel_id("RALE01", ids.platform_guess("RALE01")) == "UALE"
 
 
 def test_safe_name_never_returns_a_windows_device_name():
@@ -64,3 +64,23 @@ def test_safe_name_never_returns_a_windows_device_name():
     assert staged_name(Path("....wad")) == "title.wad"
     lay = DriveLayout(Path("/x"))
     assert DriveLayout.of(lay) is lay and DriveLayout.of("/x") == lay and DriveLayout.of(Path("/x")).apps == lay.apps
+
+
+def test_channel_ids_are_upper_case_and_a_bad_registry_entry_is_dropped(tmp_path):
+    """A disc ID may have lower-case letters; a channel ID never does."""
+    import json
+    from rewii.core import channels as CH
+    from rewii.core.forwarder import default_channel_id
+    assert default_channel_id("Rabc01") == "UABC"
+    assert all(c == c.upper() and len(c) == 4 for c in CH.channel_id_candidates("Rabc01"))
+    reg = tmp_path / CH.REGISTRY_NAME
+    reg.write_text(json.dumps({"Rabc01": "Uabc", "RMCE01": "UMCE", "RXXE01": "../x", "RYYE01": 5}))
+    r = CH.ChannelIdRegistry(reg)
+    assert r.ids == {"RMCE01": "UMCE"}
+    assert r.assign("Rabc01") == "UABC"                      # the unusable stored ID is replaced
+
+
+def test_the_last_bracketed_id_wins():
+    from rewii.core import ids
+    assert ids.id_in_brackets("Mario Kart Wii [Europe] [RMCE01]") == "RMCE01"
+    assert ids.id_in_brackets("Mario Kart Wii [RMCE01]") == "RMCE01" and ids.id_in_brackets("No ID") is None

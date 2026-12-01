@@ -9,7 +9,6 @@ elsewhere:
 * ``format_drive``          - erase and format FAT32/MBR/32 KiB (``formatting``)
 * ``install_starter_apps``  - install USB Loader GX, Nintendont, ... (homebrew module)
 * ``convert_game``          - convert RVZ/WIA/NKit/GCZ or re-add the game (games module)
-* ``import_wbfs``           - import games from an old raw WBFS partition
 """
 from __future__ import annotations
 
@@ -22,12 +21,12 @@ from collections.abc import Callable, Iterator
 
 from .disc import GC_DRIVE_EXTS, NEEDS_CONVERSION_EXTS, WII_DRIVE_EXTS, FAT32_SPLIT, DiscError, DiscInfo, NeedsConversion, disc_info, split_parts
 from .drives import EXFAT, FAT16, FAT32, NTFS, UNKNOWN, WBFS, Drive, human_size
+from .fat32 import DEFAULT_CLUSTER as RECOMMENDED_CLUSTER
 from .fat32 import MAX_SIZE, Fat32Error, plan_fat32
-from .layout import APPS_DIR, MANAGED_TOPS, DriveLayout, game_folder_name, id_from_folder
+from .layout import APPS_DIR, MANAGED_TOPS, DriveLayout, game_folder_name, gc_disc_name, id_from_folder
 from .osc import starter_kit
 from . import fileops
-from .fileops import (NEW_SUFFIX, OLD_SUFFIX, PARTIAL_DIR_SUFFIX, PART_SUFFIX, TEMP_IDLE_SECONDS, TEMP_PREFIX, part_path, explain_os_error, is_inside, is_temp_name,
-                      rename_path, same_file)
+from .fileops import (NEW_SUFFIX, OLD_SUFFIX, PARTIAL_DIR_SUFFIX, PART_SUFFIX, TEMP_IDLE_SECONDS, TEMP_PREFIX, part_path, explain_os_error, is_inside, is_temp_name)
 from .findings import SAFE_FIXES, Finding, Fix, Severity
 from .progress import UNIT_STEPS, CancelToken, ProgressFn, Reporter
 from .errors import ReWiiError
@@ -35,7 +34,6 @@ from .errors import ReWiiError
 INFO, WARN, ERROR = Severity.INFO, Severity.WARNING, Severity.ERROR
 
 FAT32_MAX_FILE = 0xFFFFFFFF          # 4 GiB - 1
-RECOMMENDED_CLUSTER = 32768
 
 #: A line of :func:`fix`'s log that starts with this reports something that could NOT be fixed.
 NOT_FIXED = "couldn't fix:"
@@ -357,7 +355,7 @@ def check_gc_games(layout: DriveLayout) -> list[Finding]:
                                {"game_id": info.game_id}))
             return
         gid = info.game_id
-        want = ("game" if info.disc_number == 0 else f"disc{info.disc_number + 1}") + p.suffix.lower()
+        want = gc_disc_name(info.disc_number) + p.suffix.lower()
         if folder is None:
             out.append(Finding("gc_flat", INFO,
                                f"{p.name} works in Nintendont but USB Loader GX won't list it. "
@@ -408,11 +406,9 @@ def check_mac_junk(layout: DriveLayout) -> list[Finding]:
                     Fix.DELETE_MAC_JUNK, layout.root, {"paths": [str(p) for p in junk]})]
 
 
-#: Top-level folders ReWii writes to; a generic ``*.part`` elsewhere may be the user's own file.
-_MANAGED_TOPS = MANAGED_TOPS
 _OWN_SUFFIXES = (PART_SUFFIX, NEW_SUFFIX, OLD_SUFFIX, ".rewii-tmp")
-#: Folders ReWii stages whole and renames into place (save restores, mod copies)
-_OWN_DIR_SUFFIXES = (NEW_SUFFIX, OLD_SUFFIX, PARTIAL_DIR_SUFFIX)
+#: Folders ReWii stages whole and renames into place (save restores)
+_OWN_DIR_SUFFIXES = (NEW_SUFFIX, OLD_SUFFIX)
 
 
 def _is_leftover(rel: Path) -> bool:
@@ -421,8 +417,14 @@ def _is_leftover(rel: Path) -> bool:
     if low.startswith(TEMP_PREFIX) or low.endswith(_OWN_SUFFIXES):
         return True
     if low.endswith((".part", ".partial")):
-        return len(rel.parts) == 1 or rel.parts[0].lower() in _MANAGED_TOPS
+        return _in_managed_folder(rel)
     return False
+
+
+def _in_managed_folder(rel: Path) -> bool:
+    """In the drive's root or a top-level folder ReWii writes to: a generic ``*.part`` or
+    ``*.partial`` anywhere else may be the user's own."""
+    return len(rel.parts) == 1 or rel.parts[0].lower() in MANAGED_TOPS
 
 
 def _walk_temp(root: Path) -> Iterator[Path]:
@@ -433,8 +435,11 @@ def _walk_temp(root: Path) -> Iterator[Path]:
         for d in dirnames:
             if d in MAC_JUNK_DIRS:
                 continue
-            if d.lower().endswith(_OWN_DIR_SUFFIXES) and not os.path.islink(os.path.join(dirpath, d)):
-                yield Path(dirpath) / d
+            p = Path(dirpath) / d
+            own = d.lower().endswith(_OWN_DIR_SUFFIXES) or (
+                d.lower().endswith(PARTIAL_DIR_SUFFIX) and _in_managed_folder(p.relative_to(root)))
+            if own and not p.is_symlink():
+                yield p
                 continue
             keep.append(d)
         dirnames[:] = keep
@@ -555,7 +560,7 @@ def check_channels(layout: DriveLayout) -> list[Finding]:
     renamed or moved since): they show on the Wii Menu but don't start the game."""
     from .channels import find_moved_gamecube_channels
     try:
-        moved = find_moved_gamecube_channels(None, layout)
+        moved = find_moved_gamecube_channels(layout)
     except OSError:
         return []
     fixable = [m for m in moved if m.can_rebuild]
@@ -603,48 +608,19 @@ def _rmdir_if_empty(d: Path) -> None:
 
 
 def _move_game(src: Path, dest: Path, rep: Reporter) -> list[str]:
-    parts = split_parts(src)
-    if src.suffix.lower() == ".wbfs":
-        targets = [dest] + [dest.with_suffix(f".wbf{i}") for i in range(1, len(parts))]
-    else:
-        targets = [dest]
-        parts = parts[:1]
+    """Move a game's file(s) to ``dest`` (all or nothing, see ``games.move_files``)."""
+    from . import games as G
+    parts = split_parts(src) if src.suffix.lower() == ".wbfs" else [src]
     if fileops.same_spelling(src, dest):
         return []
-    for t in targets:
-        # a name that differs only in case is the same file on FAT32 - that's a rename, not a clash
-        if t.exists() and not any(same_file(t, p) for p in parts):
-            raise FixError(f"{t} already exists; not overwriting it.")
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    done = []
-    old_parent = src.parent
-    for p, t in zip(parts, targets):
-        rep.check()
-        if not fileops.same_spelling(p, t):
-            rename_path(p, t)                  # handles case-only renames on FAT32
-            done.append(f"Moved {p} -> {t}")
-    if old_parent != dest.parent:
-        _rmdir_if_empty(old_parent)
-    return done
-
-
-def _game_dest(layout: DriveLayout, src: Path, info: DiscInfo, title: str) -> Path:
-    ext = src.suffix.lower()
-    if info.is_wii:
-        folder = src.parent
-        if folder.parent == layout.wbfs and id_from_folder(folder.name) == info.game_id:
-            return folder / f"{info.game_id}{ext}"
-        return layout.wii_game_file(title, info.game_id, ext)
-    folder = src.parent
-    name = ("game" if info.disc_number == 0 else f"disc{info.disc_number + 1}") + ext
-    if folder.parent == layout.gc_games and id_from_folder(folder.name) == info.game_id:
-        return folder / name
-    # second discs join the first disc's folder if it already exists under another title
-    if layout.gc_games.is_dir():
-        for d in _subdirs(layout.gc_games):
-            if id_from_folder(d.name) == info.game_id:
-                return d / name
-    return layout.gc_game_file(title, info.game_id, info.disc_number, ext)
+    rep.check()
+    try:
+        targets = G.move_files(parts, dest)
+    except G.GameError as e:
+        raise FixError(f"{e}; not overwriting it.") from e
+    if src.parent != dest.parent:
+        _rmdir_if_empty(src.parent)
+    return [f"Moved {p} -> {t}" for p, t in zip(parts, targets) if not fileops.same_spelling(p, t)]
 
 
 @dataclass
@@ -774,7 +750,8 @@ def _fix_move_game(layout: DriveLayout, finding: Finding, rep: Reporter, ctx: Fi
         raise FixError(f"Couldn't read {p.name}: {e}") from e
     title = ctx.title(info.game_id, info.title)
     rep.note(f"Moving {title}")
-    return _move_game(p, _game_dest(layout, p, info, title), rep)
+    from .games import game_dest
+    return _move_game(p, game_dest(layout, p, info.game_id, info.is_wii, info.disc_number, title), rep)
 
 
 def _fix_split_file(layout: DriveLayout, finding: Finding, rep: Reporter, ctx: FixContext) -> list[str]:
@@ -849,12 +826,22 @@ def split_file(path: Path | str, part_size: int = FAT32_SPLIT,
                     tmp.unlink(missing_ok=True)
                     raise
                 os.replace(tmp, dst_path)
+                try:
+                    src.truncate(start)
+                except BaseException:
+                    if os.fstat(src.fileno()).st_size > start:
+                        dst_path.unlink(missing_ok=True)       # not cut: the original still has this part
+                        raise
+                    written.append(dst_path)                   # cut after all: the part is the only copy
+                    size = start
+                    raise
                 written.append(dst_path)
-                src.truncate(start)
                 size = start
         except BaseException:
-            # roll back: append the finished parts (lowest first) back onto the original
-            src.seek(0, os.SEEK_END)
+            # roll back: append the finished parts (lowest first) back onto the original,
+            # from where it was cut (``size``; a failed truncate must not double the data)
+            src.truncate(size)
+            src.seek(size)
             for part in reversed(written):
                 with open(part, "rb") as pf:
                     shutil.copyfileobj(pf, src, chunk)

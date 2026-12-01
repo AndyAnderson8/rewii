@@ -60,15 +60,6 @@ class GameInfo:
     rating: str = ""
     synopsis: str = ""
 
-    @property
-    def is_gamecube(self) -> bool:
-        return self.type == "GameCube"
-
-
-    @property
-    def is_virtual_console(self) -> bool:
-        return self.type.startswith("VC")
-
     @classmethod
     def from_dict(cls, d: dict) -> GameInfo:
         kw = dict(d)

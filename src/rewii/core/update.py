@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-from . import net
+from . import fileops, net
 from .errors import ReWiiError
 from .progress import CancelToken, ProgressFn
 
@@ -48,8 +48,10 @@ class UpdateInfo:
         return _ver(self.latest) > _ver(self.current)
 
 
-def _ver(v: str) -> tuple[int, ...]:
-    return tuple(int(x) for x in re.findall(r"\d+", v)[:3]) or (0,)
+def _ver(v: str) -> tuple[int, int, int]:
+    """``v0.2`` -> (0, 2, 0): always three numbers, so 0.2 and 0.2.0 compare equal."""
+    a, b, c = ([int(x) for x in re.findall(r"\d+", v)] + [0, 0, 0])[:3]
+    return a, b, c
 
 
 def check_for_update(current: str, repo: str = "") -> Optional[UpdateInfo]:
@@ -101,13 +103,12 @@ def can_update_itself() -> bool:
 
 
 def remove_leftovers() -> None:
-    """Delete the ``*.old`` copy a previous update set aside (Windows)."""
+    """Delete what a previous update left next to the app: the ``*.old`` copy it set aside
+    (Windows) and a download that never finished."""
     app = running_app()
     if app is not None:
-        try:
-            app.with_name(app.name + ".old").unlink(missing_ok=True)
-        except OSError:
-            pass
+        new = app.with_name(app.name + ".new")
+        fileops.remove_quietly([app.with_name(app.name + ".old"), new, fileops.part_path(new)])
 
 
 def install_update(info: UpdateInfo, progress: ProgressFn | None = None,

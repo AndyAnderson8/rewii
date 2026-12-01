@@ -54,8 +54,7 @@ def lay(tmp_path) -> DriveLayout:
 
 @pytest.fixture
 def settings(tmp_path) -> Settings:
-    s = Settings(library_dir=str(tmp_path / "lib"))
-    s.ensure_library()
+    s = Settings()
     return s
 
 
@@ -134,11 +133,11 @@ def test_backups_skip_temp_files(lay, settings, tmp_path):
 def test_drive_unplugged_mid_copy_says_so(lay, tmp_path, monkeypatch):
     src = make_gc_iso(tmp_path / "g.iso", "GTST01", "Game")
 
-    def yank(s, dest, **kw):
+    def yank(s, dest, *a, **kw):
         import shutil
         shutil.rmtree(lay.root)
         raise FileNotFoundError(errno.ENOENT, "No such file or directory", str(dest))
-    monkeypatch.setattr(G, "copy_file", yank)
+    monkeypatch.setattr(G.fileops, "copy_into", yank)
     with pytest.raises(FO.DriveNotConnected) as ei:
         G.install_game(lay, src)
     assert "isn't connected" in str(ei.value) and ".rewii-tmp" not in str(ei.value)
@@ -154,7 +153,7 @@ def test_nothing_recreates_a_vanished_drive(tmp_path, settings, monkeypatch):
     snap_src = tmp_path / "src"
     (snap_src / "apps").mkdir(parents=True)
     (snap_src / "apps" / "a.txt").write_text("a")
-    snap = B.create_snapshot(snap_src, settings, "t")
+    snap = B.create_snapshot(snap_src, tmp_path / "backups", "t")
     from rewii.core import cheats, covers, online, saves, wad as WD
     calls = [
         lambda: gone.ensure_dirs(),
@@ -168,7 +167,6 @@ def test_nothing_recreates_a_vanished_drive(tmp_path, settings, monkeypatch):
         lambda: R.install_mod(tmp_path / "nomod.zip", gone.root),
         lambda: online.write_gx_config(gone, {"a": "b"}),
         lambda: B.restore_snapshot(snap, gone.root),
-        lambda: B.clone_drive(snap_src, gone.root),
         lambda: saves.restore_save(None, gone.root, "sgm_gx", settings),     # type: ignore[arg-type]
         lambda: H.fix(gone, H.Finding("mac_junk", H.INFO, "", "delete_mac_junk", gone.root)),
     ]
@@ -183,7 +181,7 @@ def test_nothing_recreates_a_vanished_drive(tmp_path, settings, monkeypatch):
 
 
 def test_cli_and_explain_report_a_missing_drive(capsys, tmp_path, monkeypatch):
-    s = Settings(library_dir=str(tmp_path / "lib"), last_drive=str(tmp_path / "gone"))
+    s = Settings(last_drive=str(tmp_path / "gone"))
     monkeypatch.setattr(Settings, "load", classmethod(lambda cls, path=None: s))
     for argv in (["health"], ["games", "list"], ["games", "fix-layout"], ["health", "--drive", str(tmp_path / "gone")]):
         rc = entry.main(argv)
@@ -194,7 +192,7 @@ def test_cli_and_explain_report_a_missing_drive(capsys, tmp_path, monkeypatch):
 # ------------------------------------------------------------------ 3: channel --out is atomic
 def test_channel_out_never_leaves_a_cut_off_wad(capsys, tmp_path, local_patch):
     from test_wad import CERTS
-    s = Settings(library_dir=str(tmp_path / "lib"))
+    s = Settings()
     local_patch.setattr(Settings, "load", classmethod(lambda cls, path=None: s))
     local_patch.setattr("rewii.core.nus.cert_chain", lambda: CERTS)
     local_patch.setattr(cli, "_title_db", lambda s: None)
@@ -289,13 +287,6 @@ def test_rename_path_never_replaces_another_file_and_rolls_back(tmp_path, monkey
     assert x.exists() and x.read_text() == "x"
 
 
-def test_case_only_rename_of_a_game_really_renames(lay, settings, tmp_path):
-    g = G.install_game(lay, make_wii_iso(tmp_path / "g.iso", "RSPE01", "Sports"), title="Wii Sports")
-    r = G.rename_game(lay, g, "WII SPORTS")
-    assert [p.name for p in lay.wbfs.iterdir() if not p.name.startswith(".")] == ["WII SPORTS [RSPE01]"]
-    assert r.path.exists() and r.path.parent.name == "WII SPORTS [RSPE01]"
-
-
 def _fat_same_file(monkeypatch):
     """Make "is this the same file?" answer like FAT32: names that differ only in case are."""
     real = FO.same_file
@@ -306,7 +297,6 @@ def _fat_same_file(monkeypatch):
     for mod in (FO, G, H):
         if hasattr(mod, "same_file"):
             monkeypatch.setattr(mod, "same_file", ci)
-    monkeypatch.setattr(G, "_same_file", ci)
 
 
 def test_case_only_misnamed_games_can_be_normalised(lay, tmp_path, local_patch):
@@ -358,7 +348,7 @@ def test_normalize_does_not_skip_a_case_only_rename_on_fat32(lay, tmp_path, loca
 
 
 def test_fix_layout_uses_the_same_titles_as_games_add(capsys, lay, tmp_path, monkeypatch):
-    s = Settings(library_dir=str(tmp_path / "lib"))
+    s = Settings()
     monkeypatch.setattr(Settings, "load", classmethod(lambda cls, path=None: s))
     monkeypatch.setattr(cli, "_titles", lambda settings: {"RHAE01": "Wii Play"}.get)
     make_wii_iso(lay.wbfs / "loose.iso", "RHAE01", "PARTY PACK for REVOLUTION")
@@ -397,14 +387,14 @@ def test_removing_a_mod_keeps_files_another_mod_recorded_in_other_case(lay, tmp_
     assert "ModShared/files/a.bin" not in removed and "riivolution/ModA.xml" in removed
 
 
-def test_a_mod_cannot_take_over_another_mods_file_even_with_overwrite(lay, tmp_path):
+def test_a_mod_cannot_take_over_another_mods_file(lay, tmp_path):
     a = mod_zip(tmp_path / "ModA.zip", "ModA.xml", "ModA", {"ModA/files/a.bin": b"A"})
     R.install_mod(a, lay.root)
     # on FAT32 "MODA.XML" *is* ModA.xml; here the same name stands in for that
     e = mod_zip(tmp_path / "ModE.zip", "ModA.xml", "ModE", {"ModE/files/e.bin": b"E"})
     before = (lay.riivolution / "ModA.xml").read_bytes()
     with pytest.raises(R.ModError, match="belongs to the installed mod \"ModA\""):
-        R.install_mod(e, lay.root, overwrite=True)
+        R.install_mod(e, lay.root)
     assert (lay.riivolution / "ModA.xml").read_bytes() == before
     assert not (lay.root / "ModE").exists()
     # the record is matched without regard to case
@@ -412,8 +402,8 @@ def test_a_mod_cannot_take_over_another_mods_file_even_with_overwrite(lay, tmp_p
     rec["ModA"]["paths"] = [p.upper() if p.startswith("riivolution/") else p for p in rec["ModA"]["paths"]]
     R._save_record(lay.root, rec)
     with pytest.raises(R.ModError, match="belongs to"):
-        R.install_mod(e, lay.root, overwrite=True)
-    R.install_mod(a, lay.root, overwrite=True)              # updating a mod itself still works
+        R.install_mod(e, lay.root)
+    R.install_mod(a, lay.root)              # updating a mod itself still works
 
 
 # ------------------------------------------------------------------ 7: plain-language errors
@@ -468,7 +458,7 @@ def test_health_reports_a_read_only_drive(lay, monkeypatch):
 
 
 def test_health_fix_reports_failures_and_exits_non_zero(capsys, lay, tmp_path, monkeypatch):
-    s = Settings(library_dir=str(tmp_path / "lib"))
+    s = Settings()
     monkeypatch.setattr(Settings, "load", classmethod(lambda cls, path=None: s))
     monkeypatch.setattr(cli, "_titles", lambda settings: None)
     for name in ("usbloader_gx", "nintendont"):
@@ -539,31 +529,32 @@ def test_space_check_counts_clusters_and_the_copy_next_to_the_old_file(tmp_path)
 
 
 # ------------------------------------------------------------------ 8: 4 GB files and FAT32
-def test_files_too_big_for_fat32_are_refused_before_anything_is_copied(tmp_path, monkeypatch, settings):
+def test_files_too_big_for_fat32_are_refused_before_anything_is_copied(tmp_path, monkeypatch):
     src, dst = tmp_path / "src", tmp_path / "dst"
     for rel, n in (("a.txt", 5), ("media/big1.bin", 3000), ("media/big2.bin", 2500)):
         (src / rel).parent.mkdir(parents=True, exist_ok=True)
         (src / rel).write_bytes(b"x" * n)
     dst.mkdir()
+    snap = B.create_snapshot(src, tmp_path / "backups", "s")
     monkeypatch.setattr(B, "FAT32_MAX_FILE", 2000)
     monkeypatch.setattr(B, "is_fat32", lambda p: True)
     with pytest.raises(B.FileTooBig) as ei:
-        B.clone_drive(src, dst)
+        B.restore_snapshot(snap, dst)
     assert ei.value.paths == ["media/big1.bin", "media/big2.bin"]
     assert "4 GB or larger" in str(ei.value) and "media/big2.bin" in str(ei.value)
     assert list(dst.iterdir()) == []                         # not even the small file was copied
-    snap = B.create_snapshot(src, settings, "s")
-    with pytest.raises(B.FileTooBig):
-        B.restore_snapshot(snap, dst)
+    with pytest.raises(B.FileTooBig):                        # nor backed up onto a FAT32 disk
+        B.create_snapshot(src, tmp_path / "fatdisk", "s")
+    assert list((tmp_path / "fatdisk").iterdir()) == []
     monkeypatch.setattr(B, "is_fat32", lambda p: None)       # unknown filesystem: just try
-    assert len(B.clone_drive(src, dst).copied) == 3
+    assert len(B.restore_snapshot(snap, dst).copied) == 3
     assert B.is_fat32(tmp_path) in (False, None)
 
 
 # ------------------------------------------------------------------ 9: time-zone shifts
 def test_whole_hour_time_shifts_are_not_changes():
-    def e(mtime, size=10, sha=""):
-        return B.FileEntry("f", size, mtime, sha)
+    def e(mtime, size=10):
+        return B.FileEntry("f", size, mtime)
     t = 1_700_000_000.0
     assert B._same(e(t), e(t + 1.5))
     for hours in (1, -1, 2, 13, 26):                         # DST, another time zone
@@ -573,20 +564,16 @@ def test_whole_hour_time_shifts_are_not_changes():
     assert not B._same(e(t), e(t + 1800))                    # half an hour is a real change
     assert not B._same(e(t), e(t + 3600 + 5))
     assert not B._same(e(t), e(t + 3600, size=11))
-    assert not B._same(e(t, sha="a"), e(t + 3600, sha="b"))  # hashes win when both are known
 
 
-def test_diff_and_clone_after_a_time_zone_shift(tmp_path, settings):
-    src, dst = tmp_path / "src", tmp_path / "dst"
+def test_restore_after_a_time_zone_shift_copies_nothing(tmp_path):
+    src = tmp_path / "src"
     (src / "apps").mkdir(parents=True)
     (src / "apps" / "boot.dol").write_bytes(b"d" * 100)
-    dst.mkdir()
-    snap = B.create_snapshot(src, settings, "s")
-    B.clone_drive(src, dst)
+    snap = B.create_snapshot(src, tmp_path / "backups", "s")
     st = (src / "apps" / "boot.dol").stat()
     os.utime(src / "apps" / "boot.dol", (st.st_atime, st.st_mtime + 3600))      # the clocks changed
-    assert B.diff_snapshot(snap, src).identical
-    rep = B.clone_drive(src, dst)
+    rep = B.restore_snapshot(snap, src)
     assert rep.copied == [] and rep.skipped == ["apps/boot.dol"]
 
 
@@ -641,20 +628,6 @@ def test_migrate_verifies_and_flags_damaged_games(capsys, tmp_path, settings, la
 
 
 # ------------------------------------------------------------------ 11: smaller issues
-def test_snapshot_diff_ignores_case(tmp_path, settings):
-    src = tmp_path / "src"
-    (src / "apps" / "priiloader").mkdir(parents=True)
-    f = src / "apps" / "priiloader" / "boot.dol"
-    f.write_bytes(b"d" * 10)
-    snap = B.create_snapshot(src, settings, "s")
-    f.rename(f.with_name("BOOT.DOL"))
-    d = B.diff_snapshot(snap, src)
-    assert d.identical, (d.added, d.removed, d.changed)
-    f.with_name("BOOT.DOL").write_bytes(b"e" * 11)
-    d = B.diff_snapshot(snap, src)
-    assert d.changed == ["apps/priiloader/BOOT.DOL"] and not d.added and not d.removed
-
-
 def _fat_drive(size: int, cluster: int) -> Drive:
     v = Volume(device="/dev/x1", size=size, filesystem=FAT32, cluster_size=cluster, free=size)
     return Drive(id="x", device="/dev/x", size=size, partition_style="MBR", volumes=[v])
@@ -681,7 +654,7 @@ def test_starter_kit_without_a_console_type_leaves_out_console_specific_apps(lay
     rep = osc.install_starter_kit(lay, "", "essential", apps=[])
     assert rep.needs_console == ["d2x-cios-installer", "d2x-cios-installer-vwii"]
     assert "d2x-cios-installer" not in rep.not_found
-    from rewii.tui.base import kit_lines
+    from rewii.core.osc import kit_lines
     lines, _bad = kit_lines(rep)
     assert any("console type isn't set" in ln and "d2x-cios-installer" in ln for ln in lines)
     assert osc.install_starter_kit(lay, "wii", "essential", apps=[]).needs_console == []
@@ -719,7 +692,6 @@ def test_network_errors_say_check_your_connection(tmp_path):
         raise httpx.ConnectError("[Errno 111] Connection refused")
     net.set_client(httpx.Client(transport=httpx.MockTransport(boom)))
     for call in (lambda: net.get_bytes("https://hbb1.oscwii.org/api/v4/contents"),
-                 lambda: net.get("https://hbb1.oscwii.org/x"),
                  lambda: net.download("https://hbb1.oscwii.org/x.zip", tmp_path / "x.zip")):
         with pytest.raises(net.NetError) as ei:
             call()
@@ -749,26 +721,9 @@ def test_swap_leftovers_folders_and_finished_swaps_are_cleaned(lay):
     assert (sg / "banner.bin").exists()
 
 
-def test_library_purge_recovers_and_cleans_swap_leftovers(settings, monkeypatch):
-    """At start-up: half-built snapshots go; a mod library copy moved aside by an
-    update that never finished comes back."""
-    snap = settings.drive_backups_dir / "USB" / "20260101-000000.partial"
-    (snap / "files").mkdir(parents=True)
-    (snap / "files" / "a").write_bytes(b"x")
-    mod_old = settings.mods_dir / "Newer.rewii-old"
-    mod_old.mkdir(parents=True)
-    (mod_old / "riivolution.xml").write_bytes(b"<wiidisc/>")
-    long_ago = time.time() - 3 * 86400
-    for p in (snap, snap / "files", snap / "files" / "a", mod_old, mod_old / "riivolution.xml"):
-        os.utime(p, (long_ago, long_ago))
-    removed = G.purge_stale_temp(settings)
-    assert snap in removed and not snap.exists()
-    assert (settings.mods_dir / "Newer" / "riivolution.xml").exists() and not mod_old.exists()
-
-
 def test_health_fix_names_folders_with_the_proper_title(capsys, lay, tmp_path, monkeypatch):
     """`rewii health --fix` and the app's "Fix" name moved games like adding them does."""
-    s = Settings(library_dir=str(tmp_path / "lib"))
+    s = Settings()
     monkeypatch.setattr(Settings, "load", classmethod(lambda cls, path=None: s))
     monkeypatch.setattr(cli, "_titles", lambda settings: {"RHAE01": "Wii Play"}.get)
     make_wii_iso(lay.wbfs / "loose.iso", "RHAE01", "PARTY PACK for REVOLUTION")
