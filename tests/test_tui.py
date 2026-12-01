@@ -877,6 +877,8 @@ async def test_drive_check_runs_by_itself_and_explains_each_fix(tmp_path, monkey
         assert "Delete the hidden files macOS left behind" in box.body and "Not included" in box.body
         box.query_one("#yes", Button).press()
         await until(pilot, lambda: len(fixed) == 2, "the fixes")
+        await until(pilot, lambda: not app.job_bar.busy, "the fix job to finish")
+        await dialog(pilot, Wd.Message)
     assert sorted(fixed) == ["mac_junk", "nested_apps"]
 
 
