@@ -64,7 +64,13 @@ to be simpler. Everything below is compared with 0.1.0.
   cIOS installer; Priiloader, WiiXplorer and CleanRip are optional.
 - WiiWare and Virtual Console WADs no longer get a "not properly signed" warning (that is
   normal for them); a WAD's details say how it is signed.
-- The title bar shows the version and the drive ("ReWii v0.2.0 — Drive E:\"); the window is named "ReWii".
+- The title bar shows the version and the drive ("ReWii (v0.2.0) - Drive E:\"); the window is
+  named "ReWii". Settings says "Version 0.2.0 · up to date" (or which version is available).
+- Moving through the sidebar with the arrow keys shows each section right away; Enter or a
+  click moves into it.
+- On Windows, a double-clicked ReWii that opens in Windows Terminal re-opens itself in its
+  own console window, so its icon shows on the window and taskbar (Terminal's tab and taskbar
+  button can't show another program's icon). Started from a terminal, it stays there.
   One plain button style everywhere, and shorter text at first glance.
 - Command line: `rewii games add` and `rewii channel` need `--drive` (or `--out` for
   channels); `rewii setup` takes `--console`, `--all` or `--apps`.

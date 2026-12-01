@@ -12,8 +12,8 @@ from ... import __version__
 from ..base import Pane, action
 
 WELCOME = """\
-**ReWii** manages everything on the computer side of a softmodded Wii
-(one with the Homebrew Channel). Everything lives on **one USB drive**:
+Everything lives on **one USB drive** - plug it into the Wii, which needs the
+Homebrew Channel:
 
 - **Games** – Wii and GameCube games (with cover art), and channels for the Wii Menu
 - **Saves, Cheats, Mods** – back up saves, pick cheat codes, add Riivolution mods
@@ -34,7 +34,8 @@ class HomePane(Pane):
 
     def compose(self) -> ComposeResult:
         with VerticalScroll():
-            yield Label(f"ReWii {__version__} - your Wii's USB drive, sorted", classes="title")
+            yield Label(f"ReWii (v{__version__})", classes="title")
+            yield Label("Games, channels, homebrew and saves for your softmodded Wii's USB drive.", classes="hint")
             yield Markdown(WELCOME)
             yield Label("", id="status")
             with Horizontal(classes="toolbar"):
