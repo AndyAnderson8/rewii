@@ -54,6 +54,10 @@ class ReWiiApp(App):
     #sidebar { width: 22; border-right: solid $primary-background; }
     #sidebar ListItem { padding: 0 1; }
     #sidebar ListItem.-nodrive Label { color: $text-muted; }
+    /* the current section stays highlighted the same way whether or not the sidebar has the
+       keyboard (it used to flash bright on a click, then dim as the section took the keyboard) */
+    #sidebar > ListItem.-highlight { color: $block-cursor-foreground; background: $block-cursor-background;
+                                     text-style: $block-cursor-text-style; }
     #content { width: 1fr; }
     #main { height: 1fr; }
     /* one button look everywhere, dialogs included: one line, no 3-row border */

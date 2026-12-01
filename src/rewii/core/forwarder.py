@@ -5,8 +5,8 @@ The channel is self-contained: it carries its own copy of Configurable USB Loade
 When the channel is opened it boots straight into the game from the USB drive.
 It needs no loader installed on the drive, only a cIOS (d2x, slot 249).
 
-Launch screen styles (Settings.forwarder_style):
-  * ``cover``   - the game's cover art is shown while the game loads
+Loading screen styles (Settings.forwarder_style):
+  * ``cover``   - a loading screen with the cover art and the title (see splash_png)
                   (CFG's built-in splash image is replaced with the cover)
   * ``black``   - a plain black screen until the game starts
                   (``intro=0`` is passed to CFG through the DOL's argv area)
@@ -207,7 +207,10 @@ def blank_backgrounds(dol: bytearray, splash: int) -> int:
 
 
 SPLASH_BG = (16, 20, 26)            # the screen's background: near-black, a little blue
-SPLASH_COVER_HEIGHT = 360           # the cover's height on the loading screen (of 480)
+#: The cover's height on the loading screen (of 480). The image must fit the loader's 32 KB
+#: slot: at this size every cover tried (busy ones like Super Smash Bros. Brawl too) fits
+#: with 64 or more colours, so all channels get the same size.
+SPLASH_COVER_HEIGHT = 300
 SPLASH_TEXT = (236, 238, 242)
 SPLASH_DIM = (140, 148, 160)
 SPLASH_LINE = (60, 68, 80)
@@ -261,7 +264,7 @@ def _quantize(canvas, cover_area, colors: int, bg: tuple[int, int, int]):
 
 def splash_png(cover_png: bytes | None, budget: int = _SPLASH_LEN, *, title: str = "",
                details: str = "") -> bytes:
-    """The "cover" launch screen: a 640x480 PNG that fits in ``budget`` bytes - the fixed
+    """The "cover" loading screen: a 640x480 PNG that fits in ``budget`` bytes - the fixed
     slot the loader keeps for its start-up image (about 32 KB).
 
     Laid out like a game's loading screen: the cover art on the left; the game's title,
@@ -269,8 +272,7 @@ def splash_png(cover_png: bytes | None, budget: int = _SPLASH_LEN, *, title: str
     the loader shows it while it starts the game - so it has no progress bar that could
     only ever look stuck. Without a title, the cover is shown on its own, centred.
 
-    Every cover gets the same size, so all channels look alike; only a very busy cover, which
-    can't fit the slot at that size, is shown a little smaller. "Max coverage" palettes keep the cover's real colours
+    Every cover gets the same size (:data:`SPLASH_COVER_HEIGHT`), so all channels look alike. "Max coverage" palettes keep the cover's real colours
     (the old median-cut palette crushed covers to a few washed-out shades)."""
     from PIL import Image, ImageDraw
 
@@ -310,16 +312,13 @@ def splash_png(cover_png: bytes | None, budget: int = _SPLASH_LEN, *, title: str
         q.save(buf, "PNG", optimize=True)
         return buf.getvalue()
 
-    # one size for every game (a standard box art height), so all channels look alike. A
-    # very busy cover can't fit the slot at that size with enough colours to look right; it
-    # is shown a little smaller instead (smoothing it to fit smears it - tried, it's worse)
+    # one size for every game, so all channels look alike: fewer colours before a smaller cover
     size = SPLASH_COVER_HEIGHT if title else 440
-    for height in (size, size - 40, size - 80):
-        for colors in (234, 128, 64, 32):            # 234 + the text's 22 shades = a full palette
-            data = render(height, colors)
-            if len(data) <= budget:
-                return data
-    for height in (size - 120, size - 160, 200, 160, 120):     # noise-like art: whatever still fits
+    for colors in (234, 128, 64, 32):                # 234 + the text's 22 shades = a full palette
+        data = render(size, colors)
+        if len(data) <= budget:
+            return data
+    for height in (size - 40, size - 80, 200, 160, 120):     # noise-like art: whatever still fits
         for colors in (16, 8, 4):
             data = render(height, colors)
             if len(data) <= budget:

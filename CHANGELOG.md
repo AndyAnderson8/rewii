@@ -68,6 +68,9 @@ to be simpler. Everything below is compared with 0.1.0.
   drive are dimmed. The window is named "ReWii".
 - Moving through the sidebar with the arrow keys shows each section right away; Enter or a
   click moves into it.
+- The sidebar's current section stays highlighted the same way when you move into it (it
+  flashed bright on a click, then dimmed). The setting is "Channel loading screen": "Cover
+  art and title" or "Black".
 - Sections that work on the drive (Games, Saves, Cheats, Mods, Homebrew, Drive backup) show
   "No Wii drive chosen yet" with a Choose drive button until one is chosen, and are dimmed in
   the sidebar meanwhile.
@@ -101,11 +104,11 @@ to be simpler. Everything below is compared with 0.1.0.
   USB Loader GX settings editor and online-server choice (set-up writes sensible loader
   settings), comparing, verifying and cloning drive backups, "Use a folder…", importing
   an old WBFS drive from the app (`rewii games migrate` still does it), the "classic"
-  channel launch screen, and the Korean-console setting.
+  channel loading screen, and the Korean-console setting.
 
 ### Fixed
-- The "cover art" launch screen crushed covers to a few washed-out colours. It is now a
-  loading screen: the cover on the left at one standard size, the game's title, publisher and
+- The "cover art" loading screen crushed covers to a few washed-out colours. It is now a
+  loading screen: the cover on the left at one standard size for every game, the title, publisher and
   year beside it from the cover's top edge, and "Loading…" on a line level with its bottom
   edge. The cover keeps its real colours, and the background and text are always exact.
 - Homebrew offered updates for apps that were already the newest version (the shop repacks

@@ -36,8 +36,8 @@ class SettingsPane(Pane):
         with VerticalScroll():
             yield Label("Games and channels", classes="group")
             with Horizontal(classes="row"):
-                yield Label("Channel launch screen")
-                yield Select([("Loading screen with cover art", "cover"), ("Black screen", "black")],
+                yield Label("Channel loading screen")
+                yield Select([("Cover art and title", "cover"), ("Black", "black")],
                              value=s.forwarder_style if s.forwarder_style in FORWARDER_STYLES else "cover",
                              allow_blank=False, compact=True, id="style")
                 yield Static("For channels you create from now on.", classes="note")
