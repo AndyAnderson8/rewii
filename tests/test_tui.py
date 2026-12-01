@@ -1340,4 +1340,37 @@ async def test_jobs_are_written_to_the_drive_history(tmp_path):
     assert "ReWii " in hist and "Adding 1 game(s) to the drive: done" in hist
     import json
     assert json.loads((tmp_path / "drive" / "rewii" / "drive.json").read_text())["last_used_with"].startswith("ReWii ")
-    assert app.title.startswith("ReWii v") and app.sub_title.startswith("Drive ")
+    assert app.title.startswith("ReWii (v") and app.sub_title.startswith("Drive ")
+    assert str(app.format_title(app.title, app.sub_title)) == f"{app.title} - {app.sub_title}"
+    assert str(app.format_title(app.title, "")) == app.title
+
+
+async def test_arrow_keys_in_the_sidebar_switch_sections_and_stay_in_the_sidebar(tmp_path):
+    from textual.widgets import ContentSwitcher, ListView
+    app = make_app(tmp_path)
+    async with app.run_test(size=SIZE) as pilot:
+        lv = app.query_one("#sidebar", ListView)
+        lv.focus()
+        await settle(pilot)
+        await pilot.press("down")
+        await settle(pilot)
+        assert app.query_one(ContentSwitcher).current == "drive" and app.focused is lv
+        await pilot.press("down")
+        await settle(pilot)
+        assert app.query_one(ContentSwitcher).current == "games" and app.focused is lv
+        await pilot.press("enter")                       # Enter goes into the section
+        await settle(pilot)
+        assert app.focused is app.pane("games").table
+
+
+async def test_a_late_sidebar_highlight_never_switches_back(tmp_path):
+    """On a slow machine the sidebar's start-up "Home is highlighted" can arrive after a
+    section was opened; it must not switch the view back."""
+    from textual.widgets import ContentSwitcher, ListView
+    app = make_app(tmp_path)
+    async with app.run_test(size=SIZE) as pilot:
+        lv = app.query_one("#sidebar", ListView)
+        app.action_section("games")
+        lv.post_message(ListView.Highlighted(lv, lv.children[0]))      # the stale one
+        await settle(pilot)
+        assert app.query_one(ContentSwitcher).current == "games"

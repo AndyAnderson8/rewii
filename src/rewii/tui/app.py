@@ -9,6 +9,7 @@ from textual import on, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal
+from textual.content import Content
 from textual.widgets import ContentSwitcher, Footer, Header, ListItem, ListView, Label
 
 from .. import __version__
@@ -47,7 +48,7 @@ def _make_pane(key: str) -> Pane:
 
 
 class ReWiiApp(App):
-    TITLE = f"ReWii v{__version__}"      # the bar at the top; the window itself is named just "ReWii"
+    TITLE = f"ReWii (v{__version__})"    # the bar at the top; the window itself is named just "ReWii"
     SUB_TITLE = ""
     CSS = """
     #sidebar { width: 22; border-right: solid $primary-background; }
@@ -146,34 +147,54 @@ class ReWiiApp(App):
                 pass
         self.exit()
 
+    def format_title(self, title: str, sub_title: str) -> Content:
+        """"ReWii (v0.2.0) - Drive E:\" - a plain hyphen, the drive dimmed."""
+        if not sub_title:
+            return Content(title)
+        return Content.assemble(Content(title), (" - ", "dim"), Content(sub_title).stylize("dim"))
+
     def pane(self, key: str) -> Pane:
         from .base import Pane
         return self.query_one(f"#{key}", Pane)
 
     def _update_subtitle(self) -> None:
         d = self.drive_layout
-        # the header reads "ReWii v0.2.0 — Drive E:\"
+        # the header reads "ReWii (v0.2.0) - Drive E:\" (see format_title)
         self.sub_title = f"Drive {d.root}" if d else "No drive"
+
+    @on(ListView.Highlighted, "#sidebar")
+    def _browse(self, ev: ListView.Highlighted) -> None:
+        """Arrowing through the sidebar shows each section; the keyboard stays in the
+        sidebar so the next arrow key goes on to the next one."""
+        lv = ev.list_view
+        # only the user's own arrowing: the sidebar has the keyboard, and the event is about
+        # the row highlighted now (a late one - from start-up, or from a section opened by a
+        # button since - must not switch back)
+        if (ev.item is not None and ev.item.id and lv.has_focus
+                and lv.highlighted_child is ev.item):
+            self.action_section(ev.item.id[4:], focus=False)
 
     @on(ListView.Selected, "#sidebar")
     def _nav(self, ev: ListView.Selected) -> None:
-        key = (ev.item.id or "nav-home")[4:]
-        self.action_section(key)
+        """Enter or a click: show the section and move into it."""
+        self.action_section((ev.item.id or "nav-home")[4:])
 
-    def action_section(self, key: str) -> None:
+    def action_section(self, key: str, focus: bool = True) -> None:
         keys = [k for k, _ in SECTIONS]
         if key not in keys:
             return
         sw = self.query_one(ContentSwitcher)
-        sw.current = key
         pane = self.pane(key)
-        pane.reload()
+        if sw.current != key:
+            sw.current = key
+            pane.reload()
         lv = self.query_one("#sidebar", ListView)
         idx = keys.index(key)
         if lv.index != idx:
             lv.index = idx
-        # move the keyboard into the section so its shortcuts (shown in the footer) work
-        self.call_after_refresh(pane.focus_main)
+        if focus:
+            # move the keyboard into the section so its shortcuts (shown in the footer) work
+            self.call_after_refresh(pane.focus_main)
 
     def show_guide(self, guide_id: str) -> None:
         """Open the Guides section with this guide showing (the "How do I…?" buttons)."""
@@ -299,7 +320,8 @@ def setup_logging() -> Path:
 def _brand_window() -> None:
     """Name the terminal window "ReWii", and on Windows give the console window ReWii's
     icon. (Windows Terminal keeps its own icon for the tab and taskbar - an app inside it
-    can't change that; the classic console window does take it.)"""
+    can't change that; the classic console window does take it, which is why a
+    double-clicked ReWii moves itself there - see ``winconsole``.)"""
     import sys
     try:
         if sys.stdout.isatty():
@@ -324,6 +346,9 @@ def _brand_window() -> None:
 
 
 def run(drive: Path | None = None) -> None:
+    from .winconsole import move_to_own_window
+    if move_to_own_window():          # Windows: re-opened in a window that can show ReWii's icon
+        return
     setup_logging()
     _brand_window()
     ReWiiApp(drive=drive).run()

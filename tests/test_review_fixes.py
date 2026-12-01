@@ -317,3 +317,18 @@ def test_drive_history_is_plain_text_kept_small_and_never_fails(tmp_path, monkey
     lines = lay.history.read_text().splitlines()
     assert len(lay.history.read_bytes()) <= 2000 and lines[-1].endswith("Adding game 99 (two lines)")
     assert all("  ReWii " in x for x in lines)                    # whole lines only, after trimming
+
+
+def test_a_double_clicked_rewii_in_windows_terminal_moves_to_its_own_window():
+    from rewii.tui import winconsole as WC
+    term = "PseudoConsoleWindow"
+    assert WC.should_move("win32", True, term, True, {})                         # double-clicked, in Terminal
+    assert not WC.should_move("win32", True, WC.CLASSIC_CONSOLE_CLASS, True, {})  # already in its own window
+    assert not WC.should_move("win32", True, term, False, {})                    # typed in a terminal: stays
+    assert not WC.should_move("win32", True, term, True, {WC.RELAUNCHED: "1"})   # the relaunched copy: never loops
+    assert not WC.should_move("win32", False, term, True, {})                    # running from source
+    assert not WC.should_move("linux", True, term, True, {})
+    assert not WC.should_move("win32", True, None, True, {})                     # no console at all
+    cmd = WC.relaunch_command(r"C:\Apps\rewii.exe", ["--drive", "E:\\"], r"C:\Windows")
+    assert cmd[0].endswith("conhost.exe") and "System32" in cmd[0] and cmd[1:] == [r"C:\Apps\rewii.exe", "--drive", "E:\\"]
+    assert WC.move_to_own_window() is False                                      # not Windows: nothing happens

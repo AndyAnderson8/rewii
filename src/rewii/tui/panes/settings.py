@@ -70,7 +70,7 @@ class SettingsPane(Pane):
             with Horizontal(classes="toolbar"):
                 yield Button("Check for updates", id="check")
                 yield Button("Update now", id="update", variant="primary", disabled=True)
-                yield Static(f"This is ReWii {__version__}.", id="upd", classes="note")
+                yield Static(f"Version {__version__}", id="upd", classes="note")
 
     def button_actions(self) -> dict[str, Callable[[], Any]]:
         return {"save": self._save, "check": self.action_check, "update": self.offer_update}
@@ -80,14 +80,14 @@ class SettingsPane(Pane):
         line = self.query_one("#upd", Static)
         btn = self.query_one("#update", Button)
         if info is None:
-            line.update(f"This is ReWii {__version__}. Couldn't check (no internet?).")
+            line.update(f"Version {__version__} · couldn't check for updates (no internet?)")
             btn.disabled = True
         elif info.newer:
-            line.update(f"This is ReWii {__version__}. ReWii {info.latest} is available"
-                        + (" - it fixes something urgent." if info.urgent else "."))
+            line.update(f"Version {__version__} · version {info.latest} is available"
+                        + (" (an urgent fix)" if info.urgent else ""))
             btn.disabled = False
         else:
-            line.update(f"This is ReWii {__version__} - the newest.")
+            line.update(f"Version {__version__} · up to date")
             btn.disabled = True
 
     @action("settings-update")
@@ -109,7 +109,7 @@ class SettingsPane(Pane):
             return
         self._show_update(info)
         notes = (info.notes or "").strip()
-        body = (f"ReWii {info.latest} is available (this is {__version__})."
+        body = (f"Version {info.latest} is available (you have {__version__})."
                 + ("\n\nIt fixes something urgent - please update." if urgent or info.urgent else "")
                 + (f"\n\n{notes[:1200]}" if notes else ""))
         if not update.can_update_itself():

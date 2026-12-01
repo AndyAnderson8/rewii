@@ -1,4 +1,4 @@
-"""ReWii - all-in-one toolkit for softmodded Wiis."""
+"""ReWii - games, channels, homebrew and saves for your softmodded Wii's USB drive."""
 from __future__ import annotations
 
 
