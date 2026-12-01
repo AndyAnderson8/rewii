@@ -28,8 +28,8 @@ jobs:
             asset: rewii-macos-x86_64
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: "3.12"
       - run: uv sync --all-groups
@@ -58,7 +58,7 @@ jobs:
           # executable: builds and verifies a Wii and a GameCube channel from synthetic discs
           "$exe" selftest
           mv "$exe" "dist/${{ matrix.asset }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.asset }}
           path: dist/${{ matrix.asset }}
@@ -70,7 +70,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: The tag must be on main
         run: |
           git fetch --no-tags origin main
@@ -78,7 +78,7 @@ jobs:
             echo "::error::$GITHUB_REF_NAME is not on main - release by merging dev into main first"
             exit 1
           fi
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
@@ -97,7 +97,7 @@ jobs:
             exit 1
           fi
           cat notes.md
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           files: dist/*
           body_path: notes.md
