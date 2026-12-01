@@ -108,7 +108,8 @@ async def test_ticked_rows_hidden_by_the_filter_are_not_acted_on(tmp_path):
         assert pane.table.marked == {"RAAE01:0", "RBBE01:0"}
         assert [r.any.title for r in pane._selected()] == ["Alpha", "Beta"]   # display order
 
-        assert str(pane.query_one("#remove", Button).label) == "Delete (2)"
+        assert not pane.query_one("#remove", Button).disabled
+        assert "2 selected" in str(pane.query_one("#table-count", Static).render())
         pane.query_one("#filter", Input).value = "gamma"
         await settle(pilot)
         assert pane.table.row_count == 1
@@ -350,6 +351,8 @@ async def test_removing_wads_from_the_drive_asks_first(tmp_path, monkeypatch):
         pane.query_one("#remove", Button).press()
         (await dialog(pilot, Wd.Confirm)).query_one("#yes", Button).press()
         await until(pilot, lambda: removed == [info.path], "the WAD to be removed")
+        await until(pilot, lambda: not app.job_bar.busy, "the remove job to finish")
+        await settle(pilot)
         await closed(pilot)
 
 
@@ -523,9 +526,8 @@ async def test_themes_in_wii_system_and_mods_in_cheats_and_mods(tmp_path, monkey
         assert "dark.csm" in dlg.body and "4.3U" in dlg.body and "NTSC-U" in dlg.body
         dlg.query_one("#b", Button).press()                      # Done
         await closed(pilot)
-        app.action_section("mods")                                # mods live in Cheats & mods now
+        app.action_section("mods")                                # mods have their own section
         mods = app.pane("mods")
-        mods.query_one("#tabs").active = "mods"
         await until(pilot, lambda: mods.query_one("#modlist").row_count == 1, "the mod")
         assert not app.pane("system").query("#riivo") and not app.pane("system").query("#hackmii")
         assert mods.query_one("#rmmod", Button).disabled
@@ -652,7 +654,7 @@ async def test_every_button_survives_an_empty_drive(tmp_path, monkeypatch):
     monkeypatch.setattr("subprocess.Popen", lambda *a, **k: None)
     app = make_app(tmp_path)
     async with app.run_test(size=(90, 30)) as pilot:
-        for key in ("drive", "games", "mods", "homebrew", "saves", "backups", "system", "guides", "settings"):
+        for key in ("drive", "games", "saves", "cheats", "mods", "homebrew", "backups", "system", "guides", "settings"):
             app.action_section(key)
             await asyncio.sleep(0.02)
             for b in list(app.pane(key).query(Button)):
@@ -671,7 +673,7 @@ async def test_every_button_survives_having_no_drive(tmp_path, monkeypatch):
     monkeypatch.setattr("subprocess.Popen", lambda *a, **k: None)
     app = make_app(tmp_path, drive=False)
     async with app.run_test(size=(90, 30)) as pilot:
-        for key in ("drive", "games", "mods", "homebrew", "saves", "backups", "system", "guides", "settings"):
+        for key in ("drive", "games", "saves", "cheats", "mods", "homebrew", "backups", "system", "guides", "settings"):
             app.action_section(key)
             await asyncio.sleep(0.02)
             for b in list(app.pane(key).query(Button)):
@@ -778,10 +780,10 @@ async def test_homebrew_tabs_and_install_always_asks_first(tmp_path, monkeypatch
         # nothing installed yet: it opens on the shop
         assert pane.query_one("#show", Tabs).active == "all" and not pane.only_installed
         assert pane.query_one("#install", Button).disabled and pane.query_one("#updall", Button).disabled
-        assert not pane.query("#wiiload") and not pane.query("#refresh") and not pane.query("#details")
+        assert not pane.query("#wiiload") and not pane.query("#refresh") and not pane.query("#kit")
         pane.table.toggle("newapp")
         await settle(pilot)
-        assert str(pane.query_one("#install", Button).label) == "Install (1)"
+        assert not pane.query_one("#install", Button).disabled and str(pane.query_one("#install", Button).label) == "Install"
         assert pane.query_one("#update", Button).disabled and pane.query_one("#remove", Button).disabled
         pane.query_one("#install", Button).press()
         box = await dialog(pilot, Wd.Confirm)                 # even one app asks first
@@ -797,9 +799,8 @@ async def test_homebrew_tabs_and_install_always_asks_first(tmp_path, monkeypatch
         assert pane.only_installed and pane.table.row_keys() == ["hbapp"]
         pane.table.toggle("hbapp")
         await settle(pilot)
-        assert str(pane.query_one("#update", Button).label) == "Update (1)"
-        assert str(pane.query_one("#remove", Button).label) == "Uninstall (1)"
-        assert str(pane.query_one("#updall", Button).label) == "Update all (1)"
+        assert not pane.query_one("#update", Button).disabled and not pane.query_one("#remove", Button).disabled
+        assert not pane.query_one("#updall", Button).disabled and not pane.query_one("#details", Button).disabled
         assert pane.query_one("#install", Button).disabled                  # no reinstall
         pane.query_one("#update", Button).press()
         box = await dialog(pilot, Wd.Confirm)
@@ -832,19 +833,16 @@ async def test_drive_check_runs_by_itself_and_explains_each_fix(tmp_path, monkey
         text = str(lv.children[ids.index("nested_apps")].query_one(".text", Static).render())
         assert "Fix: Move the apps up into apps/" in text
         assert "problem" in str(pane.query_one("#checked", Label).render())
-        # a finding fixed elsewhere: "Fix this" is there to take you; "Fix all" leaves it out
-        missing = ids.index("missing_apps")
-        lv.index = missing
-        await settle(pilot)
-        assert not pane.query_one("#fix", Button).disabled
-        pane.query_one("#fixall", Button).press()
-        box = await dialog(pilot, Wd.Confirm)
-        assert "Delete the hidden files macOS left behind" in box.body and "Not included" in box.body
-        box.query_one("#yes", Button).press()
-        await until(pilot, lambda: len(fixed) == 2, "the fixes")
+        # every problem has its own button saying what it does; no "Fix this" / "Fix all"
+        assert not pane.query("#fix") and not pane.query("#fixall")
+        junk = lv.children[ids.index("mac_junk")].query_one(".fixbtn", Button)
+        assert str(junk.label) == "Delete them"
+        assert str(lv.children[ids.index("missing_apps")].query_one(".fixbtn", Button).label) == "Install apps…"
+        junk.press()
+        await until(pilot, lambda: fixed == ["mac_junk"], "the fix")
         await until(pilot, lambda: not app.job_bar.busy, "the fix job to finish")
         await dialog(pilot, Wd.Message)
-    assert sorted(fixed) == ["mac_junk", "nested_apps"]
+    assert fixed == ["mac_junk"]
 
 
 async def test_saves_are_backed_up_to_a_chosen_folder_and_restored_from_it(tmp_path, monkeypatch):
@@ -940,10 +938,9 @@ async def test_only_the_checkbox_ticks_a_row(tmp_path):
     async with app.run_test(size=SIZE) as pilot:
         pane = await open_games(pilot, tmp_path, 2)
         t = pane.table
-        await pilot.click(t, offset=(20, 2))              # on the second row's title: its details
-        await dialog(pilot, Wd.Options)
-        await pilot.press("escape")
-        await closed(pilot)
+        await pilot.click(t, offset=(20, 2))              # on the second row's title: just highlights
+        await settle(pilot)
+        assert len(app.screen_stack) == 1                 # nothing pops up
         assert t.marked == set() and t.current_key() == "RBBE01:0"
         await pilot.click(t, offset=(1, 1))               # the first row's checkbox
         await settle(pilot)
@@ -990,13 +987,36 @@ async def test_cheats_and_mods_lists_the_drive_games_and_opens_their_cheats(tmp_
     monkeypatch.setattr(cheats, "fetch_cheats", lambda lay, gid, **k: asked.append(gid))   # none exist
     app = make_app(tmp_path)
     async with app.run_test(size=SIZE, notifications=True) as pilot:
-        app.action_section("mods")
-        pane = app.pane("mods")
+        app.action_section("cheats")
+        pane = app.pane("cheats")
         t = pane.query_one("#cheatlist", Wd.MarkTable)
         await until(pilot, lambda: t.row_count == 1, "the game")
-        await settle(pilot, 10)                                  # drawn before clicking
-        await pilot.click(t, offset=(10, 1))                     # click the game: its cheats
-        await settle(pilot, 10)
-        assert asked, (app.screen_stack, t.row_count, t.cursor_row)
+        assert pane.query_one("#choose", Button).disabled          # tick one game first
+        t.toggle(t.row_keys()[0])
+        await settle(pilot)
+        pane.query_one("#choose", Button).press()
         msg = await dialog(pilot, Wd.Message)
         assert "No cheat codes" in msg.body and asked == ["RAAE01"]
+
+
+async def test_added_games_are_checked_for_damage_and_flagged(tmp_path, monkeypatch):
+    src = tmp_path / "src"
+    src.mkdir()
+    iso = make_wii_iso(src / "alpha.iso", "RAAE01", "Alpha")
+    monkeypatch.setattr(G, "verify_game", lambda p, *a, **k: G.VerifyResult(False, message="3 damaged clusters"))
+    from rewii.core import covers
+    monkeypatch.setattr(covers, "fetch_covers", lambda *a, **k: covers.CoverReport({}))
+    app = make_app(tmp_path)
+    async with app.run_test(size=SIZE) as pilot:
+        pane = await open_games(pilot, tmp_path, 0)
+        assert not pane.query("#verify")                         # no "Check for damage" button
+        pane.query_one("#add", Button).press()
+        (await dialog(pilot, Wd.PickPath)).dismiss([iso])
+        msg = await dialog(pilot, Wd.Message)
+        assert "DAMAGED" in msg.body and "3 damaged clusters" in msg.body
+        msg.query_one("#ok", Button).press()
+        await until(pilot, lambda: pane.table.row_count == 1, "the game in the list")
+        await until(pilot, lambda: "damaged" in pane._status(next(iter(pane.rows.values()))), "the flag")
+    # remembered on the drive, until the file changes
+    lay_games = G.scan_drive(app.drive_layout)
+    assert G.damaged_games(app.drive_layout, lay_games) == {str(lay_games[0].path): "3 damaged clusters"}

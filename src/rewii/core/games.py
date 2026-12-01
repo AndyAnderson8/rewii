@@ -5,6 +5,8 @@ Drive (USB):           wbfs/Title [ID]/ID.wbfs (+.wbf1...), games/Title [ID]/gam
 """
 from __future__ import annotations
 
+import json
+
 import contextlib
 import hashlib
 import os
@@ -24,7 +26,7 @@ from .disc import (FAT32_SPLIT, GC_DRIVE_EXTS, INCOMPLETE, LIBRARY_EXTS, WII_DRI
                    open_disc, parse_header, region_of, sniff_format, split_parts, used_sectors,
                    wii_partitions, wii_usage_table)
 from . import fileops
-from .fileops import (TEMP_PREFIX as TMP_PREFIX, DriveNotConnected, explain_os_error, is_temp_name,
+from .fileops import (write_atomic, TEMP_PREFIX as TMP_PREFIX, DriveNotConnected, explain_os_error, is_temp_name,
                       remove_quietly, rename_path, same_file, same_spelling)
 from .ids import is_disc_id, platform_guess
 from .layout import DriveLayout, game_folder_name, id_from_folder
@@ -652,6 +654,50 @@ def normalize_drive(layout: DriveLayout, lookup: TitleLookup | None = None,
         _rmdir_if_empty(old_folder, layout.wbfs, layout.gc_games, layout.root)
         rep.advance(1)
     return msgs
+
+
+# --------------------------------------------------------------------------- damage checks
+CHECKS_NAME = "game-checks.json"     # in the drive's rewii/ folder
+
+
+def _check_key(layout: DriveLayout, game: Game) -> str:
+    return game.path.resolve().relative_to(layout.root.resolve()).as_posix()
+
+
+def record_check(layout: DriveLayout, game: Game, result: "VerifyResult") -> None:
+    """Remember a damage check of a game on the drive (until its file changes)."""
+    path = layout.rewii / CHECKS_NAME
+    try:
+        data = json.loads(path.read_text("utf-8"))
+        if not isinstance(data, dict):
+            data = {}
+    except (OSError, ValueError):
+        data = {}
+    st = game.path.stat()
+    data[_check_key(layout, game)] = {"size": st.st_size, "mtime": int(st.st_mtime), "ok": result.ok,
+                                      "message": result.message}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_atomic(path, json.dumps(data, indent=1))
+
+
+def damaged_games(layout: DriveLayout, games: list[Game]) -> dict[str, str]:
+    """Game path -> what's wrong, for drive games whose last damage check failed (and
+    whose file hasn't changed since)."""
+    try:
+        data = json.loads((layout.rewii / CHECKS_NAME).read_text("utf-8"))
+    except (OSError, ValueError):
+        return {}
+    out: dict[str, str] = {}
+    for g in games:
+        try:
+            rec = data.get(_check_key(layout, g))
+            st = g.path.stat()
+        except (OSError, ValueError, AttributeError):
+            continue
+        if isinstance(rec, dict) and not rec.get("ok", True) and rec.get("size") == st.st_size \
+                and rec.get("mtime") == int(st.st_mtime):
+            out[str(g.path)] = str(rec.get("message", ""))
+    return out
 
 
 # --------------------------------------------------------------------------- verify

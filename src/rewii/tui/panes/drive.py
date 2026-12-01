@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 from collections.abc import Callable
 
-from textual import work
+from textual import on, work
 from textual.app import ComposeResult
 from textual.containers import Horizontal
 from rich.text import Text
@@ -20,7 +20,7 @@ from ...core.findings import Severity
 from ..base import FAILED, Pane, severity_icon
 from ..widgets import cursor_key, human_size
 
-#: Fixes done elsewhere in the app: the "Fix this" button takes you there (see ``action_fix``).
+#: Fixes that need more than one click (a question, a download, formatting) - see ``action_fix``.
 ELSEWHERE_FIXES = {Fix.FORMAT_DRIVE, Fix.INSTALL_STARTER_APPS, Fix.CONVERT_GAME, Fix.REBUILD_GC_CHANNELS,
                    Fix.DOWNLOAD_COVERS}
 SEVERITY_STYLE = {Severity.ERROR: "bold red", Severity.WARNING: "bold yellow", Severity.INFO: "bold cyan"}
@@ -30,6 +30,16 @@ SEVERITY_WORD = {Severity.ERROR: "Problem", Severity.WARNING: "Warning", Severit
 def needs_format(d: DR.Drive) -> bool:
     """The Wii can't use this drive as it is: not FAT32 (or not readable at all), or GPT."""
     return not d.mount_point or d.filesystem != DR.FAT32 or d.partition_style == "GPT"
+
+
+#: What each problem's button says: the fix, in a word or two.
+FIX_BUTTON: dict[str, str] = {
+    Fix.FLATTEN_NESTED_APPS: "Move the apps", Fix.FLATTEN_APP_FOLDER: "Move the files",
+    Fix.MOVE_WII_GAME: "Move the game", Fix.MOVE_GC_GAME: "Move the game", Fix.SPLIT_FILE: "Split the file",
+    Fix.DELETE_MAC_JUNK: "Delete them", Fix.DELETE_TEMP_FILES: "Clean up", Fix.FORMAT_DRIVE: "Format…",
+    Fix.INSTALL_STARTER_APPS: "Install apps…", Fix.CONVERT_GAME: "Go to Games",
+    Fix.REBUILD_GC_CHANNELS: "Rebuild…", Fix.DOWNLOAD_COVERS: "Download",
+}
 
 
 def finding_text(f: H.Finding) -> Text:
@@ -44,10 +54,15 @@ def finding_text(f: H.Finding) -> Text:
     return t
 
 
-def finding_item(f: H.Finding) -> ListItem:
+def finding_item(f: H.Finding, i: int) -> ListItem:
+    """One problem: what's wrong, what the fix does, and a button that does it."""
     sev = Severity(f.severity)
-    return ListItem(Horizontal(Static(Text(severity_icon(sev), style=SEVERITY_STYLE[sev]), classes="icon"),
-                               Static(finding_text(f), classes="text")))
+    parts: list[Any] = [Static(Text(severity_icon(sev), style=SEVERITY_STYLE[sev]), classes="icon"),
+                        Static(finding_text(f), classes="text")]
+    label = FIX_BUTTON.get(f.fix)
+    if label and (f.auto_fixable or f.fix_id in ELSEWHERE_FIXES):
+        parts.append(Button(label, id=f"fix-{i}", classes="fixbtn"))
+    return ListItem(Horizontal(*parts))
 
 
 class DrivePane(Pane):
@@ -58,6 +73,7 @@ class DrivePane(Pane):
     DrivePane #findings Horizontal { height: auto; }
     DrivePane #findings .icon { width: 2; }
     DrivePane #findings .text { width: 1fr; height: auto; }
+    DrivePane #findings .fixbtn { height: 1; border: none; min-width: 16; margin-left: 2; }
     DrivePane #checked { width: 1fr; padding: 0 1 0 0; content-align: left middle; height: 100%; }
     """
 
@@ -76,14 +92,11 @@ class DrivePane(Pane):
             yield Button("Rescan", id="rescan")
         yield DataTable(id="drives", cursor_type="row")
         yield Label("", id="current")
-        with Horizontal(id="checkbar", classes="toolbar"):
-            yield Label("", id="checked")
-            yield Button("Fix this", id="fix", disabled=True)
-            yield Button("Fix all", id="fixall", disabled=True)
+        yield Label("", id="checked")
         yield ListView(id="findings")
 
     def on_mount(self) -> None:
-        self.query_one("#drives", DataTable).add_columns("Drive", "Format", "Space")
+        self.query_one("#drives", DataTable).add_columns("Drive", "Name", "Format", "Free / Size")
         self.set_interval(4, self._watch)      # notice drives being plugged in or out
 
     def _watch(self) -> None:
@@ -113,10 +126,9 @@ class DrivePane(Pane):
             if d.id in seen:        # two listings of one device must not crash the table
                 continue
             seen.add(d.id)
-            space = (f"{human_size(d.free)} free of {human_size(d.size)}" if d.free is not None
-                     else human_size(d.size))
+            space = f"{human_size(d.free)} / {human_size(d.size)}" if d.free is not None else human_size(d.size)
             fmt = d.filesystem if d.mount_point else f"{d.filesystem or '?'} (can't be opened)"
-            t.add_row(d.display_name, fmt, space, key=d.id)
+            t.add_row(d.mount_point or "-", d.model or d.label or d.device, fmt, space, key=d.id)
         ds = [d for d in ds if d.id in seen]
         # keep the highlight on the same physical drive across rescans (never silently jump to row 0)
         keep = before or self._current_listed()
@@ -154,8 +166,7 @@ class DrivePane(Pane):
         return None
 
     def button_actions(self) -> dict[str, Callable[[], Any]]:
-        return {"use": self.action_use, "rescan": self.reload,
-                "fix": self.action_fix, "fixall": self.action_fixall}
+        return {"use": self.action_use, "rescan": self.reload}
 
     @work(exclusive=True, group="drv")
     async def action_use(self) -> None:
@@ -218,7 +229,7 @@ class DrivePane(Pane):
         self.findings = fs = sorted(fs, key=lambda f: Severity(f.severity).rank)
         lv = self.query_one("#findings", ListView)
         lv.clear()
-        lv.extend(finding_item(f) for f in fs)
+        lv.extend(finding_item(f, i) for i, f in enumerate(fs))
         if fs:
             lv.index = 0
         n = {s: sum(Severity(f.severity) == s for f in fs) for s in Severity}
@@ -228,26 +239,16 @@ class DrivePane(Pane):
         self.query_one("#checked", Label).update(
             "" if not self.layout_ else
             "[b]Drive check:[/b] " + (", ".join(parts) if parts else "[green]✔ everything looks good.[/green]"))
-        self.query_one("#fixall", Button).disabled = not any(f.auto_fixable for f in fs)
-        self._sync_fix_button()
 
-    def _sel_finding(self) -> H.Finding | None:
-        i = self.query_one("#findings", ListView).index
-        return self.findings[i] if i is not None and i < len(self.findings) else None
-
-    def _sync_fix_button(self) -> None:
-        f = self._sel_finding()
-        self.query_one("#fix", Button).disabled = not (f and (f.auto_fixable or f.fix_id in ELSEWHERE_FIXES))
-
-    def on_list_view_highlighted(self, ev: ListView.Highlighted) -> None:
-        if ev.list_view.id == "findings":
-            self._sync_fix_button()
+    @on(Button.Pressed, ".fixbtn")
+    def _fix_pressed(self, ev: Button.Pressed) -> None:
+        ev.stop()
+        i = int((ev.button.id or "fix-0")[4:])
+        if i < len(self.findings):
+            self.action_fix(self.findings[i])
 
     @work(exclusive=True, group="drv")
-    async def action_fix(self) -> None:
-        f = self._sel_finding()
-        if not f:
-            return
+    async def action_fix(self, f: H.Finding) -> None:
         if f.fix_id == Fix.FORMAT_DRIVE:
             # the finding is about the drive in use - never about whatever row is highlighted
             d = self._current_listed()
@@ -285,20 +286,6 @@ class DrivePane(Pane):
         if not f.auto_fixable:
             return
         await self._apply([f])
-
-    @work(exclusive=True, group="drv")
-    async def action_fixall(self) -> None:
-        fs = [f for f in self.findings if f.auto_fixable]
-        if not fs:
-            self.app.notify("Nothing to fix automatically")
-            return
-        body = "ReWii will:\n" + "\n".join(f"  • {f.fix_summary}  ({f.message})" for f in fs)
-        rest = [f for f in self.findings if f.fix_id in ELSEWHERE_FIXES]
-        if rest:
-            body += ("\n\nNot included (they need you - pick one and press 'Fix this'):\n"
-                     + "\n".join(f"  • {f.message}" for f in rest))
-        if await self.confirm("Fix all", body, yes="Fix all"):
-            await self._apply(fs)
 
     async def _apply(self, fs: list[H.Finding]) -> None:
         lay = self.need_drive()
