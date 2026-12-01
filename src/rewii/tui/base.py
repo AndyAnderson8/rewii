@@ -330,6 +330,10 @@ class Pane(Vertical):
                             severity="warning")
             return FAILED
         res = await bar.run(title, fn, cancellable)
+        if not self.is_attached:
+            # the app closed while the job ran: stop the action quietly instead of carrying on
+            # with a section that is gone
+            raise asyncio.CancelledError()
         if isinstance(res, JobFailed):
             self.rapp.log_error(title, res)
             await self.message(f"{title} failed", self.explain(res), error=True)
@@ -347,11 +351,14 @@ class Pane(Vertical):
         Returns its result, or :data:`FAILED` after showing the error.
         """
         try:
-            return await asyncio.to_thread(fn)
+            res = await asyncio.to_thread(fn)
         except Exception as e:  # noqa: BLE001 - shown to the user
             log.error("%s failed: %s\n%s", what, e, traceback.format_exc())
             await self.message(f"{what} failed", self.explain(e), error=True)
             return FAILED
+        if not self.is_attached:
+            raise asyncio.CancelledError()      # the app closed meanwhile (see ``job``)
+        return res
 
 
 def kit_lines(rep: Any) -> tuple[list[str], bool]:
