@@ -11,8 +11,11 @@ from textual.widgets import Button, DataTable, Input, Label, Select, Static, Tab
 
 from ...core import osc
 from ...core.progress import UNIT_STEPS, Cancelled, Reporter
-from ..base import FAILED, Pane, kit_lines, titles
+from ..base import FAILED, Pane, titles
 from ..widgets import MarkTable, human_size, set_count_label
+
+
+REC = "__recommended__"      # the "★ Recommended" category: what ReWii suggests for every Wii
 
 
 class HomebrewPane(Pane):
@@ -40,15 +43,18 @@ class HomebrewPane(Pane):
     def compose(self) -> ComposeResult:
         yield Label("Homebrew", classes="title")
         yield Static("Apps from the Open Shop Channel, installed into apps/ on the drive. They show up "
-                     "in the Homebrew Channel. Tick apps with the boxes, then use the buttons; click an app "
-                     "(or press Enter) for its details. Nothing changes until you confirm.",
+                     "in the Homebrew Channel. ★ marks the apps ReWii recommends for every Wii (pick the "
+                     "'★ Recommended' category to see just those). Tick apps with the boxes, then use the "
+                     "buttons; click an app for its details. Nothing changes until you confirm.",
                      classes="hint")
         with Horizontal(classes="toolbar"):
-            yield Button("Install recommended apps…", id="kit", variant="primary")
-            yield Button("Install", id="install", disabled=True)
+            yield Button("Install", id="install", variant="primary", disabled=True)
             yield Button("Update", id="update", disabled=True)
             yield Button("Uninstall", id="remove", disabled=True)
             yield Button("Update all", id="updall", disabled=True)
+            yield Button("Update Homebrew Channel…", id="hbc",
+                         tooltip="Puts the official HackMii installer on the drive, to update the Homebrew "
+                         "Channel (and BootMii) inside the Wii.")
         yield Tabs(Tab("Installed on the drive", id="inst"), Tab("Browse all apps", id="all"), id="show")
         with Horizontal(classes="toolbar"):
             yield Input(placeholder="Search apps…", id="q")
@@ -57,11 +63,26 @@ class HomebrewPane(Pane):
         yield Static("", id="summary", markup=False)
 
     def on_mount(self) -> None:
-        self.table.set_columns("App", "Category", "Latest", "Installed", "Size", "By")
+        self.table.set_columns("★", "App", "Category", "Latest", "Installed", "Size", "By")
 
     def button_actions(self) -> dict[str, Callable[[], Any]]:
-        return {"kit": self.action_kit, "install": self.action_install, "update": self.action_update,
-                "updall": self.action_updall, "remove": self.action_remove}
+        return {"install": self.action_install, "update": self.action_update,
+                "updall": self.action_updall, "remove": self.action_remove, "hbc": self.action_hbc}
+
+    def _recommended(self) -> set[str]:
+        return {i.slug for i in osc.starter_kit(self._platform(), "all")}
+
+    @work(exclusive=True, group="hb")
+    async def action_hbc(self) -> None:
+        lay = self.need_drive()
+        if lay is None:
+            return
+        from ...core import sysfiles
+        res = await self.job("Getting the HackMii installer", lambda p, c: sysfiles.stage_hackmii(lay, p, c),
+                             cancellable=False)
+        if res is not FAILED:
+            self.rapp.show_guide("update-hbc")
+            await self.message("Ready", "The HackMii installer is on the drive. Follow the steps in the guide.")
 
     def reload(self) -> None:
         self._load(False)
@@ -98,8 +119,8 @@ class HomebrewPane(Pane):
             self._cats = cats
             sel = self.query_one("#cat", Select)
             with sel.prevent(Select.Changed):
-                sel.set_options([("All categories", "")] + [(c.title(), c) for c in cats])
-                if self.cat in cats:
+                sel.set_options([("All categories", ""), ("★ Recommended", REC)] + [(c.title(), c) for c in cats])
+                if self.cat in cats or self.cat == REC:
                     sel.value = self.cat
                 else:
                     self.cat = None
@@ -121,20 +142,24 @@ class HomebrewPane(Pane):
 
     def _fill(self) -> None:
         rows = []
-        for a in osc.search(self.apps, self.text, self.cat or None, self._platform() or None):
+        rec = self._recommended()
+        cat = None if self.cat in (None, "", REC) else self.cat
+        for a in osc.search(self.apps, self.text, cat, self._platform() or None):
+            if self.cat == REC and a.slug not in rec:
+                continue
             inst = self.installed.get(a.slug)
             if self.only_installed and not inst:
                 continue
             ver = inst.version if inst else ""
             if a.slug in self.updates:
                 ver += "  (update)"
-            rows.append((a.slug, [a.name, a.category, a.version, ver or "-",
+            rows.append((a.slug, ["★" if a.slug in rec else "", a.name, a.category, a.version, ver or "-",
                                   human_size(a.file_size), a.author[:20]]))
         if self.only_installed:
             words = self.text.casefold().split()
             for k, i in self.installed.items():
                 if k.startswith("dir:") and all(w in i.display_name.casefold() for w in words):
-                    rows.append((k, [i.display_name, "(not from the shop)" if not i.nested else "(misplaced copy)",
+                    rows.append((k, ["", i.display_name, "(not from the shop)" if not i.nested else "(misplaced copy)",
                                      "", i.version or "?", "", i.coder[:20]]))
         self.table.fill(rows)
         n_up = len(self.updates)
@@ -325,25 +350,4 @@ class HomebrewPane(Pane):
             await self.message("Some apps couldn't be removed", "\n".join(errs), error=True)
         else:
             self.table.clear_marks()
-        self._load(False)
-
-    @work(exclusive=True, group="hb")
-    async def action_kit(self) -> None:
-        layout = self.need_drive()
-        if layout is None:
-            return
-        from ._kit import choose_apps
-        which = await choose_apps(self, "Recommended apps",
-                                  "Tick the apps to install or update on the drive. Apps that are "
-                                  "already up to date are left alone.", yes="Install")
-        if not which:
-            return
-        plat = self._platform()
-        apps = self.apps or None
-        res = await self.job("Installing apps",
-                             lambda p, c: osc.install_starter_kit(layout, plat, which, p, c, apps=apps),
-                             quiet=True)
-        if res is not FAILED:
-            lines, bad = kit_lines(res)
-            await self.message("Recommended apps", "\n\n".join(lines), error=bad)
         self._load(False)

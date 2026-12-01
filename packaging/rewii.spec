@@ -9,7 +9,7 @@ datas = collect_data_files("rewii", includes=["assets/**/*"])
 datas += copy_metadata("rewii")          # rewii.__version__ reads the version from the package metadata
 binaries = []
 hidden = ["rewii.tui.panes." + m for m in
-          ("home", "drive", "games", "homebrew", "saves", "backups", "system", "guides", "settings")]
+          ("home", "drive", "games", "mods", "homebrew", "saves", "backups", "system", "guides", "settings")]
 for pkg in ("textual", "libWiiPy", "rich"):
     d, b, h = collect_all(pkg)
     datas += d; binaries += b; hidden += h

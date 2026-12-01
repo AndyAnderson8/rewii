@@ -111,9 +111,10 @@ def check_drive(drive: Drive) -> list[Finding]:
                            f"This drive is {human_size(drive.size)}. A Wii-compatible (MBR) drive "
                            "can only use the first 2.2 TB.", None, data={"size": drive.size}))
     if drive.looks_like_flash:
+        what = "an SD card in a card reader" if drive.looks_like_card else "a USB flash stick"
         out.append(Finding("flash_stick", INFO,
-                           "This looks like a USB flash stick. It works, but a hard drive or SSD "
-                           "is faster and more reliable. Use the rear USB port nearest the edge."))
+                           f"This looks like {what}. It works, but a USB hard drive or SSD is faster "
+                           "and more reliable for games. Use the Wii's rear USB port nearest the edge."))
     free = drive.free
     if free is not None:
         if free < 1024 ** 3:
