@@ -771,9 +771,13 @@ def _read_version(vdir: Path) -> Optional[SaveVersion]:
         return None
 
 
-def list_backups(settings: Settings, game_id: str | None = None) -> list[SaveVersion]:
-    """All library save versions (optionally for one game), oldest first."""
-    root = settings.saves_dir
+def list_backups(settings: Settings | None, game_id: str | None = None, *,
+                 root: Path | None = None) -> list[SaveVersion]:
+    """All save versions in ``root`` (default: the backups folder's Saves), optionally for
+    one game, oldest first."""
+    if root is None:
+        assert settings is not None
+        root = settings.saves_dir
     out: list[SaveVersion] = []
     if not root.is_dir():
         return out
@@ -786,6 +790,23 @@ def list_backups(settings: Settings, game_id: str | None = None) -> list[SaveVer
                 out.append(v)
     out.sort(key=lambda v: (v.game_id, v.created, v.dir.name))
     return out
+
+
+def find_save_versions(folder: Path) -> list[SaveVersion]:
+    """Save backups ReWii made, found from whichever folder level the user picks: the
+    folder backed up into, one game's folder, or one version. Newest first."""
+    folder = Path(folder)
+    found = list_backups(None, root=folder)
+    if not found:
+        own = _read_version(folder) if folder.is_dir() else None
+        if own is not None:
+            found = [own]
+        else:
+            try:
+                found = [v for v in (_read_version(d) for d in sorted(folder.iterdir()) if d.is_dir()) if v]
+            except OSError:
+                found = []
+    return sorted(found, key=lambda v: (v.created, v.dir.name), reverse=True)
 
 
 def _version_intact(v: SaveVersion) -> bool:
@@ -803,9 +824,9 @@ class BackupResult:
     created: bool             # False when an identical version already existed
 
 
-def backup_save(save: DriveSave, settings: Settings, *, now: datetime | None = None,
+def backup_save(save: DriveSave, settings: Settings | None, *, now: datetime | None = None,
                 progress: ProgressFn | None = None,
-                cancel: CancelToken | None = None) -> BackupResult:
+                cancel: CancelToken | None = None, root: Path | None = None) -> BackupResult:
     """Copy a drive save into the library as a new timestamped version.
 
     Identical content (same SHA-1) already in the library for that game is not
@@ -814,11 +835,14 @@ def backup_save(save: DriveSave, settings: Settings, *, now: datetime | None = N
     rep = Reporter(progress, cancel, message=f"Backing up {save.title}")
     rep.check()
     digest = _sha1_path(save.path)
-    for v in list_backups(settings, save.game_id):
+    if root is None:
+        assert settings is not None
+        root = settings.saves_dir
+    for v in list_backups(None, save.game_id, root=root):
         # trust an existing version only if its files are really (still) there
         if v.sha1 == digest and _version_intact(v):
             return BackupResult(v, False)
-    gdir = settings.saves_dir / _game_folder_name(save.game_id, save.title)
+    gdir = root / _game_folder_name(save.game_id, save.title)
     gdir.mkdir(parents=True, exist_ok=True)
     vdir = _unique_dir(gdir, _timestamp(now))
     vdir.mkdir()
@@ -905,9 +929,9 @@ class RestoreResult:
     previous_backup: Optional[SaveVersion] = None   # backup of the replaced drive save
 
 
-def restore_save(version: SaveVersion, layout: DriveLayout | Path, target_app: str, settings: Settings, *,
-                 progress: ProgressFn | None = None,
-                 cancel: CancelToken | None = None) -> RestoreResult:
+def restore_save(version: SaveVersion, layout: DriveLayout | Path, target_app: str,
+                 settings: Settings | None, *, progress: ProgressFn | None = None,
+                 cancel: CancelToken | None = None, root: Path | None = None) -> RestoreResult:
     """Restore a library version to the drive for ``target_app``.
 
     A different save already at the destination is backed up into the library
@@ -933,7 +957,7 @@ def restore_save(version: SaveVersion, layout: DriveLayout | Path, target_app: s
                                  version.title, _path_size(dest), _path_mtime(dest),
                                  title_id=version.title_id)
         # 2. back up what is there (backup_save re-checks any copy it reuses)
-        prev = backup_save(existing, settings).version
+        prev = backup_save(existing, settings, root=root).version
         if not _version_intact(prev):
             raise SaveError(f"could not back up the save at {dest}; nothing was changed")
         rep.check()

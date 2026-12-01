@@ -64,7 +64,7 @@ On the Wii:
 3. When it's done, return to the Homebrew Channel and turn the Wii off.
 
 Back on the computer, plug the drive in and use **Wii System → Save NAND backup…**.
-ReWii checks the dump, names it by console and keeps it in your backups folder.
+ReWii checks the dump, names it by console and keeps it in a folder you choose.
 Keep a second copy somewhere safe (cloud, another disk).
 
 *BootMii* can also back up the NAND, but it needs an SD card.
@@ -148,8 +148,8 @@ ReWii backs these up directly – nothing to do on the Wii.
         "online", "Play online again (WiiLink WFC / Wiimmfi)",
         "Nintendo's online service closed in 2014; these replacements bring it back.",
         """\
-**Wiimmfi:** ReWii sets USB Loader GX's **private server** option for you
-(Settings → Online play server). Start the game from USB Loader GX and use its online mode.
+**Wiimmfi:** ReWii turns on Wiimmfi in USB Loader GX for you when it sets up the drive.
+Start the game from USB Loader GX and use its online mode.
 
 **WiiLink WFC:** install the **WiiLink WFC Patcher** app (Homebrew section) and run it from the
 Homebrew Channel; it patches your installed games and channels.

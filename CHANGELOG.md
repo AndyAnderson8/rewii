@@ -9,6 +9,16 @@ while the version is 0.x, releases are marked as pre-releases.
 - ReWii has an icon (shown on the Windows app and in the README).
 
 ### Changed
+- No backups folder any more: every backup (drive, saves, NAND) asks where to put it, and
+  every restore asks where to restore from. Settings no longer has a backups folder.
+- Saves: tick saves, then "Back up" into a folder you choose (backing up into the same
+  folder keeps every version), or "Restore…" from such a folder - each game's newest
+  backup is ticked. "Back up all / selected", the list of backups on this computer, "Open
+  backups folder" and "Delete version" are gone. "Export .gci" works on ticked memory cards.
+- Drive backup has two cards that explain backing up and restoring, plus the last backup.
+- Settings no longer mentions USB Loader GX: ReWii sets the loader up for its drive layout
+  itself (Nintendont for GameCube games, the right folders, Wiimmfi for online play).
+  The loader editor and the online server choice are gone.
 - Copying, converting and downloading run in a bar at the bottom of the window with a
   Cancel button, instead of a window that blocked the app - you can keep looking around
   meanwhile (one job at a time; quitting asks first).

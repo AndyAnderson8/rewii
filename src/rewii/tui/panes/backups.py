@@ -7,7 +7,7 @@ from collections.abc import Callable
 
 from textual import work
 from textual.app import ComposeResult
-from textual.containers import Horizontal
+from textual.containers import Horizontal, Vertical
 from textual.widgets import Button, Label, Static
 
 from ...core import backup as BK
@@ -16,23 +16,56 @@ from ..widgets import human_size
 
 
 class BackupsPane(Pane):
+    DEFAULT_CSS = """
+    BackupsPane #cards { height: auto; margin-top: 1; }
+    BackupsPane .card { width: 1fr; height: auto; border: round $primary; padding: 1 2; margin-right: 2; }
+    BackupsPane .card.-restore { border: round $secondary; margin-right: 0; }
+    BackupsPane .card .head { text-style: bold; color: $accent; margin-bottom: 1; }
+    BackupsPane .card .body { color: $text-muted; margin-bottom: 1; height: auto; }
+    BackupsPane .card Button { width: 100%; }
+    BackupsPane #last { margin-top: 1; padding: 1 2; border: round $panel-lighten-2; height: auto; }
+    """
+
     def compose(self) -> ComposeResult:
         yield Label("Drive backup", classes="title")
-        yield Static("Copy everything on the Wii's drive - apps, saves, covers, settings, channels and "
-                     "(if you like) games - into a folder you choose, for example on another disk. "
-                     "Restore copies a backup back onto the drive. NAND backups of the Wii itself are "
-                     "in Wii System.", classes="hint")
-        with Horizontal(classes="toolbar"):
-            yield Button("Back up drive…", id="snap", variant="primary")
-            yield Button("Restore drive…", id="restore")
-        yield Static("", id="summary", markup=False)
+        yield Static("Keep a copy of the Wii's drive on another disk, so nothing is lost if the drive "
+                     "fails. Backups of the Wii itself (its NAND) are in Wii System.", classes="hint")
+        with Horizontal(id="cards"):
+            with Vertical(classes="card -backup"):
+                yield Label("⬇  Back up the drive", classes="head")
+                yield Static("Copies apps, saves, cover art, settings and channels - and games, if you "
+                             "like - into a folder you choose. Backing up into the same folder again only "
+                             "copies what changed.", classes="body")
+                yield Button("Back up drive…", id="snap", variant="primary")
+            with Vertical(classes="card -restore"):
+                yield Label("⬆  Restore a backup", classes="head")
+                yield Static("Puts a backup back onto the drive (or onto a new drive). Files that are the "
+                             "same are skipped and nothing else on the drive is deleted.", classes="body")
+                yield Button("Restore drive…", id="restore")
+        yield Static("", id="last", markup=False)
 
     def button_actions(self) -> dict[str, Callable[[], Any]]:
         return {"snap": self.action_snap, "restore": self.action_restore}
 
     def reload(self) -> None:
-        last = self.settings.last_backup_folder
-        self.query_one("#summary", Static).update(f"Last backup folder: {last}" if last else "")
+        self._scan_last()
+
+    @work(thread=True, exclusive=True, group="bk-last")
+    def _scan_last(self) -> None:
+        folder = self.settings.last_backup_folder
+        text = "No backups made with ReWii yet."
+        if folder:
+            try:
+                found = BK.find_backups(Path(folder))
+            except Exception:  # noqa: BLE001 - only a summary line
+                found = []
+            if found:
+                b = found[0]
+                text = (f"Last backup: {b.created[:16].replace('T', ' ')} - {len(b.files)} files, "
+                        f"{human_size(b.size)}{', with games' if b.include_games else ''}\nin {b.dir}")
+            else:
+                text = f"Last backup folder: {folder} (not reachable right now)"
+        self.from_thread(self.query_one("#last", Static).update, text)
 
     def _start(self) -> Path | None:
         last = Path(self.settings.last_backup_folder) if self.settings.last_backup_folder else None
