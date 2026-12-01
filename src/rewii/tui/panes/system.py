@@ -1,18 +1,17 @@
-"""Wii System: actions for the Wii's own software - SysCheck, cIOS, the 4.3 update, the Homebrew
-Channel and BootMii, Priiloader hacks, themes and mods. The walkthroughs are in Guides."""
+"""Wii System: things for the Wii itself (its NAND), in tabs, most important first - SysCheck,
+NAND backup and rescue kit; cIOS, the 4.3 update, Priiloader; themes. Walkthroughs are in Guides."""
 from __future__ import annotations
 
 from typing import Any
 from collections.abc import Callable
 
-from textual import work
+from textual import on, work
 from textual.app import ComposeResult
-from textual.containers import Horizontal, VerticalScroll
-from textual.widgets import Button, Label, Static
+from textual.containers import Grid, Vertical, VerticalScroll
+from textual.widgets import Button, ContentSwitcher, Label, Static, Tab, Tabs
 
 from ...core import guides as GD
 from ...core.findings import Fix
-from ...core.layout import DriveLayout
 from ..base import FAILED, Pane, kit_lines, severity_icon
 
 # guide.prepare -> OSC slugs to install
@@ -31,57 +30,67 @@ SYSCHECK_FIX_GUIDE: dict[str, str] = {
     Fix.INSTALL_HBC: "update-hbc", Fix.INSTALL_BOOTMII: "update-hbc"}
 
 
-#: (button id, label, what it does) in the order shown, under a heading
-ACTIONS: list[tuple[str, list[tuple[str, str, str]]]] = [
-    ("Check your Wii", [
-        ("syscheck", "Read SysCheck report",
-         "See what's installed on your Wii and what's missing. Run SysCheck on the Wii first."),
+#: The tabs, most important first: (id, tab name, intro, [(button id, title, what it does, button)])
+TABS: list[tuple[str, str, str, list[tuple[str, str, str, str]]]] = [
+    ("protect", "Check & protect", "Do these first: find out what's on your Wii, and keep a backup of it "
+     "so a brick can be undone.", [
+        ("syscheck", "Check your Wii", "Reads the report SysCheck makes on the Wii: what's installed, "
+         "what's missing, and what to do about it.", "Read SysCheck report…"),
+        ("nandsave", "Back up the Wii itself", "Keeps the backup of the Wii's internal memory (its NAND) "
+         "that nanddumper made, checked, in a folder you choose. Do this before changing anything.",
+         "Save NAND backup…"),
+        ("nandkit", "Rescue kit", "Puts a saved NAND backup and BootMii on an SD card, so BootMii can "
+         "restore a bricked Wii. The one thing that needs an SD card.", "Make SD rescue kit…"),
     ]),
-    ("Back up the Wii itself (unbrick insurance)", [
-        ("nandsave", "Save NAND backup…", "Keep the backup of the Wii's internal memory that "
-         "nanddumper made, checked, in a folder you choose. Do this before changing anything."),
-        ("nandkit", "Make SD rescue kit…", "Put a saved NAND backup and BootMii on an SD card, so "
-         "BootMii can restore a bricked Wii."),
+    ("software", "System software", "Files you install on the Wii itself (not on the drive), with an "
+     "installer app ReWii puts on the drive. The Guides walk you through each.", [
+        ("cios", "cIOS", "Needed to play games from the USB drive. Puts the d2x cIOS installer and the "
+         "files it needs on the drive; you then run it on the Wii.", "Get cIOS files"),
+        ("update", "Wii Menu 4.3", "Only for Wiis on an older Wii Menu (SysCheck tells you). Puts the "
+         "official 4.3 update on the drive for YAWMME.", "Get 4.3 update files"),
+        ("hacks", "Priiloader patches", "Priiloader guards against bricks and can patch the Wii Menu (skip "
+         "the health warning, region-free discs…). Update its list of patches, or add one.",
+         "Priiloader patches…"),
     ]),
-    ("Wii system software (installed inside the Wii, not on the drive)", [
-        ("cios", "Get cIOS files", "Needed to play games from the USB drive. Puts the cIOS installer and "
-         "its files on the drive; you then run it on the Wii."),
-        ("update", "Get 4.3 update files", "Only for Wiis on an older Wii Menu (SysCheck tells you)."),
-        ("hacks", "Priiloader hacks…", "Priiloader protects the Wii from bricks and can patch the Wii Menu "
-         "(e.g. skip the health screen). Update its list of patches, or add one."),
-        ("bootmii", "BootMii settings (SD)…", "Choose what starts when the Wii is turned on (BootMii on an "
-         "SD card)."),
-    ]),
-    ("Wii Menu look", [
-        ("themes", "Themes…", "Change how the Wii Menu looks (colours, backgrounds, sounds) with a theme "
-         "file made for your Wii Menu version."),
+    ("look", "Wii Menu themes", "Optional: change how the Wii Menu looks.", [
+        ("themes", "Themes", "A theme (.csm file) changes the Wii Menu's colours, backgrounds and "
+         "sounds. ReWii checks it matches your Wii Menu and puts it on the drive; the csm-installer "
+         "app (ReWii can install it) applies it on the Wii. Have Priiloader installed first.",
+         "Add a theme…"),
     ]),
 ]
 
 
 class SystemPane(Pane):
     DEFAULT_CSS = """
-    SystemPane .group { color: $text-muted; text-style: bold; margin-top: 1; }
-    SystemPane .action { height: auto; margin-bottom: 1; }
-    SystemPane .action Button { width: 36; margin-right: 2; }
-    SystemPane .action Static { width: 1fr; color: $text-muted; }
+    SystemPane ContentSwitcher { height: 1fr; }
+    SystemPane .intro { color: $text-muted; margin-bottom: 1; }
     """
 
     def compose(self) -> ComposeResult:
         yield Label("Wii System", classes="title")
-        yield Static("Tools for the Wii's own software. For step-by-step help, see Guides.", classes="hint")
-        with VerticalScroll():
-            for heading, rows in ACTIONS:
-                yield Label(heading, classes="group")
-                for bid, label, what in rows:
-                    with Horizontal(classes="toolbar action"):
-                        yield Button(label, id=bid, variant="primary" if bid == "syscheck" else "default")
-                        yield Static(what)
+        yield Static("Things for the Wii itself (its internal memory), not the USB drive. Step-by-step "
+                     "help is in Guides.", classes="hint")
+        yield Tabs(*[Tab(name, id=tid) for tid, name, _i, _c in TABS], id="systabs")
+        with ContentSwitcher(initial=f"{TABS[0][0]}-view"):
+            for tid, _name, intro, cards in TABS:
+                with VerticalScroll(id=f"{tid}-view"):
+                    yield Static(intro, classes="intro")
+                    with Grid(classes="cards"):
+                        for n, (bid, head, body, button) in enumerate(cards):
+                            with Vertical(classes="card" + (" -alt" if n % 2 else "")):
+                                yield Label(head, classes="head")
+                                yield Static(body, classes="body")
+                                yield Button(button, id=bid, variant="primary" if n == 0 else "default")
+
+    @on(Tabs.TabActivated, "#systabs")
+    def _tab(self, ev: Tabs.TabActivated) -> None:
+        self.query_one(ContentSwitcher).current = f"{ev.tab.id}-view"
 
     def button_actions(self) -> dict[str, Callable[[], Any]]:
         return {"syscheck": self.action_syscheck, "cios": self.action_cios,
                 "update": self.action_update, "themes": self.action_themes,
-                "hacks": self.action_hacks, "bootmii": self.action_bootmii,
+                "hacks": self.action_hacks,
                 "nandsave": self.action_nandsave, "nandkit": self.action_nandkit}
 
     @work(exclusive=True, group="sys")
@@ -239,35 +248,6 @@ class SystemPane(Pane):
     async def action_hacks(self) -> None:
         await self._hacks()
 
-    @work(exclusive=True, group="sys")
-    async def action_bootmii(self) -> None:
-        from ...core import sysfiles
-        from ..widgets import ChoiceForm
-        picked = await self.pick("Choose the SD card (with the bootmii folder)", folder=True)
-        if not picked:
-            return
-        sd = DriveLayout(picked[0])
-        if not sd.bootmii.is_dir():
-            await self.message("No BootMii here", "That card has no bootmii folder. Make one with Wii System → "
-                               "Make SD rescue kit, or the HackMii installer.", error=True)
-            return
-        cur = await self.bg("Reading bootmii.ini", lambda: sysfiles.read_bootmii_ini(sd))
-        if cur is FAILED:
-            return
-        fields = [
-            ("AUTOBOOT", "Start automatically", [("Wii Menu", "SYSMENU"), ("Homebrew Channel", "HBC"),
-                                                 ("Off (show BootMii menu)", "OFF")], cur.get("AUTOBOOT", "SYSMENU")),
-            ("BOOTDELAY", "Seconds before starting", [(str(i), str(i)) for i in range(11)], cur.get("BOOTDELAY", "1")),
-            ("VIDEO", "Video mode", [("NTSC", "NTSC"), ("PAL 50Hz", "PAL50"), ("PAL 60Hz", "PAL60"),
-                                     ("Progressive", "PROGRESSIVE")], cur.get("VIDEO", "NTSC")),
-        ]
-        res = await self.app.push_screen_wait(ChoiceForm(
-            "BootMii settings", "If BootMii is installed as boot2, these decide what happens at power-on. "
-            "The guide recommends: Wii Menu, 1 second.", fields))
-        if res:
-            if await self.bg("Saving bootmii.ini", lambda: sysfiles.write_bootmii_ini(sd, res)) is not FAILED:
-                self.app.notify("bootmii.ini saved")
-
     # ------------------------------------------------------------------ syscheck
     @work(exclusive=True, group="sys")
     async def action_syscheck(self) -> None:
@@ -336,7 +316,10 @@ class SystemPane(Pane):
         if st is FAILED:
             return
         notes = "".join(f"\n• {w}" for w in st.warnings)
+        has_app = (lay.apps / "csm-installer").is_dir()
         await self.message("Theme ready", f"Copied to {st.dest}.\n\nOn the Wii: Homebrew Channel → csm-installer "
-                           "(install it from Homebrew) → pick the theme."
-                           + (f"\n\nImportant:{notes}" if notes else ""))
+                           "→ pick the theme." + (f"\n\nImportant:{notes}" if notes else ""))
+        if not has_app and await self.confirm("csm-installer", "The csm-installer app applies themes on the Wii. "
+                                              "Put it on the drive now?", yes="Install it", no="Not now"):
+            await self._install_slugs(["csm-installer"])
 
