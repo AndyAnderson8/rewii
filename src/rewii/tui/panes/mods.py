@@ -1,4 +1,4 @@
-"""Cheats & mods: cheat codes for the games on the drive, and Riivolution mods."""
+"""Cheats (codes for the games on the drive) and Mods (Riivolution) - two sections."""
 from __future__ import annotations
 
 from typing import Any
@@ -7,62 +7,21 @@ from collections.abc import Callable
 from textual import on, work
 from textual.app import ComposeResult
 from textual.containers import Horizontal
-from textual.widgets import Button, ContentSwitcher, DataTable, Label, Static, Tab, Tabs
+from textual.widgets import Button, Label, Static
 
 from ...core import games as G
 from ..base import FAILED, Pane, titles
 from ..widgets import MarkTable, set_count_label
 
 
-class ModsPane(Pane):
-    DEFAULT_CSS = """
-    ModsPane #tabs { margin-bottom: 1; }
-    ModsPane ContentSwitcher { height: 1fr; }
-    ModsPane ContentSwitcher > Vertical { height: 1fr; }
-    """
+class _Common(Pane):
+    """What the Cheats and Mods sections share: the games and mods on the drive."""
 
     def __init__(self, **kw: Any) -> None:
         super().__init__(**kw)
         self.games: list[G.Game] = []
         self.cheats_on: set[str] = set()
         self.mods: list[Any] = []
-
-    def compose(self) -> ComposeResult:
-        from textual.containers import Vertical
-        yield Label("Cheats & mods", classes="title")
-        yield Tabs(Tab("Cheats", id="cheats"), Tab("Riivolution mods", id="mods"), id="tabs")
-        with ContentSwitcher(initial="cheats-view"):
-            with Vertical(id="cheats-view"):
-                yield Static("Cheat codes (Ocarina / Gecko) for the games on the drive: infinite lives, "
-                             "unlocked characters… Click a game (or press Enter) to choose its cheats. "
-                             "USB Loader GX uses them when Ocarina is on in the game's settings; a "
-                             "GameCube channel uses them if you make it again.", classes="hint")
-                with Horizontal(classes="toolbar"):
-                    yield Button("Choose cheats…", id="choose", variant="primary")
-                    yield Button("Turn cheats off", id="off", disabled=True)
-                yield MarkTable(id="cheatlist")
-            with Vertical(id="mods-view"):
-                yield Static("Riivolution mods change a game - new levels, tracks, translations. They're "
-                             "put on the drive here and played from the game's disc with the Riivolution "
-                             "app (install it in Homebrew). They don't work with games started from USB.",
-                             classes="hint")
-                with Horizontal(classes="toolbar"):
-                    yield Button("Add a mod…", id="addmod", variant="primary")
-                    yield Button("Remove", id="rmmod", disabled=True)
-                yield MarkTable(id="modlist")
-        yield Static("", id="summary", markup=False)
-
-    def on_mount(self) -> None:
-        self.query_one("#cheatlist", MarkTable).set_columns("Game", "ID", "Cheats")
-        self.query_one("#modlist", MarkTable).set_columns("Mod", "For games", "Added by")
-
-    def button_actions(self) -> dict[str, Callable[[], Any]]:
-        return {"choose": self.action_choose, "off": self.action_off, "addmod": self.action_addmod,
-                "rmmod": self.action_rmmod}
-
-    @on(Tabs.TabActivated, "#tabs")
-    def _tab(self, ev: Tabs.TabActivated) -> None:
-        self.query_one(ContentSwitcher).current = f"{ev.tab.id}-view"
 
     def reload(self) -> None:
         self._scan()
@@ -87,25 +46,10 @@ class ModsPane(Pane):
 
     def _fill(self, games: list[G.Game], on: set[str], mods: list[Any]) -> None:
         self.games, self.cheats_on, self.mods = games, on, mods
-        self.query_one("#cheatlist", MarkTable).fill(
-            [(g.key, [g.title, g.game_id, "on" if g.game_id in on else "-"]) for g in games])
-        self.query_one("#modlist", MarkTable).fill(
-            [(m.name, [m.name, ", ".join(m.games) or "any", "ReWii" if m.managed else "you (by hand)"])
-             for m in mods])
-        self.query_one("#summary", Static).update(
-            "No drive selected - choose one in the Drive section." if not self.layout_ else
-            f"{len(games)} games · cheats on for {len(on)} · {len(mods)} mod(s) on the drive")
-        self._marks()
+        self._show()
 
-    @on(MarkTable.MarksChanged)
-    def _marks(self) -> None:
-        t = self.query_one("#cheatlist", MarkTable)
-        ticked = [g for g in (self._game(k) for k in t.selected_keys()) if g is not None]
-        set_count_label(self.query_one("#off", Button), "Turn cheats off",
-                        sum(1 for g in ticked if g.game_id in self.cheats_on))
-        m = self.query_one("#modlist", MarkTable)
-        mods = [x for x in (self._mod(k) for k in m.selected_keys()) if x is not None]
-        set_count_label(self.query_one("#rmmod", Button), "Remove", sum(1 for x in mods if x.managed))
+    def _show(self) -> None:
+        raise NotImplementedError
 
     def _game(self, key: str) -> G.Game | None:
         return next((g for g in self.games if g.key == key), None)
@@ -113,20 +57,53 @@ class ModsPane(Pane):
     def _mod(self, name: str) -> Any:
         return next((m for m in self.mods if m.name == name), None)
 
-    # ------------------------------------------------------------------ cheats
-    @on(DataTable.RowSelected, "#cheatlist")
-    def _row(self) -> None:
-        self.action_choose()
 
+class CheatsPane(_Common):
+    def compose(self) -> ComposeResult:
+        yield Label("Cheats", classes="title")
+        yield Static("Cheat codes (Ocarina / Gecko) for the games on the drive: infinite lives, unlocked "
+                     "characters… Tick a game and press 'Choose cheats…'. USB Loader GX uses them when "
+                     "Ocarina is on in the game's settings; a GameCube channel uses them if you create "
+                     "it again.", classes="hint")
+        with Horizontal(classes="toolbar"):
+            yield Button("Choose cheats…", id="choose", variant="primary", disabled=True)
+            yield Button("Turn cheats off", id="off", disabled=True)
+        yield Static("", id="cheatlist-count", classes="selcount")
+        yield MarkTable(id="cheatlist")
+        yield Static("", id="summary", markup=False)
+
+    def on_mount(self) -> None:
+        self.query_one("#cheatlist", MarkTable).set_columns("Game", "ID", "Cheats")
+
+    def button_actions(self) -> dict[str, Callable[[], Any]]:
+        return {"choose": self.action_choose, "off": self.action_off}
+
+    def _show(self) -> None:
+        self.query_one("#cheatlist", MarkTable).fill(
+            [(g.key, [g.title, g.game_id, "on" if g.game_id in self.cheats_on else "-"]) for g in self.games])
+        self.query_one("#summary", Static).update(
+            "No drive selected - choose one in the Drive section." if not self.layout_ else
+            f"{len(self.games)} games · cheats on for {len(self.cheats_on)}")
+        self._marks()
+
+    @on(MarkTable.MarksChanged)
+    def _marks(self) -> None:
+        t = self.query_one("#cheatlist", MarkTable)
+        ticked = [g for g in (self._game(k) for k in t.selected_keys()) if g is not None]
+        self.query_one("#choose", Button).disabled = len(ticked) != 1
+        set_count_label(self.query_one("#off", Button), "", sum(1 for g in ticked if g.game_id in self.cheats_on))
+
+    # ------------------------------------------------------------------ cheats
     @work(exclusive=True, group="mods")
     async def action_choose(self) -> None:
         lay = self.need_drive()
         if lay is None:
             return
-        g = self._game(self.query_one("#cheatlist", MarkTable).current_key() or "")
-        if g is None:
-            self.app.notify("There are no games on the drive yet", severity="warning")
+        ticked = [g for g in (self._game(k) for k in self.query_one("#cheatlist", MarkTable).selected_keys()) if g]
+        if len(ticked) != 1:
+            self.app.notify("Tick one game to choose its cheats", severity="warning")
             return
+        g = ticked[0]
         from ...core import cheats
         from ..widgets import CheatPicker
         cf = await self.job(f"Getting cheats for {g.title}", lambda p, c: cheats.fetch_cheats(lay, g.game_id),
@@ -159,7 +136,7 @@ class ModsPane(Pane):
         else:
             await self.message("Cheats saved", f"{len(sel)} cheat(s) saved for {g.title}.\n\n"
                                "USB Loader GX: turn on Cheats in the game's Nintendont settings. A GameCube "
-                               "channel uses them if you make it again (Games → Make channels).")
+                               "channel uses them if you create it again (Games → Create channels).")
 
     @work(exclusive=True, group="mods")
     async def action_off(self) -> None:
@@ -180,6 +157,43 @@ class ModsPane(Pane):
         if await self.bg("Turning cheats off", run) is not FAILED:
             t.clear_marks()
             self.reload()
+
+
+
+class ModsPane(_Common):
+    def compose(self) -> ComposeResult:
+        yield Label("Mods", classes="title")
+        yield Static("Riivolution mods change a game - new levels, tracks, translations. ReWii puts them "
+                     "on the drive; you play them from the game's disc with the Riivolution app "
+                     "(install it in Homebrew). They don't work with games started from the drive.",
+                     classes="hint")
+        with Horizontal(classes="toolbar"):
+            yield Button("Add a mod…", id="addmod", variant="primary")
+            yield Button("Remove", id="rmmod", disabled=True)
+        yield Static("", id="modlist-count", classes="selcount")
+        yield MarkTable(id="modlist")
+        yield Static("", id="summary", markup=False)
+
+    def on_mount(self) -> None:
+        self.query_one("#modlist", MarkTable).set_columns("Mod", "For games", "Added by")
+
+    def button_actions(self) -> dict[str, Callable[[], Any]]:
+        return {"addmod": self.action_addmod, "rmmod": self.action_rmmod}
+
+    def _show(self) -> None:
+        self.query_one("#modlist", MarkTable).fill(
+            [(m.name, [m.name, ", ".join(m.games) or "any", "ReWii" if m.managed else "you (by hand)"])
+             for m in self.mods])
+        self.query_one("#summary", Static).update(
+            "No drive selected - choose one in the Drive section." if not self.layout_ else
+            f"{len(self.mods)} mod(s) on the drive")
+        self._marks()
+
+    @on(MarkTable.MarksChanged)
+    def _marks(self) -> None:
+        m = self.query_one("#modlist", MarkTable)
+        mods = [x for x in (self._mod(k) for k in m.selected_keys()) if x is not None]
+        set_count_label(self.query_one("#rmmod", Button), "", sum(1 for x in mods if x.managed))
 
     # ------------------------------------------------------------------ mods
     @work(exclusive=True, group="mods")
