@@ -6,9 +6,20 @@ while the version is 0.x, releases are marked as pre-releases.
 ## [Unreleased]
 
 ### Added
+- A "Cheats & mods" section: the games on the drive with their cheats (click a game to
+  choose them, tick games to turn cheats off), and Riivolution mods (add, or tick and
+  remove), with what each one is and how it's used on the Wii.
 - ReWii has an icon (shown on the Windows app and in the README).
 
 ### Changed
+- Homebrew: "Install recommended apps…" is gone. Recommended apps have a ★ in the list
+  and a "★ Recommended" category; "Update Homebrew Channel…" moved here from Wii System.
+- Wii System only has what's installed inside the Wii itself (NAND backup, cIOS, 4.3
+  update, Priiloader, BootMii settings, themes), each explained. Riivolution mods moved
+  to Cheats & mods.
+- Drive list: just the drive's name (with where it's mounted), its format and
+  "X free of Y". Partition style and notes are left to the drive check.
+- An SD card in a card reader is no longer called a USB flash stick.
 - No backups folder any more: every backup (drive, saves, NAND) asks where to put it, and
   every restore asks where to restore from. Settings no longer has a backups folder.
 - Saves: tick saves, then "Back up" into a folder you choose (backing up into the same

@@ -37,24 +37,24 @@ ACTIONS: list[tuple[str, list[tuple[str, str, str]]]] = [
         ("syscheck", "Read SysCheck report",
          "See what's installed on your Wii and what's missing. Run SysCheck on the Wii first."),
     ]),
-    ("NAND backup (unbrick insurance)", [
+    ("Back up the Wii itself (unbrick insurance)", [
         ("nandsave", "Save NAND backup…", "Keep the backup of the Wii's internal memory that "
          "nanddumper made, checked, in a folder you choose. Do this before changing anything."),
         ("nandkit", "Make SD rescue kit…", "Put a saved NAND backup and BootMii on an SD card, so "
          "BootMii can restore a bricked Wii."),
     ]),
-    ("System software", [
+    ("Wii system software (installed inside the Wii, not on the drive)", [
         ("cios", "Get cIOS files", "Needed to play games from the USB drive. Puts the cIOS installer and "
-         "its files on the drive."),
-        ("update", "Get 4.3 update files", "Only for Wiis on an older System Menu (SysCheck tells you)."),
-        ("hackmii", "Update Homebrew Channel / BootMii", "Puts the official HackMii installer on the drive."),
-        ("hacks", "Priiloader hacks…", "Update Priiloader's hack list, or add a patch."),
+         "its files on the drive; you then run it on the Wii."),
+        ("update", "Get 4.3 update files", "Only for Wiis on an older Wii Menu (SysCheck tells you)."),
+        ("hacks", "Priiloader hacks…", "Priiloader protects the Wii from bricks and can patch the Wii Menu "
+         "(e.g. skip the health screen). Update its list of patches, or add one."),
         ("bootmii", "BootMii settings (SD)…", "Choose what starts when the Wii is turned on (BootMii on an "
          "SD card)."),
     ]),
-    ("Look and mods", [
-        ("themes", "Themes…", "Put a Wii Menu theme on the drive."),
-        ("riivo", "Riivolution mod…", "Add or remove game mods (Riivolution plays them from the game disc)."),
+    ("Wii Menu look", [
+        ("themes", "Themes…", "Change how the Wii Menu looks (colours, backgrounds, sounds) with a theme "
+         "file made for your Wii Menu version."),
     ]),
 ]
 
@@ -80,8 +80,8 @@ class SystemPane(Pane):
 
     def button_actions(self) -> dict[str, Callable[[], Any]]:
         return {"syscheck": self.action_syscheck, "cios": self.action_cios,
-                "update": self.action_update, "themes": self.action_themes, "riivo": self.action_riivo,
-                "hackmii": self.action_hackmii, "hacks": self.action_hacks, "bootmii": self.action_bootmii,
+                "update": self.action_update, "themes": self.action_themes,
+                "hacks": self.action_hacks, "bootmii": self.action_bootmii,
                 "nandsave": self.action_nandsave, "nandkit": self.action_nandkit}
 
     @work(exclusive=True, group="sys")
@@ -197,10 +197,6 @@ class SystemPane(Pane):
             self.rapp.show_guide("update-hbc")
             await self.message("Ready", "The HackMii installer is on the drive. Follow the steps in the guide.")
 
-    @work(exclusive=True, group="sys")
-    async def action_hackmii(self) -> None:
-        await self._hackmii()
-
     async def _hacks(self) -> None:
         lay = self.need_drive()
         if lay is None:
@@ -309,28 +305,6 @@ class SystemPane(Pane):
         if fixes:
             self.rapp.show_guide(SYSCHECK_FIX_GUIDE[fixes[0]])
 
-    async def _remove_mod(self, lay: DriveLayout, mods: list[Any]) -> None:
-        """Pick one of the mods ReWii installed and take its files off the drive."""
-        from ...core import riivolution as RV
-        from ..widgets import ChoiceForm
-        if not mods:
-            await self.message("Nothing to remove", "None of the mods on the drive were installed by ReWii, so "
-                               "ReWii doesn't know which files belong to them. Remove those by hand "
-                               "(riivolution/ on the drive).")
-            return
-        res = await self.app.push_screen_wait(ChoiceForm(
-            "Remove a mod", "Only the mod's own files are removed; files other mods use stay.",
-            [("mod", "Mod", [(m.name, m.name) for m in mods], mods[0].name)]))
-        if not res or not res.get("mod"):
-            return
-        name = res["mod"]
-        if not await self.confirm("Remove mod", f"Remove {name} from the drive?", danger=True,
-                                  yes="Remove"):
-            return
-        removed = await self.bg("Removing the mod", lambda: RV.remove_mod(lay, name))
-        if removed is not FAILED:
-            await self.message("Mod removed", f"{name}: {len(removed)} file(s) removed from the drive.")
-
     # ------------------------------------------------------------------ themes / mods
     @work(exclusive=True, group="sys")
     async def action_themes(self) -> None:
@@ -366,38 +340,3 @@ class SystemPane(Pane):
                            "(install it from Homebrew) → pick the theme."
                            + (f"\n\nImportant:{notes}" if notes else ""))
 
-    @work(exclusive=True, group="sys")
-    async def action_riivo(self) -> None:
-        lay = self.need_drive()
-        if lay is None:
-            return
-        from ...core import riivolution as RV
-        mods = await self.bg("Reading the mods on the drive", lambda: RV.list_installed_mods(lay))
-        if mods is FAILED:
-            return
-        if mods:
-            rows = "\n".join(f"  {m.name}" + (f"   ({', '.join(m.games)})" if m.games else "")
-                             + ("" if m.managed else "   - not installed by ReWii") for m in mods)
-            ch = await self.choose("Riivolution mods", f"Mods on the drive:\n{rows}",
-                                   a="Add a mod…", b="Remove a mod…")
-            if ch is None:
-                return
-            if ch == "b":
-                await self._remove_mod(lay, [m for m in mods if m.managed])
-                return
-        picked = await self.pick("Choose a Riivolution mod (.zip file, or its folder)", exts={".zip"}, either=True)
-        if not picked:
-            return
-        src = picked[0]
-        res = await self.job("Installing mod", lambda p, c: RV.install_mod(src, lay, settings=None),
-                             cancellable=False, quiet=True)
-        if res is FAILED:
-            return
-        body = f"{res.name}: {len(res.placed)} file(s)/folder(s) put on the drive."
-        if res.warnings:
-            body += "\n\nCheck these:\n" + "\n".join(f"• {w}" for w in res.warnings)
-        if res.library_copy:
-            body += f"\n\nA copy is kept in {res.library_copy}."
-        body += ("\n\nInstall the Riivolution app (Homebrew), insert the game disc, start Riivolution "
-                 "and enable the mod.")
-        await self.message("Mod installed", body, error=bool(res.warnings))

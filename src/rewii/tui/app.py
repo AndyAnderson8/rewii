@@ -28,6 +28,7 @@ SECTIONS = [
     ("home", "Home"),
     ("drive", "Drive"),
     ("games", "Games"),
+    ("mods", "Cheats & mods"),
     ("homebrew", "Homebrew"),
     ("saves", "Saves"),
     ("backups", "Drive backup"),
@@ -38,9 +39,9 @@ SECTIONS = [
 
 
 def _make_pane(key: str) -> Pane:
-    from .panes import backups, drive, games, guides, home, homebrew, saves, settings, system
+    from .panes import backups, drive, games, guides, home, homebrew, mods, saves, settings, system
     return {
-        "home": home.HomePane, "drive": drive.DrivePane, "games": games.GamesPane,
+        "home": home.HomePane, "drive": drive.DrivePane, "games": games.GamesPane, "mods": mods.ModsPane,
         "homebrew": homebrew.HomebrewPane,
         "saves": saves.SavesPane, "backups": backups.BackupsPane, "system": system.SystemPane,
         "guides": guides.GuidesPane, "settings": settings.SettingsPane,

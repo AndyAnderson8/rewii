@@ -159,6 +159,12 @@ class Drive:
         return self.media_removable and self.size <= 512 * 1000 ** 3
 
     @property
+    def looks_like_card(self) -> bool:
+        """An SD/memory card (in a reader), rather than a USB stick."""
+        return self.bus.upper() in ("SD", "MMC") or bool(re.search(
+            r"\bsd\b|sdxc|sdhc|card reader|cardreader|\breader\b|microsd|mmc", self.model or "", re.I))
+
+    @property
     def display_name(self) -> str:
         """Short human-readable name, e.g. ``SanDisk Ultra 64.0 GB (E:)``."""
         name = self.model or self.label or self.device

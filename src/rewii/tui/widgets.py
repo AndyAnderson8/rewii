@@ -166,6 +166,7 @@ class MarkTable(DataTable):
         meta = event.style.meta
         if self._mark_col is not None and meta.get("column") == 0 and not meta.get("out_of_bounds"):
             event.stop()
+            event.prevent_default()           # the stock handler would also run and select the row
             row = meta.get("row")
             if row == -1:                       # the header's checkbox
                 self.toggle_all()
@@ -174,6 +175,16 @@ class MarkTable(DataTable):
                 key = self.current_key()
                 if key is not None:
                     self.toggle(key)
+            return
+        row = meta.get("row")
+        if self.cursor_type == "row" and isinstance(row, int) and 0 <= row < self.row_count:
+            # one click on a row opens it - always (the stock table only does that when the
+            # mouse happened to hover the row first, so it felt random)
+            event.stop()
+            event.prevent_default()
+            self.move_cursor(row=row)
+            self.post_message(DataTable.RowSelected(self, self.cursor_row,
+                                                    self.coordinate_to_cell_key(self.cursor_coordinate).row_key))
             return
         await super()._on_click(event)
 
