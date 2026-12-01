@@ -303,3 +303,17 @@ def test_a_path_under_an_automount_is_described_by_the_real_filesystem(monkeypat
         Part("/dev/root", "/", "ext4", ""), Part("systemd-1", here, "autofs", ""), Part("//nas/share", here, "cifs", "")])
     d = DR.drive_for_path(tmp_path, drives=[])
     assert d is not None and d.device == "//nas/share"
+
+
+def test_drive_history_is_plain_text_kept_small_and_never_fails(tmp_path, monkeypatch):
+    from rewii.core import layout as L
+    lay = DriveLayout(tmp_path / "usb")
+    lay.note_history("nothing: the drive isn't there")             # no error, and nothing created
+    assert not (tmp_path / "usb").exists()
+    lay.root.mkdir()
+    monkeypatch.setattr(L, "HISTORY_MAX_BYTES", 2000)
+    for i in range(100):
+        lay.note_history(f"Adding game {i}\n(two lines)")
+    lines = lay.history.read_text().splitlines()
+    assert len(lay.history.read_bytes()) <= 2000 and lines[-1].endswith("Adding game 99 (two lines)")
+    assert all("  ReWii " in x for x in lines)                    # whole lines only, after trimming

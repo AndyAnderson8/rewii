@@ -25,7 +25,12 @@ to be simpler. Everything below is compared with 0.1.0.
 - Setting up a drive also puts the files the d2x cIOS installer needs on it (the d2xl
   installer on a Wii mini), so the Wii is ready for the cIOS step.
 - Click a column header to sort any list by it (again to reverse); sizes sort as sizes.
-- Homebrew has a "Recommended" column and a "Recommended apps" category.
+- The apps a ReWii drive uses ("core" apps) are shown in their own colour, with a legend, in
+  Homebrew and in the app checklist, which also says which apps are already on the drive and
+  ticks only the missing core ones. A "Core apps" category lists just them.
+- ReWii keeps a plain-text history of what it did to a drive in `rewii/history.log` on the
+  drive (with the version and time), notes in `rewii/drive.json` which version set the drive
+  up and last used it, and its own log on the computer is kept to a few MB.
 - ReWii has an icon, and names its window "ReWii".
 
 ### Changed
@@ -59,7 +64,7 @@ to be simpler. Everything below is compared with 0.1.0.
   cIOS installer; Priiloader, WiiXplorer and CleanRip are optional.
 - WiiWare and Virtual Console WADs no longer get a "not properly signed" warning (that is
   normal for them); a WAD's details say how it is signed.
-- The title bar shows "ReWii" and the drive; the version is on Home and in Settings.
+- The title bar shows the version and the drive ("ReWii v0.2.0 — Drive E:\"); the window is named "ReWii".
   One plain button style everywhere, and shorter text at first glance.
 - Command line: `rewii games add` and `rewii channel` need `--drive` (or `--out` for
   channels); `rewii setup` takes `--console`, `--all` or `--apps`.
@@ -80,6 +85,14 @@ to be simpler. Everything below is compared with 0.1.0.
   channel launch screen, and the Korean-console setting.
 
 ### Fixed
+- Clicking a column header sorted the list but clicking it again didn't reverse it (every
+  click was handled twice), and some columns, like Cheats' On/Off, seemed not to sort at all.
+- The drive check was always about the drive in use, even with another drive highlighted,
+  without saying which drive it meant. It now checks the drive you highlight, names it, and
+  says whether it is the drive in use; fixing something on another drive asks to use it first.
+- Settings' dropdowns and switch were three lines tall; each setting is one line now.
+- A game's details show its information with one row of buttons (Cheats…, Saves, Close),
+  instead of button-like lines that read as labels. Mods made for the game are listed.
 - Starting another action while games were being copied could cancel ReWii's wait for
   the copy: it carried on untracked, a second job could then write to the drive at the
   same time, and the first never reported what it did. A second action is now refused

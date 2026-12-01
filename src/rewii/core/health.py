@@ -211,7 +211,7 @@ def check_apps(layout: DriveLayout) -> list[Finding]:
     missing = [i for i in starter_kit("", "essential") if i.folder.lower() not in present]
     if missing:
         out.append(Finding("missing_apps", WARN if any(i.required for i in missing) else INFO,
-                           f"Recommended apps not installed: {', '.join(i.title for i in missing)}.",
+                           f"Core apps not installed: {', '.join(i.title for i in missing)}.",
                            Fix.INSTALL_STARTER_APPS,
                            data={"missing": [i.folder.lower() for i in missing]}))
     return out

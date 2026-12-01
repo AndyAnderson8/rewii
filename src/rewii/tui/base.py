@@ -20,7 +20,7 @@ from ..core.fileops import explain_os_error
 from ..core.findings import Severity
 from ..core.layout import DriveLayout
 from ..core.progress import Cancelled
-from .widgets import Checklist, Choice, Confirm, JobFailed, MarkTable, Message, Options, PickPath
+from .widgets import Checklist, Choice, Confirm, Details, JobFailed, MarkTable, Message, Options, PickPath
 
 if TYPE_CHECKING:
     from .app import ReWiiApp
@@ -115,8 +115,7 @@ class Pane(Vertical):
     Pane .hint { color: $text-muted; margin-bottom: 1; }
     Pane .toolbar { height: auto; margin-bottom: 1; }
     Pane .toolbar Button { margin-right: 1; }      /* the one-line button look itself: App.CSS */
-    Pane .toolbar Select { width: 30; margin-right: 1; height: auto; }
-    Pane .toolbar Select > SelectCurrent { border: none; height: 1; padding: 0 1; }
+    Pane .toolbar Select { width: 30; margin-right: 1; }      /* compact=True: one line */
     Pane .toolbar Input { height: 1; border: none; width: 30; margin-right: 1; }
     Pane DataTable { height: 1fr; }
     Pane .selcount { height: 1; width: 1fr; color: $text-muted; content-align: right middle; }
@@ -274,10 +273,11 @@ class Pane(Vertical):
         """One of several answers (``(key, button, explanation)`` each), or None if cancelled."""
         return await self.app.push_screen_wait(Options(title, body, options, cancel))
 
-    async def checklist(self, title: str, body: str, items: Sequence[tuple[str, str, str, bool]],
-                        yes: str = "Continue") -> Optional[list[str]]:
-        """Ticked keys of ``(key, label, explanation, ticked)`` items, or None if cancelled."""
-        return await self.app.push_screen_wait(Checklist(title, body, items, yes))
+    async def checklist(self, title: str, body: str, items: Sequence[tuple[str, Any, str, bool]],
+                        yes: str = "Continue", **kw: Any) -> Optional[list[str]]:
+        """Ticked keys of ``(key, label, explanation, ticked)`` items, or None if cancelled
+        (``columns`` / ``legend``: see :class:`Checklist`)."""
+        return await self.app.push_screen_wait(Checklist(title, body, items, yes, **kw))
 
     async def ensure_console(self, why: str) -> bool:
         """Make sure the console type is known, asking (and saving) it if not.
@@ -296,6 +296,11 @@ class Pane(Vertical):
         self.settings.console_type = ct
         self.rapp.save_settings()
         return True
+
+    async def details(self, title: str, body: str, actions: Sequence[tuple[str, str, str]] = (),
+                      error: bool = False) -> Optional[str]:
+        """One item's details with its own action buttons; the chosen action's key, or None."""
+        return await self.app.push_screen_wait(Details(title, body, actions, error))
 
     async def message(self, title: str, body: str, error: bool = False) -> None:
         await self.app.push_screen_wait(Message(title, body, error))
@@ -333,7 +338,14 @@ class Pane(Vertical):
             return FAILED
         # shielded: if this action is cancelled while it waits, the job itself carries on to
         # its end (and the bar stays busy until then) instead of being left half-tracked
+        log.info("job started: %s", title)
         res = await asyncio.shield(bar.run(title, fn, cancellable))
+        outcome = ("failed: " + str(res)) if isinstance(res, JobFailed) else (
+            "cancelled" if isinstance(res, Cancelled) else "done")
+        log.info("job %s: %s", outcome, title)
+        lay = self.rapp.drive_layout
+        if lay is not None:                     # the drive's own record of what was done to it
+            await asyncio.to_thread(lay.note_history, f"{title}: {outcome}")
         if not self.is_attached:
             # the app closed while the job ran: stop the action quietly instead of carrying on
             # with a section that is gone
