@@ -10,19 +10,15 @@ from textual.containers import Horizontal
 from textual.widgets import Button, DataTable, Input, Label, Select, Static, Tab, Tabs
 
 from ...core import osc
+from ...core.layout import DriveLayout
 from ...core.progress import UNIT_STEPS, Cancelled, Reporter
-from ..base import FAILED, Pane, titles
-from ..widgets import MarkTable, human_size, set_count_label
-
+from ..base import FAILED, Pane, action, titles
+from ..widgets import MarkTable, human_size
 
 REC = "__recommended__"      # the "★ Recommended" category: what ReWii suggests for every Wii
 
 
 class HomebrewPane(Pane):
-    DEFAULT_CSS = """
-    HomebrewPane #show { margin-bottom: 1; }
-    """
-
     def __init__(self, **kw: Any) -> None:
         super().__init__(**kw)
         self.apps: list[osc.App] = []
@@ -31,9 +27,7 @@ class HomebrewPane(Pane):
         self.text = ""
         self.cat: Optional[str] = None
         self.only_installed = True
-        self._tab_chosen = False
-        self._loaded = False
-        self._auto_tab: Optional[str] = None
+        self._start_tab_for: Any = object()      # the drive the opening tab was last chosen for (none yet)
         self._cats: list[str] = []
 
     @property
@@ -73,29 +67,33 @@ class HomebrewPane(Pane):
     def reload(self) -> None:
         self._load(False)
 
+    def refresh_data(self) -> None:
+        self._load(True)             # F5: fetch the shop's list again, not just the cached copy
+
     @work(thread=True, exclusive=True, group="hb-load")
     def _load(self, refresh: bool) -> None:
+        self.scan("Reading the apps", lambda lay: self._read(lay, refresh), lambda found: self._set(*found))
+
+    @staticmethod
+    def _read(lay: Optional[DriveLayout], refresh: bool
+              ) -> tuple[list[osc.App], dict[str, osc.InstalledApp], dict[str, osc.App], str]:
+        """The shop's apps, what is on the drive, which of those have updates, and why the
+        shop couldn't be reached ("" if it could). Runs in the scan thread."""
         err = ""
         try:
-            try:
-                apps = osc.fetch_index(refresh)
-            except Exception as e:  # noqa: BLE001 - offline: show what is installed anyway
-                apps, err = [], str(e) or type(e).__name__
-            lay = self.layout_
-            inst = osc.installed_apps(lay) if lay else []
-            installed: dict[str, osc.InstalledApp] = {}
-            for i in inst:
-                a = osc.match_app(i, apps)
-                key = a.slug if a else "dir:" + i.folder
-                # a misplaced (nested) copy never hides the real install of the same app
-                if key in installed and (i.nested or not installed[key].nested):
-                    key = "dir:" + str(i.path)
-                installed[key] = i
-            updates = {a.slug: a for a in osc.update_available(inst, apps).values()}
-        except Exception as e:  # noqa: BLE001 - an unreadable drive must not close the app
-            self.scan_failed("Reading the apps", e)
-            return
-        self.from_thread(self._set, apps, installed, updates, err)
+            apps = osc.fetch_index(refresh)
+        except Exception as e:  # noqa: BLE001 - offline: show what is installed anyway
+            apps, err = [], str(e) or type(e).__name__
+        inst = osc.installed_apps(lay) if lay is not None else []
+        installed: dict[str, osc.InstalledApp] = {}
+        for i in inst:
+            a = osc.match_app(i, apps)
+            key = a.slug if a else "dir:" + i.folder
+            # a misplaced (nested) copy never hides the real install of the same app
+            if key in installed and (i.nested or not installed[key].nested):
+                key = "dir:" + str(i.path)
+            installed[key] = i
+        return apps, installed, {a.slug: a for a in osc.update_available(inst, apps).values()}, err
 
     def _set(self, apps: list[osc.App], installed: dict[str, osc.InstalledApp],
              updates: dict[str, osc.App], err: str) -> None:
@@ -112,15 +110,13 @@ class HomebrewPane(Pane):
                     self.cat = None
         if err:
             self.app.notify(f"Couldn't load the app list: {err}", severity="error")
-        if not self._tab_chosen:
-            # start on the drive's apps, or on the shop when there are none yet
-            want = "inst" if installed else "all"
-            self.only_installed = want == "inst"
-            tabs = self.query_one("#show", Tabs)
-            if tabs.active != want:
-                self._auto_tab = want
-                tabs.active = want
-        self._loaded = True
+        drive = self.layout_.root if self.layout_ else None
+        if drive != self._start_tab_for:
+            # once per drive: open on its apps, or on the shop when it has none yet. After
+            # that the tab is the user's choice (installing something must not switch it).
+            self._start_tab_for = drive
+            self.query_one("#show", Tabs).active = "inst" if installed else "all"
+            self.only_installed = bool(installed)
         self._fill()
 
     def _platform(self) -> str:
@@ -154,38 +150,33 @@ class HomebrewPane(Pane):
         self.query_one("#summary", Static).update(
             f"{len(self.apps)} apps available · {len(self.installed)} installed" +
             (f" · {n_up} update(s)" if n_up else "") + ("" if self.layout_ else " · no drive selected") + empty)
-        self._sync_buttons()
-
-    def _refilter(self) -> None:
-        self.table.clear_marks()       # ticks never apply to rows you can no longer see
-        self._fill()
 
     @on(Input.Changed, "#q")
     def _q(self, ev: Input.Changed) -> None:
         if ev.value != self.text:
             self.text = ev.value
-            self._refilter()
+            self._fill()          # filling drops the ticks of rows no longer shown
 
     @on(Select.Changed, "#cat")
     def _c(self, ev: Select.Changed) -> None:
         new = str(ev.value) if isinstance(ev.value, str) and ev.value else None
         if new != self.cat:
             self.cat = new
-            self._refilter()
+            self._fill()          # filling drops the ticks of rows no longer shown
 
     @on(Tabs.TabActivated, "#show")
     def _s(self, ev: Tabs.TabActivated) -> None:
         new = ev.tab.id == "inst"
-        if self._loaded and ev.tab.id != self._auto_tab:
-            self._tab_chosen = True           # the user picked it: keep it from now on
-        self._auto_tab = None
         if new != self.only_installed:
             self.only_installed = new
-            self._refilter()
+            self._fill()          # filling drops the ticks of rows no longer shown
 
     @on(MarkTable.MarksChanged)
     def _marks(self) -> None:
-        self._sync_buttons()
+        """Each button is on only while some ticked app is one it would act on."""
+        for bid, on_ in (("install", self._to_install()), ("update", self._to_update()),
+                         ("remove", self._to_remove()), ("updall", self.updates)):
+            self.query_one(f"#{bid}", Button).disabled = not on_
 
     def _to_install(self) -> list[osc.App]:
         return [a for a in self._sel_apps() if a.slug not in self.installed]
@@ -196,26 +187,20 @@ class HomebrewPane(Pane):
     def _to_remove(self) -> list[osc.InstalledApp]:
         return [self.installed[k] for k in self.table.selected_keys() if k in self.installed]
 
-    def _sync_buttons(self) -> None:
-        """Each button says how many of the ticked apps it would act on."""
-        for bid, word, n in (("install", "Install", len(self._to_install())),
-                             ("update", "Update", len(self._to_update())),
-                             ("remove", "Uninstall", len(self._to_remove())),
-                             ("updall", "Update all", len(self.updates))):
-            set_count_label(self.query_one(f"#{bid}", Button), word, n)
-
     def _sel_apps(self) -> list[osc.App]:
         return [a for a in (osc.find_app(self.apps, k) for k in self.table.selected_keys()) if a]
 
-    def _cur_app(self) -> Optional[osc.App]:
-        k = self.table.current_key()
-        return osc.find_app(self.apps, k) if k else None
-
-
-    @work(exclusive=True, group="hb")
+    @action("hb-view")              # alongside a running install: looking never waits
     async def action_details(self, key: str) -> None:
         a = osc.find_app(self.apps, key)
         if a is None:
+            i = self.installed.get(key)        # an app on the drive that isn't from the shop
+            if i is not None:
+                await self.message(i.display_name, (i.short_description + "\n\n" if i.short_description else "")
+                                   + f"Version {i.version or '?'}" + (f" by {i.coder}" if i.coder else "")
+                                   + f"\nFolder: {i.path.name}\n\n"
+                                   + ("A misplaced copy - the Drive section's check can move it into place."
+                                      if i.nested else "Not from the Open Shop Channel, so ReWii can't update it."))
             return
         inst = self.installed.get(a.slug)
         body = (f"{a.description_short}\n\n{a.description_long[:1500]}\n\n"
@@ -255,11 +240,11 @@ class HomebrewPane(Pane):
         self.app.notify(f"Installed {len(ok)} app(s)")
         self._load(False)
 
-    @work(exclusive=True, group="hb")
+    @action("hb")
     async def action_install(self) -> None:
         await self._confirm_install(self._to_install(), "Install")
 
-    @work(exclusive=True, group="hb")
+    @action("hb")
     async def action_update(self) -> None:
         await self._confirm_install(self._to_update(), "Update")
 
@@ -285,7 +270,7 @@ class HomebrewPane(Pane):
             return
         await self._install(apps)
 
-    @work(exclusive=True, group="hb")
+    @action("hb")
     async def action_updall(self) -> None:
         if not self.updates:
             self.app.notify("Everything is up to date")
@@ -296,7 +281,7 @@ class HomebrewPane(Pane):
         if await self.confirm("Update all", "Update these apps on the drive:\n\n" + titles(lines), yes="Update"):
             await self._install(ups)
 
-    @work(exclusive=True, group="hb")
+    @action("hb")
     async def action_remove(self) -> None:
         layout = self.need_drive()
         if layout is None:

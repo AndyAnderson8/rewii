@@ -177,6 +177,15 @@ class CoverReport:
         return self.count(MISSING)
 
 
+def error_note(report: CoverReport) -> str:
+    """One line for the user about the covers that couldn't be downloaded (not the ones
+    GameTDB simply doesn't have)."""
+    n = len(report.errors)
+    why = next(iter(report.errors.values()), "")
+    return (f"{n} cover(s) couldn't be downloaded: {why} "
+            "The drive check offers to get missing covers later.") if n else ""
+
+
 def _targets(layout: DriveLayout, game_id: str, kind: str, gx: bool, wiiflow: bool) -> list[Path]:
     out: list[Path] = []
     if gx:

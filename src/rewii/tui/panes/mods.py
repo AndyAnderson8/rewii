@@ -1,7 +1,7 @@
 """Cheats (codes for the games on the drive) and Mods (Riivolution) - two sections."""
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Optional
 from collections.abc import Callable
 
 from textual import on, work
@@ -11,52 +11,9 @@ from rich.text import Text
 from textual.widgets import Button, DataTable, Label, Static
 
 from ...core import games as G
-from ..base import FAILED, Pane, titles
-from ..widgets import MarkTable, set_count_label
-
-
-class _Common(Pane):
-    """What the Cheats and Mods sections share: the games and mods on the drive."""
-
-    def __init__(self, **kw: Any) -> None:
-        super().__init__(**kw)
-        self.games: list[G.Game] = []
-        self.cheats_on: set[str] = set()
-        self.mods: list[Any] = []
-
-    def reload(self) -> None:
-        self._scan()
-
-    @work(thread=True, exclusive=True, group="mods-scan")
-    def _scan(self) -> None:
-        from ...core import cheats
-        from ...core import riivolution as RV
-        games: list[G.Game] = []
-        on: set[str] = set()
-        mods: list[Any] = []
-        try:
-            lay = self.layout_
-            if lay is not None and lay.connected():
-                games = [g for g in G.scan_drive(lay, self.rapp.title_lookup) if g.disc_number == 0]
-                on = {g.game_id for g in games if cheats.gct_path(lay, g.game_id).is_file()}
-                mods = RV.list_installed_mods(lay)
-        except Exception as e:  # noqa: BLE001 - an unreadable drive must not close the app
-            self.scan_failed("Reading cheats and mods", e)
-            return
-        self.from_thread(self._fill, games, on, mods)
-
-    def _fill(self, games: list[G.Game], on: set[str], mods: list[Any]) -> None:
-        self.games, self.cheats_on, self.mods = games, on, mods
-        self._show()
-
-    def _show(self) -> None:
-        raise NotImplementedError
-
-    def _game(self, key: str) -> G.Game | None:
-        return next((g for g in self.games if g.key == key), None)
-
-    def _mod(self, name: str) -> Any:
-        return next((m for m in self.mods if m.name == name), None)
+from ...core.layout import DriveLayout
+from ..base import FAILED, NO_DRIVE, Pane, action, titles
+from ..widgets import MarkTable
 
 
 async def choose_cheats(pane: Pane, g: G.Game) -> bool:
@@ -67,8 +24,8 @@ async def choose_cheats(pane: Pane, g: G.Game) -> bool:
         return False
     from ...core import cheats
     from ..widgets import CheatPicker
-    cf = await pane.job(f"Getting cheats for {g.title}", lambda p, c: cheats.fetch_cheats(lay, g.game_id),
-                        cancellable=False, quiet=True)
+    # a quick download: it doesn't take the job bar, so it works while a long copy is running
+    cf = await pane.bg(f"Getting cheats for {g.title}", lambda: cheats.fetch_cheats(lay, g.game_id))
     if cf is FAILED:
         return False
     if cf is None:
@@ -104,7 +61,11 @@ async def choose_cheats(pane: Pane, g: G.Game) -> bool:
     return True
 
 
-class CheatsPane(_Common):
+class CheatsPane(Pane):
+    def __init__(self, **kw: Any) -> None:
+        super().__init__(**kw)
+        self.games: dict[str, G.Game] = {}       # by row key
+
     def compose(self) -> ComposeResult:
         yield Label("Cheats", classes="title")
         yield Static("Cheat codes for the games on the drive. Double-click a game to choose its cheats.", classes="hint")
@@ -114,27 +75,45 @@ class CheatsPane(_Common):
     def on_mount(self) -> None:
         self.query_one("#cheatlist", MarkTable).set_columns("Game", "ID", "Cheats", checkboxes=False)
 
-    def _show(self) -> None:
+    def reload(self) -> None:
+        self._scan()
+
+    @work(thread=True, exclusive=True, group="cheats-scan")
+    def _scan(self) -> None:
+        self.scan("Reading the games", self._read, lambda found: self._fill(*found))
+
+    def _read(self, lay: Optional[DriveLayout]) -> tuple[list[G.Game], set[str]]:
+        from ...core import cheats
+        if lay is None:
+            return [], set()
+        games = [g for g in G.scan_drive(lay, self.rapp.title_lookup) if g.disc_number == 0]
+        return games, {g.game_id for g in games if cheats.gct_path(lay, g.game_id).is_file()}
+
+    def _fill(self, games: list[G.Game], on: set[str]) -> None:
+        self.games = {g.key: g for g in games}
         self.query_one("#cheatlist", MarkTable).fill(
-            [(g.key, [g.title, g.game_id, Text("On", style="bold green") if g.game_id in self.cheats_on else "Off"])
-             for g in self.games])
+            [(key, [g.title, g.game_id, Text("On", style="bold green") if g.game_id in on else "Off"])
+             for key, g in self.games.items()])
         self.query_one("#summary", Static).update(
-            "No drive selected - choose one in the Drive section." if not self.layout_ else
-            f"{len(self.games)} games · cheats on for {len(self.cheats_on)}")
+            NO_DRIVE if not self.layout_ else f"{len(games)} games · cheats on for {len(on)}")
 
     @on(DataTable.RowSelected, "#cheatlist")
     def _open(self, ev: DataTable.RowSelected) -> None:
-        g = self._game(str(ev.row_key.value))
+        g = self.games.get(str(ev.row_key.value))
         if g is not None:
             self.action_choose(g)
 
-    @work(exclusive=True, group="mods")
+    @action("cheats")
     async def action_choose(self, g: G.Game) -> None:
         if await choose_cheats(self, g):
             self.reload()
 
 
-class ModsPane(_Common):
+class ModsPane(Pane):
+    def __init__(self, **kw: Any) -> None:
+        super().__init__(**kw)
+        self.mods: dict[str, Any] = {}           # by name (the row key)
+
     def compose(self) -> ComposeResult:
         yield Label("Mods", classes="title")
         yield Static("Riivolution mods (new levels, tracks…). They play from the game disc with the Riivolution app.", classes="hint")
@@ -151,23 +130,37 @@ class ModsPane(_Common):
     def button_actions(self) -> dict[str, Callable[[], Any]]:
         return {"addmod": self.action_addmod, "rmmod": self.action_rmmod}
 
-    def _show(self) -> None:
+    def reload(self) -> None:
+        self._scan()
+
+    @work(thread=True, exclusive=True, group="mods-scan")
+    def _scan(self) -> None:
+        self.scan("Reading the mods", self._read, self._fill)
+
+    @staticmethod
+    def _read(lay: Optional[DriveLayout]) -> list[Any]:
+        from ...core import riivolution as RV
+        return RV.list_installed_mods(lay) if lay is not None else []
+
+    def _fill(self, mods: list[Any]) -> None:
+        self.mods = {m.name: m for m in mods}
         self.query_one("#modlist", MarkTable).fill(
             [(m.name, [m.name, ", ".join(m.games) or "any", "ReWii" if m.managed else "you (by hand)"])
-             for m in self.mods])
+             for m in mods])
         self.query_one("#summary", Static).update(
-            "No drive selected - choose one in the Drive section." if not self.layout_ else
-            f"{len(self.mods)} mod(s) on the drive")
-        self._marks()
+            NO_DRIVE if not self.layout_ else f"{len(mods)} mod(s) on the drive")
+
+    def _ticked(self) -> list[Any]:
+        """The ticked mods that ReWii added (the ones it can remove)."""
+        keys = self.query_one("#modlist", MarkTable).selected_keys()
+        return [self.mods[k] for k in keys if k in self.mods and self.mods[k].managed]
 
     @on(MarkTable.MarksChanged)
     def _marks(self) -> None:
-        m = self.query_one("#modlist", MarkTable)
-        mods = [x for x in (self._mod(k) for k in m.selected_keys()) if x is not None]
-        set_count_label(self.query_one("#rmmod", Button), "", sum(1 for x in mods if x.managed))
+        self.query_one("#rmmod", Button).disabled = not self._ticked()
 
     # ------------------------------------------------------------------ mods
-    @work(exclusive=True, group="mods")
+    @action("mods")
     async def action_addmod(self) -> None:
         lay = self.need_drive()
         if lay is None:
@@ -189,14 +182,13 @@ class ModsPane(_Common):
                  "turn the mod on.")
         await self.message("Mod added", body, error=bool(res.warnings))
 
-    @work(exclusive=True, group="mods")
+    @action("mods")
     async def action_rmmod(self) -> None:
         lay = self.need_drive()
         if lay is None:
             return
         from ...core import riivolution as RV
-        m = self.query_one("#modlist", MarkTable)
-        mods = [x for x in (self._mod(k) for k in m.selected_keys()) if x and x.managed]
+        mods = self._ticked()
         if not mods:
             self.app.notify("Tick mods ReWii added (mods added by hand have to be removed by hand)",
                             severity="warning")
@@ -209,7 +201,7 @@ class ModsPane(_Common):
             return sum(len(RV.remove_mod(lay, x.name)) for x in mods)
 
         n = await self.bg("Removing mods", run)
-        m.clear_marks()
+        self.query_one("#modlist", MarkTable).clear_marks()
         self.reload()
         if n is not FAILED:
             self.app.notify(f"Removed {len(mods)} mod(s) ({n} files)")

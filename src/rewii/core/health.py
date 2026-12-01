@@ -21,6 +21,7 @@ from collections.abc import Callable, Iterator
 
 from .disc import GC_DRIVE_EXTS, NEEDS_CONVERSION_EXTS, WII_DRIVE_EXTS, FAT32_SPLIT, DiscError, DiscInfo, NeedsConversion, disc_info, split_parts
 from .drives import EXFAT, FAT16, FAT32, NTFS, UNKNOWN, WBFS, Drive, human_size
+from .fat32 import DEFAULT_CLUSTER as RECOMMENDED_CLUSTER
 from .fat32 import MAX_SIZE, Fat32Error, plan_fat32
 from .layout import APPS_DIR, MANAGED_TOPS, DriveLayout, game_folder_name, gc_disc_name, id_from_folder
 from .osc import starter_kit
@@ -33,7 +34,6 @@ from .errors import ReWiiError
 INFO, WARN, ERROR = Severity.INFO, Severity.WARNING, Severity.ERROR
 
 FAT32_MAX_FILE = 0xFFFFFFFF          # 4 GiB - 1
-RECOMMENDED_CLUSTER = 32768
 
 #: A line of :func:`fix`'s log that starts with this reports something that could NOT be fixed.
 NOT_FIXED = "couldn't fix:"
@@ -826,7 +826,15 @@ def split_file(path: Path | str, part_size: int = FAT32_SPLIT,
                     tmp.unlink(missing_ok=True)
                     raise
                 os.replace(tmp, dst_path)
-                src.truncate(start)
+                try:
+                    src.truncate(start)
+                except BaseException:
+                    if os.fstat(src.fileno()).st_size > start:
+                        dst_path.unlink(missing_ok=True)       # not cut: the original still has this part
+                        raise
+                    written.append(dst_path)                   # cut after all: the part is the only copy
+                    size = start
+                    raise
                 written.append(dst_path)
                 size = start
         except BaseException:

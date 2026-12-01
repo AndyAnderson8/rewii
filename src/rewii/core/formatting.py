@@ -3,10 +3,12 @@
 The flow the UI follows::
 
     plan = plan_format(drive)                 # raises FormatRefused for system disks etc.
-    show(plan.summary, plan.steps, plan.warnings)
-    if not is_admin():                         # raw disk writes need admin/root
-        run_elevated(helper_args(drive.id))    # or tell the user how to rerun
-    execute_plan(plan, confirm_token=drive.id, progress=..., cancel=...)
+    show(plan.summary, plan.warnings)
+    if is_admin() or plan.is_image:
+        execute_plan(plan, confirm_token=drive.id, progress=..., cancel=...)
+    else:                                      # raw disk writes need admin/root
+        run_format_helper(drive.id)            # ``rewii format-drive``, elevated
+    mount_volume(drive)                        # Linux: as the user, not as root
 
 ``execute_plan`` only touches a device when ``confirm_token`` equals the
 drive's id, which the UI only passes after the user typed that drive's label or size.
@@ -22,31 +24,34 @@ Per OS, after the safety checks:
 * macOS: ``diskutil unmountDisk force /dev/diskN``, write ``/dev/rdiskN``,
   ``diskutil mountDisk /dev/diskN``.
 * Linux: ``udisksctl unmount`` (falls back to ``umount``) every mounted
-  partition, write ``/dev/sdX``, ``blockdev --rereadpt`` (or ``partprobe``),
-  then try ``udisksctl mount`` so the desktop sees the drive again.
+  partition, write ``/dev/sdX``, ``blockdev --rereadpt`` (or ``partprobe``).
+  Mounting the new volume is left to the caller (:func:`mount_volume`), because
+  udisks mounts a volume for whoever asks: asked by the root helper, it would
+  belong to root and the user couldn't write to it.
 
 A drive whose ``device`` is a regular file (a disk image) is formatted
 directly with no OS steps; that's what the tests use.
 """
 from __future__ import annotations
 
+import contextlib
 import os
 import shlex
 import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Optional
 from collections.abc import Callable, Sequence
 
-from .drives import Drive, human_size, list_drives
-from .fat32 import MAX_SIZE, SECTOR, Fat32Error, FormatResult, format_fat32, normalize_label, plan_fat32
+from .drives import Drive, creationflags, human_size, list_drives, powershell_exe
+from .fat32 import DEFAULT_CLUSTER, DEFAULT_LABEL, MAX_SIZE, SECTOR, Fat32Error, FormatResult, format_fat32, normalize_label, plan_fat32
 from .progress import CancelToken, ProgressFn
 from .errors import ReWiiError
 
-DEFAULT_LABEL = "REWII"
-DEFAULT_CLUSTER = 32768
 
 
 class FormatRefused(ReWiiError):
@@ -59,11 +64,10 @@ class FormatFailed(ReWiiError):
 
 @dataclass
 class FormatStep:
-    """One step of a format, shown to the user before anything happens."""
+    """A command the OS has to run around the write (the write itself needs none)."""
 
-    kind: str                 # "unmount" | "lock" | "write" | "rescan" | "mount"
-    description: str          # plain language
-    command: Optional[list[str]] = None   # external command, if the step runs one
+    kind: str                 # "unmount" (before the write) | "rescan" | "mount" (after it)
+    command: list[str]
 
 
 @dataclass
@@ -110,11 +114,26 @@ def self_command(args: Sequence[str] = ()) -> list[str]:
     return [sys.executable, "-P", "-m", "rewii", *args]
 
 
-def helper_args(drive_id: str, label: str = DEFAULT_LABEL,
-                cluster_size: int = DEFAULT_CLUSTER) -> list[str]:
-    """Arguments for the elevated, non-interactive format helper (see report: needs CLI wiring)."""
-    return ["format-drive", "--drive-id", drive_id, "--confirm", drive_id,
+def helper_args(drive_id: str, label: str = DEFAULT_LABEL, cluster_size: int = DEFAULT_CLUSTER,
+                result_file: str | None = None) -> list[str]:
+    """Arguments for the elevated, non-interactive format helper (``rewii format-drive``).
+    With ``result_file`` (an existing file) the helper writes what happened into it."""
+    args = ["format-drive", "--drive-id", drive_id, "--confirm", drive_id,
             "--label", label, "--cluster-size", str(cluster_size)]
+    return args + (["--result-file", result_file] if result_file else [])
+
+
+def write_result(result_file: str | None, message: str) -> None:
+    """The helper's side of ``result_file``: write into the file the app made - never
+    create one, never follow a link (the helper runs as administrator)."""
+    if not result_file:
+        return
+    try:
+        fd = os.open(result_file, os.O_WRONLY | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0))
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(message)
+    except OSError:
+        pass
 
 
 def relaunch_elevated_command(args: Sequence[str] = (), platform: Optional[str] = None
@@ -129,8 +148,9 @@ def relaunch_elevated_command(args: Sequence[str] = (), platform: Optional[str] 
     * macOS: ``("osascript", ["osascript", "-e", 'do shell script "..." with
       administrator privileges'])`` - the system password dialog. There's no
       terminal, so only use it for the non-interactive helper.
-    * Linux: ``("pkexec", ["pkexec", ...])`` when pkexec exists (graphical
-      polkit prompt), else ``("sudo", ["sudo", ...])`` which needs a terminal.
+    * Linux: ``("pkexec", ["pkexec", ...])`` when pkexec exists and there is a
+      graphical session for its password dialog, else ``("sudo", ["sudo", ...])``,
+      which asks in the terminal (so the app must hand the terminal over first).
     """
     plat = platform or sys.platform
     cmd = self_command(args)
@@ -141,30 +161,47 @@ def relaunch_elevated_command(args: Sequence[str] = (), platform: Optional[str] 
         script = script.replace("\\", "\\\\").replace('"', '\\"')
         return "osascript", ["osascript", "-e",
                              f'do shell script "{script}" with administrator privileges']
-    if shutil.which("pkexec"):
-        # pkexec drops the environment; keep the display so a GUI agent can prompt
-        env = [f"{k}={os.environ[k]}" for k in ("DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY")
-               if k in os.environ]
-        return "pkexec", ["pkexec", "env", *env, *cmd]
+    # without a graphical session (ssh, a bare console) pkexec falls back to asking on the
+    # terminal - right where the app is drawing
+    if shutil.which("pkexec") and (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        return "pkexec", ["pkexec", *cmd]
     return "sudo", ["sudo", *cmd]
 
 
-def run_elevated(args: Sequence[str] = (), wait: bool = True) -> int:
-    """Run ReWii with ``args`` elevated (prompting the user) and return its exit code.
+def helper_needs_terminal() -> bool:
+    """True if the administrator password is asked for in the terminal (``sudo``), so the
+    app has to step aside while the helper runs."""
+    return relaunch_elevated_command()[0] == "sudo"
 
-    Only called by the UI. Returns -1 if the user cancelled the prompt or the
-    exit code is unknown (``wait=False``).
+
+def run_format_helper(drive_id: str, *, in_terminal: bool = False) -> tuple[int, str]:
+    """Format ``drive_id`` with administrator rights, by running ``rewii format-drive``
+    elevated (the OS asks for the password). Returns ``(exit code, what the helper
+    reported)``; a cancelled password prompt gives a non-zero code and no report.
+
+    Unless ``in_terminal`` (the caller has handed the terminal over, for ``sudo``), the
+    helper is kept off the terminal - the app is drawing there.
     """
-    method, argv = relaunch_elevated_command(args)
-    if method == "shellexecute-runas":   # pragma: no cover - Windows only
-        return _shellexecute_runas(argv, wait)
-    proc = subprocess.Popen(argv)
-    if not wait:
-        return -1
-    return proc.wait()
+    fd, result = tempfile.mkstemp(prefix="rewii-format-", suffix=".txt")
+    os.close(fd)
+    try:
+        method, argv = relaunch_elevated_command(helper_args(drive_id, result_file=result))
+        if method == "shellexecute-runas":   # pragma: no cover - Windows only
+            code = _shellexecute_runas(argv)
+        else:
+            off = None if in_terminal else subprocess.DEVNULL
+            code = subprocess.Popen(argv, stdin=off, stdout=off, stderr=off).wait()
+        try:
+            message = Path(result).read_text("utf-8", errors="replace").strip()
+        except OSError:
+            message = ""
+        return code, message
+    finally:
+        with contextlib.suppress(OSError):
+            os.unlink(result)
 
 
-def _shellexecute_runas(argv: list[str], wait: bool) -> int:  # pragma: no cover - Windows only
+def _shellexecute_runas(argv: list[str]) -> int:  # pragma: no cover - Windows only
     import ctypes
     from ctypes import wintypes
 
@@ -187,7 +224,7 @@ def _shellexecute_runas(argv: list[str], wait: bool) -> int:  # pragma: no cover
     info.nShow = 1
     if not ctypes.windll.shell32.ShellExecuteExW(ctypes.byref(info)):  # type: ignore[attr-defined]
         return -1
-    if not wait or not info.hProcess:
+    if not info.hProcess:
         return -1
     k32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
     k32.WaitForSingleObject(info.hProcess, 0xFFFFFFFF)
@@ -258,42 +295,25 @@ def plan_format(drive: Drive, label: str = DEFAULT_LABEL, cluster_size: int = DE
     steps: list[FormatStep] = []
     raw = drive.device
     if image:
-        steps.append(FormatStep("write", f"Write a new FAT32 file system to the image {drive.device}"))
         return FormatPlan(drive, plat, lab, geo.cluster_size, size, raw, steps, warnings,
                           requires_admin=False, is_image=True)
 
     if plat == "win32":
-        for v in drive.volumes:
-            steps.append(FormatStep("lock", f"Close and lock {v.mount_points[0] if v.mount_points else v.device}"))
-        steps.append(FormatStep("write", f"Write the new partition table and FAT32 to {drive.device}"))
-        steps.append(FormatStep("rescan", "Ask Windows to re-read the drive",
-                                ["powershell", "-NoProfile", "-NonInteractive", "-Command",
-                                 f"Update-Disk -Number {_win_disk_number(drive.device)}"]))
+        # (the volumes are locked and dismounted through the Windows API, see _execute_windows)
+        steps.append(FormatStep("rescan", [powershell_exe(), "-NoProfile", "-NonInteractive", "-Command",
+                                           f"Update-Disk -Number {_win_disk_number(drive.device)}"]))
     elif plat == "darwin":
-        steps.append(FormatStep("unmount", "Unmount the drive's volumes",
-                                ["diskutil", "unmountDisk", "force", drive.device]))
+        steps.append(FormatStep("unmount", ["diskutil", "unmountDisk", "force", drive.device]))
         raw = drive.device.replace("/dev/disk", "/dev/rdisk", 1)
-        steps.append(FormatStep("write", f"Write the new partition table and FAT32 to {raw}"))
-        steps.append(FormatStep("mount", "Mount the new volume", ["diskutil", "mountDisk", drive.device]))
+        steps.append(FormatStep("mount", ["diskutil", "mountDisk", drive.device]))
     else:
         for v in mounted:
-            for mp in v.mount_points:
-                if shutil.which("udisksctl"):
-                    cmd = ["udisksctl", "unmount", "--no-user-interaction", "-b", v.device]
-                else:
-                    cmd = ["umount", mp]
-                steps.append(FormatStep("unmount", f"Unmount {mp}", cmd))
-                break
-        steps.append(FormatStep("write", f"Write the new partition table and FAT32 to {drive.device}"))
-        if shutil.which("blockdev"):
-            rescan = ["blockdev", "--rereadpt", drive.device]
-        else:
-            rescan = ["partprobe", drive.device]
-        steps.append(FormatStep("rescan", "Ask Linux to re-read the partition table", rescan))
-        if shutil.which("udisksctl"):
-            steps.append(FormatStep("mount", "Mount the new volume",
-                                    ["udisksctl", "mount", "--no-user-interaction", "-b",
-                                     _linux_part1(drive.device)]))
+            if shutil.which("udisksctl"):
+                steps.append(FormatStep("unmount", ["udisksctl", "unmount", "--no-user-interaction", "-b", v.device]))
+            else:
+                steps.append(FormatStep("unmount", ["umount", v.mount_points[0]]))
+        steps.append(FormatStep("rescan", ["blockdev", "--rereadpt", drive.device] if shutil.which("blockdev")
+                                else ["partprobe", drive.device]))
     return FormatPlan(drive, plat, lab, geo.cluster_size, size, raw, steps, warnings,
                       requires_admin=True, forced=force)
 
@@ -308,14 +328,27 @@ def _linux_part1(device: str) -> str:
     return device + ("p1" if device[-1:].isdigit() else "1")
 
 
+def mount_volume(drive: Drive, *, fresh: bool = False) -> bool:
+    """Ask the desktop to mount the drive's volume for the current user (Linux with
+    udisks; elsewhere the OS does it by itself). ``fresh``: the drive has just been
+    formatted, so its volume is the first partition whatever ``drive`` still says.
+    True if a mount was made."""
+    if not sys.platform.startswith("linux") or not shutil.which("udisksctl"):
+        return False
+    part = _linux_part1(drive.device) if fresh or drive.main is None else drive.main.device
+    try:
+        return _default_run(["udisksctl", "mount", "--no-user-interaction", "-b", part]).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 # --------------------------------------------------------------------------- execution
 CommandRunner = Callable[[list[str]], subprocess.CompletedProcess[Any]]
 Lister = Callable[[], list[Drive]]
 
 
 def _default_run(cmd: list[str]) -> subprocess.CompletedProcess[Any]:
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=120, creationflags=flags)
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=120, creationflags=creationflags())
 
 
 def execute_plan(plan: FormatPlan, confirm_token: str,
@@ -358,7 +391,7 @@ def execute_plan(plan: FormatPlan, confirm_token: str,
         return _execute_windows(plan, progress, cancel, runner)
 
     for step in plan.steps:
-        if step.kind == "unmount" and step.command:
+        if step.kind == "unmount":
             try:
                 r = runner(step.command)
                 if r.returncode != 0 and step.command[0] == "udisksctl":
@@ -371,7 +404,7 @@ def execute_plan(plan: FormatPlan, confirm_token: str,
     result = _write(plan, progress, cancel)
     # The drive is formatted now; a failed rescan/mount only means "replug the drive".
     for step in plan.steps:
-        if step.kind in ("rescan", "mount") and step.command:
+        if step.kind in ("rescan", "mount"):
             try:
                 r = runner(step.command)
                 if r.returncode != 0 and step.kind == "rescan" and shutil.which("partprobe"):
@@ -394,7 +427,7 @@ def _write(plan: FormatPlan, progress: Optional[ProgressFn],
     with os.fdopen(fd, "r+b", buffering=0) as f:
         try:
             return format_fat32(f, plan.size_bytes, plan.label, plan.cluster_size, partition=True,
-                                progress=progress, cancel=cancel)
+                                progress=progress, cancel=cancel, device_size=plan.drive.size)
         except (OSError, Fat32Error) as e:
             raise FormatFailed(f"Writing to the drive failed part-way ({e}). The drive is not usable "
                                "until it is formatted again.") from e
@@ -461,7 +494,7 @@ def _execute_windows(plan: FormatPlan, progress: Optional[ProgressFn],
             ioctl(h, FSCTL_UNLOCK_VOLUME)
             k32.CloseHandle(h)
     for step in plan.steps:
-        if step.kind == "rescan" and step.command:
+        if step.kind == "rescan":
             try:
                 runner(step.command)
             except (OSError, subprocess.SubprocessError):

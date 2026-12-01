@@ -271,6 +271,18 @@ def _set_tpl(u8: bytearray, files: dict, name: str, img) -> None:
     u8[doff:doff + len(enc)] = enc
 
 
+def _utf16(text: str, max_bytes: int) -> bytes:
+    """``text`` as UTF-16-BE cut to at most ``max_bytes`` - by bytes, since a character
+    outside the basic plane (emoji...) takes four, and never through the middle of one."""
+    out = b""
+    for ch in text:
+        enc = ch.encode("utf-16-be", "replace")
+        if len(out) + len(enc) > max_bytes:
+            break
+        out += enc
+    return out
+
+
 def _set_text(u8: bytearray, files: dict, layout: str, pane: str, text: str) -> None:
     """Write ``text`` into a txt1 pane's existing buffer (never grows the layout)."""
     off, size = files[layout]
@@ -282,8 +294,7 @@ def _set_text(u8: bytearray, files: dict, layout: str, pane: str, text: str) -> 
         if kind == b"txt1" and lyt[p + 0x0C:p + 0x1C].split(b"\0")[0].decode() == pane:
             _len, maxlen = struct.unpack(">HH", lyt[p + 0x4C:p + 0x50])
             toff = struct.unpack(">I", lyt[p + 0x58:p + 0x5C])[0]
-            chars = maxlen // 2 - 1
-            enc = text[:chars].encode("utf-16-be") + b"\0\0"
+            enc = _utf16(text, maxlen - 2) + b"\0\0"
             buf = enc + bytes(maxlen - len(enc))
             a = off + p + toff
             u8[a:a + maxlen] = buf
@@ -351,7 +362,7 @@ def build_gc_banner(title: str, banner: GcBanner | None, *, publisher: str = "",
     new_icon = _imd5_wrap(bytes(raw))
 
     # --- IMET names (sizes are of the uncompressed parts and don't change)
-    name = title[:40].encode("utf-16-be")
+    name = _utf16(title, 80)
     for lang in range(10):
         a = 0x5C + lang * 84
         imet[a:a + 84] = name + bytes(84 - len(name))

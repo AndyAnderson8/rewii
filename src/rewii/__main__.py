@@ -24,10 +24,11 @@ def _app_drive(argv: list[str]) -> tuple[bool, Path | None, str]:
                             f"'rewii {rest[0]} ... --drive {value}'")
     if not value:
         return True, None, "--drive needs a path (the Wii drive's mount point / drive letter)"
-    p = Path(value).expanduser()
-    if not p.is_dir():
-        return True, None, f"the drive {p} isn't there (is it plugged in and mounted?)"
-    return True, p, ""
+    from .cli import CliError, drive_at
+    try:
+        return True, drive_at(value).root, ""
+    except CliError as e:
+        return True, None, str(e)
 
 
 def main(argv: list[str] | None = None) -> int:

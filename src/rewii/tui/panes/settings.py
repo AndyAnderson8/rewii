@@ -4,7 +4,6 @@ from __future__ import annotations
 from typing import Any
 from collections.abc import Callable
 
-from textual import work
 from textual.app import ComposeResult
 from textual.containers import Horizontal, VerticalScroll
 from textual.widgets import Button, Label, Select, Static, Switch
@@ -12,7 +11,7 @@ from textual.widgets import Button, Label, Select, Static, Switch
 from ...core.config import CONSOLE_TYPES, COVER_LANGS, FORWARDER_STYLES, REGIONS
 from ...core.console import CONSOLE_CHOICE_LABELS
 from ... import __version__
-from ..base import FAILED, Pane
+from ..base import FAILED, Pane, action
 
 CONSOLE_LABELS = CONSOLE_CHOICE_LABELS
 REGION_LABELS = {"NTSC-U": "USA, Canada, Latin America (U)", "PAL": "Europe, Australia (E)",
@@ -90,7 +89,7 @@ class SettingsPane(Pane):
             line.update(f"This is ReWii {__version__} - the newest.")
             btn.disabled = True
 
-    @work(exclusive=True, group="settings-update")
+    @action("settings-update")
     async def action_check(self) -> None:
         from ...core.update import check_for_update
         self.query_one("#upd", Static).update("Checking…")
@@ -100,7 +99,7 @@ class SettingsPane(Pane):
         self.rapp.update_info = info if info is not None and info.newer else None
         self._show_update(info)
 
-    @work(exclusive=True, group="settings-update")
+    @action("settings-update")
     async def offer_update(self, urgent: bool = False) -> None:
         """Download the new version and put it in place of this one (asks first)."""
         from ...core import update
@@ -127,24 +126,31 @@ class SettingsPane(Pane):
     def focus_main(self) -> None:
         self.query_one("#style", Select).focus()
 
-    def reload(self) -> None:
-        """Show the current settings - they can change elsewhere (the first-start question),
-        and Save must never write stale values back."""
+    def _current(self) -> dict[str, Any]:
         s = self.settings
-        self.query_one("#scrub", Switch).value = bool(s.scrub_games)
-        fixed: list[tuple[str, str, tuple[str, ...]]] = [
-            ("#style", s.forwarder_style, FORWARDER_STYLES), ("#lang", s.cover_lang, COVER_LANGS)]
-        for wid, value, allowed in fixed:
-            if value in allowed:
-                self.query_one(wid, Select).value = value
-        optional: list[tuple[str, str, tuple[str, ...]]] = [
-            ("#ctype", s.console_type, CONSOLE_TYPES), ("#region", s.console_region, REGIONS)]
-        for wid, value, allowed in optional:
-            sel = self.query_one(wid, Select)
-            if value in allowed:
-                sel.value = value
-            else:
-                sel.clear()
+        return {"#style": s.forwarder_style, "#lang": s.cover_lang, "#scrub": bool(s.scrub_games),
+                "#ctype": s.console_type, "#region": s.console_region}
+
+    def on_mount(self) -> None:
+        self._shown = self._current()      # the settings the controls were last set from
+
+    def reload(self) -> None:
+        """Bring the controls up to date with settings that changed elsewhere (the first-start
+        question sets the console) - and only those: a control you changed but haven't saved
+        yet keeps your choice when you leave the section and come back."""
+        now = self._current()
+        for wid, value in now.items():
+            if value == self._shown.get(wid):
+                continue
+            w = self.query_one(wid)
+            if isinstance(w, Switch):
+                w.value = value
+            elif isinstance(w, Select):
+                if value:
+                    w.value = value
+                else:
+                    w.clear()
+        self._shown = now
 
     @staticmethod
     def _choice(sel: Select, allowed: tuple[str, ...], blank_ok: bool = False) -> str | None:
@@ -167,5 +173,6 @@ class SettingsPane(Pane):
         s.forwarder_style, s.cover_lang = style, lang
         s.scrub_games = self.query_one("#scrub", Switch).value
         s.console_type, s.console_region = ctype, region
+        self._shown = self._current()
         if self.rapp.save_settings():
             self.app.notify("Settings saved")

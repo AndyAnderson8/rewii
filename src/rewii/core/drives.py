@@ -17,6 +17,7 @@ system/boot disk, and ``formatting`` refuses them again before writing.
 from __future__ import annotations
 
 import json
+import ntpath
 import os
 import plistlib
 import re
@@ -76,7 +77,6 @@ class Volume:
     mount_points: list[str] = field(default_factory=list)   # mount dirs or "E:\\"
     free: Optional[int] = None
     cluster_size: Optional[int] = None
-    number: int = 0                   # partition number (1-based), 0 if unknown
 
 
 @dataclass
@@ -248,7 +248,19 @@ def _lsblk_all_mounts(node: dict) -> Iterable[str]:
         yield from _lsblk_all_mounts(ch)
 
 
-def parse_lsblk(data: str | dict) -> list[Drive]:
+_MMC_EXTRA = re.compile(r"mmcblk\d+(boot\d+|rpmb)")
+
+
+def _mmc_kind(name: str) -> str:
+    """``"SD"`` for a card in a slot, ``"MMC"`` for eMMC storage soldered into the computer
+    (from sysfs; "" when it can't be told)."""
+    try:
+        return Path(f"/sys/block/{name}/device/type").read_text("ascii").strip().upper()
+    except (OSError, ValueError):
+        return ""
+
+
+def parse_lsblk(data: str | dict, mmc_kind: Callable[[str], str] = _mmc_kind) -> list[Drive]:
     """Parse ``lsblk -J -b -o LSBLK_COLUMNS`` output into Drives (type=disk only).
 
     A disk is ``is_system`` if any of its partitions (or volumes stacked on
@@ -261,23 +273,21 @@ def parse_lsblk(data: str | dict) -> list[Drive]:
         if node.get("type") != "disk":
             continue
         name = node.get("name") or ""
-        if name.startswith(("zram", "loop", "sr", "ram")):
-            continue
+        if name.startswith(("zram", "loop", "sr", "ram")) or _MMC_EXTRA.fullmatch(name):
+            continue           # ...and an eMMC's boot/RPMB areas, which are not drives
         path = node.get("path") or f"/dev/{name}"
         size = _as_int(node.get("size"))
         pt = (node.get("pttype") or "").lower()
         style = {"dos": "MBR", "gpt": "GPT"}.get(pt, "none")
         vols: list[Volume] = []
         children = [c for c in (node.get("children") or []) if c.get("type") == "part"]
-        for i, ch in enumerate(children, 1):
-            num = _as_int(re.sub(r"^.*?(\d+)$", r"\1", ch.get("name") or "")) or i
+        for ch in children:
             vols.append(Volume(
                 device=ch.get("path") or f"/dev/{ch.get('name')}",
                 size=_as_int(ch.get("size")),
                 filesystem=normalize_fs(ch.get("fstype"), ch.get("fsver")),
                 label=ch.get("label") or "",
                 mount_points=_lsblk_mounts(ch),
-                number=num,
             ))
         if not children and node.get("fstype"):
             # whole-disk filesystem ("superfloppy"), common on sticks formatted by cameras/macs
@@ -291,6 +301,9 @@ def parse_lsblk(data: str | dict) -> list[Drive]:
         serial = (node.get("serial") or "").strip()
         rm = _as_bool(node.get("rm"))
         is_usb = tran == "usb"
+        # eMMC is the internal disk of many small laptops and tablets, though the kernel
+        # calls the whole mmc family hot-pluggable: never offer it as a removable drive
+        internal_emmc = name.startswith("mmcblk") and mmc_kind(name) == "MMC"
         # "/", /boot, swap... always mean a system disk; the wider prefix rule (/home/x,
         # /var/mnt...) only applies to internal disks, since people do mount USB drives there
         system = bool(mounts & _SYSTEM_MOUNTS) or (
@@ -304,7 +317,7 @@ def parse_lsblk(data: str | dict) -> list[Drive]:
             size=size,
             model=(node.get("model") or "").strip(),
             bus=bus,
-            removable=rm or _as_bool(node.get("hotplug")) or tran == "usb",
+            removable=not internal_emmc and (rm or _as_bool(node.get("hotplug")) or is_usb),
             is_usb=is_usb,
             is_system=system,
             partition_style=style,
@@ -357,7 +370,7 @@ def parse_diskutil(list_data: bytes | str | dict,
         size = _as_int(entry.get("Size") or info.get("TotalSize") or info.get("Size"))
         vols: list[Volume] = []
         parts = entry.get("Partitions") or []
-        for i, p in enumerate(parts, 1):
+        for p in parts:
             pid = p["DeviceIdentifier"]
             pinfo = _plist(infos[pid]) if pid in infos else {}
             pcontent = p.get("Content") or pinfo.get("Content") or ""
@@ -382,7 +395,6 @@ def parse_diskutil(list_data: bytes | str | dict,
                 mount_points=[mp] if mp else [],
                 free=_as_int(free) if free is not None and mp else None,
                 cluster_size=_as_int(pinfo.get("VolumeAllocationBlockSize")) or None,
-                number=i,
             ))
             if pid in root or mp in _SYSTEM_MOUNTS:
                 root.add(ident)
@@ -411,8 +423,9 @@ def parse_diskutil(list_data: bytes | str | dict,
                  "Secure Digital": "SD", "Thunderbolt": "Thunderbolt"}.get(bus, bus),
             removable=(not internal) or removable_media or ejectable,
             is_usb=bus == "USB",
-            # Internal disks are always treated as system disks on macOS (conservative).
-            is_system=ident in root or internal,
+            # Internal disks are always treated as system disks on macOS (conservative) -
+            # except a memory card in the Mac's own card slot.
+            is_system=ident in root or (internal and not _card_in_builtin_slot(info)),
             partition_style=style,
             volumes=vols,
             serial=serial,
@@ -421,9 +434,25 @@ def parse_diskutil(list_data: bytes | str | dict,
     return drives
 
 
+def _card_in_builtin_slot(info: Mapping[str, Any]) -> bool:
+    """A memory card in a Mac's built-in SD slot: macOS calls the disk "internal", but it is
+    removable media on the Secure Digital bus - which no disk that runs the Mac ever is."""
+    return (_as_bool(info.get("Internal", False)) and _as_bool(info.get("RemovableMedia", False))
+            and info.get("BusProtocol") == "Secure Digital")
+
+
 def _list_macos(run_bytes: Callable[[Sequence[str]], bytes], include_fixed: bool) -> list[Drive]:
     args = ["diskutil", "list", "-plist"] + ([] if include_fixed else ["external"])
     lst = _plist(run_bytes(args))
+    if not include_fixed:
+        # "external" leaves out the Mac's own card slot: add the cards that are in it
+        try:
+            inner = _plist(run_bytes(["diskutil", "list", "-plist", "internal", "physical"]))
+            cards = [e for e in inner.get("AllDisksAndPartitions", []) if _card_in_builtin_slot(
+                _plist(run_bytes(["diskutil", "info", "-plist", e["DeviceIdentifier"]])))]
+            lst = {**lst, "AllDisksAndPartitions": list(lst.get("AllDisksAndPartitions", [])) + cards}
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError):
+            pass
     infos: dict[str, bytes] = {}
     for entry in lst.get("AllDisksAndPartitions", []):
         idents = [entry["DeviceIdentifier"]] + [p["DeviceIdentifier"]
@@ -451,14 +480,18 @@ def _list_macos(run_bytes: Callable[[Sequence[str]], bytes], include_fixed: bool
 
 
 # --------------------------------------------------------------------------- Windows
+# The first line makes PowerShell write UTF-8: Windows PowerShell 5.1 otherwise uses the
+# console's code page, which garbles drive names with non-English letters (and, on
+# Japanese/Chinese systems, can break the JSON so that no drive is found at all).
 WINDOWS_PS = r"""
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 $ErrorActionPreference = 'SilentlyContinue'
 $d = @(Get-Disk | Select-Object Number,FriendlyName,Model,SerialNumber,UniqueId,Size,LogicalSectorSize,
     @{n='PartitionStyle';e={[string]$_.PartitionStyle}},@{n='BusType';e={[string]$_.BusType}},
-    IsBoot,IsSystem,IsOffline,IsReadOnly,BootFromDisk)
-$p = @(Get-Partition | Select-Object DiskNumber,PartitionNumber,
-    @{n='DriveLetter';e={[string]$_.DriveLetter}},Offset,Size,MbrType,GptType,
-    IsBoot,IsSystem,IsActive,AccessPaths,@{n='Type';e={[string]$_.Type}})
+    IsBoot,IsSystem)
+$p = @(Get-Partition | Select-Object DiskNumber,
+    @{n='DriveLetter';e={[string]$_.DriveLetter}},Size,
+    IsBoot,IsSystem,AccessPaths,@{n='Type';e={[string]$_.Type}})
 $v = @(Get-Volume | Select-Object @{n='DriveLetter';e={[string]$_.DriveLetter}},
     FileSystem,FileSystemLabel,Size,SizeRemaining,UniqueId,AllocationUnitSize,
     @{n='DriveType';e={[string]$_.DriveType}})
@@ -549,8 +582,7 @@ def parse_windows(data: str | dict) -> list[Drive]:
             else:
                 device = f"\\\\.\\Harddisk{num}Partition{_as_int(p.get('PartitionNumber'))}"
             volumes.append(Volume(device=device, size=_as_int(p.get("Size")), filesystem=fs,
-                                  label=label, mount_points=mps, free=free, cluster_size=cluster,
-                                  number=_as_int(p.get("PartitionNumber"))))
+                                  label=label, mount_points=mps, free=free, cluster_size=cluster))
         serial = str(d.get("SerialNumber") or "").strip()
         model = str(d.get("FriendlyName") or d.get("Model") or "").strip()
         drives.append(Drive(
@@ -571,28 +603,37 @@ def parse_windows(data: str | dict) -> list[Drive]:
     return drives
 
 
+def powershell_exe() -> str:
+    """Windows' own PowerShell by its full path. A bare ``powershell`` would be looked up in
+    the program's folder and the current folder first - where a planted ``powershell.exe``
+    (in Downloads, say) would be run instead, in the format helper even as administrator."""
+    return ntpath.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0",
+                       "powershell.exe")
+
+
 def _list_windows(run: Runner) -> list[Drive]:
-    out = run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+    out = run([powershell_exe(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                "-Command", WINDOWS_PS])
     return parse_windows(out)
 
 
 # --------------------------------------------------------------------------- live helpers
-def _creationflags() -> int:
-    return getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+def creationflags() -> int:
+    """``subprocess`` flags so that a command-line tool doesn't flash a console window (Windows)."""
+    return getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if sys.platform == "win32" else 0
 
 
 def run_text(args: Sequence[str], timeout: float = 30) -> str:
     """Run a tool and return stdout as text (no console window on Windows)."""
     return subprocess.run(list(args), capture_output=True, text=True, check=True,
-                          timeout=timeout, creationflags=_creationflags(),
+                          timeout=timeout, creationflags=creationflags(),
                           encoding="utf-8", errors="replace").stdout
 
 
 def run_bytes(args: Sequence[str], timeout: float = 30) -> bytes:
     """Run a tool and return stdout as bytes."""
     return subprocess.run(list(args), capture_output=True, check=True, timeout=timeout,
-                          creationflags=_creationflags()).stdout
+                          creationflags=creationflags()).stdout
 
 
 def read_first_sector(device: str) -> bytes | None:
@@ -714,7 +755,7 @@ def drive_for_path(path: str | os.PathLike[str], drives: Optional[list[Drive]] =
 
 def _drive_from_psutil(target: str) -> Optional[Drive]:
     try:
-        parts = psutil.disk_partitions(all=False)
+        parts = psutil.disk_partitions(all=True)     # all: network shares, tmpfs and FUSE mounts too
     except OSError:
         return None
     best = None

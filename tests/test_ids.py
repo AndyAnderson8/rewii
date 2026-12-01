@@ -78,3 +78,9 @@ def test_channel_ids_are_upper_case_and_a_bad_registry_entry_is_dropped(tmp_path
     r = CH.ChannelIdRegistry(reg)
     assert r.ids == {"RMCE01": "UMCE"}
     assert r.assign("Rabc01") == "UABC"                      # the unusable stored ID is replaced
+
+
+def test_the_last_bracketed_id_wins():
+    from rewii.core import ids
+    assert ids.id_in_brackets("Mario Kart Wii [Europe] [RMCE01]") == "RMCE01"
+    assert ids.id_in_brackets("Mario Kart Wii [RMCE01]") == "RMCE01" and ids.id_in_brackets("No ID") is None

@@ -11,7 +11,7 @@ from textual.containers import Grid, Vertical
 from textual.widgets import Button, Label, Static
 
 from ...core import backup as BK
-from ..base import FAILED, Pane
+from ..base import FAILED, Pane, action
 from ..widgets import human_size
 
 
@@ -76,7 +76,7 @@ class BackupsPane(Pane):
         self.rapp.save_settings()
         self.reload()
 
-    @work(exclusive=True, group="bk")
+    @action("bk")
     async def action_snap(self) -> None:
         lay = self.need_drive()
         if lay is None:
@@ -100,7 +100,7 @@ class BackupsPane(Pane):
         await self.message("Backed up", f"{len(res.files)} files ({human_size(res.size)}) in\n\n  {res.dir}\n\n"
                            "Backing up into the same folder again only copies what changed.")
 
-    @work(exclusive=True, group="bk")
+    @action("bk")
     async def action_restore(self) -> None:
         lay = self.need_drive()
         if lay is None:

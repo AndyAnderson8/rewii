@@ -1,5 +1,5 @@
-"""Reusable dialogs and widgets: confirm, either/or choice, pick-one options, checklist, message, job progress (with
-cancel), file/folder picker, text prompt, and the markable table the list panes share."""
+"""Reusable dialogs and widgets: confirm, either/or choice, pick-one options, checklist, message, the job
+bar (progress with cancel), the file/folder picker, the cheat picker, and the tickable table the lists share."""
 from __future__ import annotations
 
 import asyncio
@@ -10,12 +10,13 @@ import sys
 import threading
 import traceback
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Generic, Optional, TypeVar
 from collections.abc import Callable, Iterable, Sequence
 
 from rich.text import Text
 from textual import events, on
 from textual.app import ComposeResult
+from textual.await_complete import AwaitComplete
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.message import Message as TMessage
@@ -23,6 +24,7 @@ from textual.screen import ModalScreen
 from textual.widgets import (Button, DataTable, Input, Label, ProgressBar,
                              Static)
 
+from ..core.fileops import user_path
 from ..core.drives import human_size  # noqa: F401 - the one human_size; panes import it from here
 from ..core.progress import UNIT_BYTES, Cancelled, CancelToken, ProgressEvent
 
@@ -40,24 +42,19 @@ def cursor_key(table: DataTable) -> Optional[str]:
 CHECKED, UNCHECKED = "[✓]", "[ ]"
 
 
-def set_count_label(button: Button, word: str, n: int) -> None:
-    """Grey a button out while none of the ticked items is something it acts on. (The
-    number ticked is shown once, above the list - see ``Pane`` and ``#<list>-count``.)"""
-    button.disabled = not n
-
-
 class MarkTable(DataTable):
     """A row table with a checkbox in front of every row, like a file explorer.
 
     Only the checkbox selects: click it (or press Space on a row). The checkbox in the
-    header ticks or unticks every row shown. Clicking anywhere else on a row (or Enter)
-    just highlights it and posts ``RowSelected`` - the panes show its details.
-    ``selected_keys()`` - what the buttons act on - is the ticked rows that are
-    *currently shown*, in the order shown; rows hidden by a filter are never part of it.
-    A :class:`MarkTable.MarksChanged` message is posted whenever the ticks change.
-    A double-click on a row (or Enter) opens it (``RowSelected``) - the panes show its
-    details; a single click only highlights it. With ``open_on_click`` a single click
-    opens it too, as in the file picker.
+    header ticks or unticks every row shown. ``selected_keys()`` - what the buttons act
+    on - is the ticked rows that are *currently shown*, in the order shown; rows hidden
+    by a filter are never part of it. A :class:`MarkTable.MarksChanged` message is posted
+    whenever the ticks change, and after every :meth:`fill` (so buttons that depend on
+    the ticks are always put right).
+
+    A single click on a row only highlights it; a double-click (or Enter) opens it
+    (``RowSelected`` - the panes show its details). With ``open_on_click`` a single click
+    opens it too, as in the file picker. Clicking a column header sorts by it.
     """
 
     BINDINGS = [Binding("space", "toggle_mark", "Tick")]
@@ -103,7 +100,6 @@ class MarkTable(DataTable):
         same row where possible. Ticks on rows that are no longer shown are dropped.
         Rows in ``boxless`` get no checkbox and can't be ticked."""
         keep, keep_row = self.current_key(), self.cursor_row
-        before = set(self.marked)
         self.boxless = set(boxless)
         self.clear()
         keys: list[str] = []
@@ -120,31 +116,30 @@ class MarkTable(DataTable):
         self._apply_sort()
         self.marked &= set(keys)
         if keys:
-            self.move_cursor(row=keys.index(keep) if keep in keys else min(keep_row, len(keys) - 1))
-        self._marks_changed(before)
+            shown = self.row_keys()            # after sorting: not the order the rows came in
+            self.move_cursor(row=shown.index(keep) if keep in shown else min(keep_row, len(shown) - 1))
+        self._marks_changed()
 
     def selected_keys(self) -> list[str]:
         """The ticked rows that are shown, in display order (empty when none are ticked)."""
         return [k for k in self.row_keys() if k in self.marked]
 
-    def _marks_changed(self, before: set[str] | None = None) -> None:
+    def _marks_changed(self) -> None:
         keys = [k for k in self.row_keys() if k not in self.boxless]
         all_on = bool(keys) and all(k in self.marked for k in keys)
         if self._mark_col is not None and self._mark_col in self.columns:
             self.columns[self._mark_col].label = Text(CHECKED if all_on else UNCHECKED)
             self.refresh()
-        if before is None or before != self.marked:
-            self.post_message(self.MarksChanged(self))
+        self.post_message(self.MarksChanged(self))
 
     def set_marks(self, keys: Iterable[str]) -> None:
         if self._mark_col is None:
             return
-        before = set(self.marked)
         shown = [k for k in self.row_keys() if k not in self.boxless]
         self.marked = {k for k in keys if k in shown}
         for k in shown:
             self.update_cell(k, self._mark_col, CHECKED if k in self.marked else UNCHECKED)
-        self._marks_changed(before)
+        self._marks_changed()
 
     def clear_marks(self) -> None:
         self.set_marks([])
@@ -152,10 +147,9 @@ class MarkTable(DataTable):
     def toggle(self, key: str) -> None:
         if self._mark_col is None or key in self.boxless:
             return
-        before = set(self.marked)
         self.marked.symmetric_difference_update({key})
         self.update_cell(key, self._mark_col, CHECKED if key in self.marked else UNCHECKED)
-        self._marks_changed(before)
+        self._marks_changed()
 
     def action_toggle_mark(self) -> None:
         key = self.current_key()
@@ -221,8 +215,8 @@ class MarkTable(DataTable):
             return
         row = meta.get("row")
         if self.cursor_type == "row" and isinstance(row, int) and 0 <= row < self.row_count:
-            # one click on a row opens it - always (the stock table only does that when the
-            # mouse happened to hover the row first, so it felt random)
+            # handled here, not by the stock table: that one selects a row only when the mouse
+            # happened to hover it first, which felt random
             event.stop()
             event.prevent_default()
             self.move_cursor(row=row)
@@ -233,7 +227,27 @@ class MarkTable(DataTable):
         await super()._on_click(event)
 
 
-class Confirm(ModalScreen[Optional[bool]]):
+T = TypeVar("T")
+
+
+class Dialog(ModalScreen[Optional[T]], Generic[T]):
+    """What ReWii's dialogs share: Escape cancels (the result is None), and only the first
+    answer counts - a second button press that was already queued when the dialog closed
+    is ignored instead of closing whatever is under it."""
+
+    _answered = False
+
+    def dismiss(self, result: Optional[T] = None) -> AwaitComplete:
+        if self._answered:
+            return AwaitComplete.nothing()
+        self._answered = True
+        return super().dismiss(result)
+
+    def key_escape(self) -> None:
+        self.dismiss(None)
+
+
+class Confirm(Dialog[bool]):
     """Yes/No dialog: True for yes, False for the "no" button, None for Escape.
 
     If ``type_to_confirm`` is set the user must type it first.
@@ -277,11 +291,8 @@ class Confirm(ModalScreen[Optional[bool]]):
     def _pressed(self, ev: Button.Pressed) -> None:
         self.dismiss(ev.button.id == "yes")
 
-    def key_escape(self) -> None:
-        self.dismiss(None)
 
-
-class Choice(ModalScreen[Optional[str]]):
+class Choice(Dialog[str]):
     """Either/or question with a real way out: returns "a", "b", or None (Cancel/Escape)."""
 
     DEFAULT_CSS = """
@@ -310,11 +321,8 @@ class Choice(ModalScreen[Optional[str]]):
     def _pressed(self, ev: Button.Pressed) -> None:
         self.dismiss(ev.button.id if ev.button.id in ("a", "b") else None)
 
-    def key_escape(self) -> None:
-        self.dismiss(None)
 
-
-class Options(ModalScreen[Optional[str]]):
+class Options(Dialog[str]):
     """Pick one of several answers, each a button with a line explaining it.
     Returns the chosen key, or None for Cancel/Escape."""
 
@@ -350,11 +358,8 @@ class Options(ModalScreen[Optional[str]]):
         bid = ev.button.id or ""
         self.dismiss(self.options[int(bid[3:])][0] if bid.startswith("opt") else None)
 
-    def key_escape(self) -> None:
-        self.dismiss(None)
 
-
-class Checklist(ModalScreen[Optional[list[str]]]):
+class Checklist(Dialog[list[str]]):
     """Tick any of a list of items; the highlighted one's explanation shows below.
     Returns the ticked keys (in list order), or None for Cancel/Escape."""
 
@@ -405,11 +410,8 @@ class Checklist(ModalScreen[Optional[list[str]]]):
         else:
             self.dismiss(None)
 
-    def key_escape(self) -> None:
-        self.dismiss(None)
 
-
-class Message(ModalScreen[None]):
+class Message(Dialog[None]):
     DEFAULT_CSS = """
     Message { align: center middle; }
     Message > Vertical { width: 80; max-width: 95%; height: auto; max-height: 90%; border: thick $primary; background: $surface; padding: 1 2; }
@@ -433,42 +435,6 @@ class Message(ModalScreen[None]):
     def on_button_pressed(self) -> None:
         self.dismiss(None)
 
-    def key_escape(self) -> None:
-        self.dismiss(None)
-
-
-class Prompt(ModalScreen[Optional[str]]):
-    DEFAULT_CSS = """
-    Prompt { align: center middle; }
-    Prompt > Vertical { width: 72; max-width: 95%; height: auto; border: thick $primary; background: $surface; padding: 1 2; }
-    Prompt Horizontal { height: auto; align-horizontal: right; margin-top: 1; }
-    Prompt Button { margin-left: 1; }
-    """
-
-    def __init__(self, title: str, label: str, value: str = "") -> None:
-        super().__init__()
-        self.t, self.label, self.value = title, label, value
-
-    def compose(self) -> ComposeResult:
-        with Vertical():
-            yield Label(f"[b]{self.t}[/b]")
-            yield Static(self.label, markup=False)
-            yield Input(self.value, id="val")
-            with Horizontal():
-                yield Button("Cancel", id="no")
-                yield Button("OK", id="yes", variant="primary")
-
-    @on(Input.Submitted)
-    def _sub(self, ev: Input.Submitted) -> None:
-        self.dismiss(ev.value)
-
-    @on(Button.Pressed)
-    def _pressed(self, ev: Button.Pressed) -> None:
-        self.dismiss(self.query_one("#val", Input).value if ev.button.id == "yes" else None)
-
-    def key_escape(self) -> None:
-        self.dismiss(None)
-
 
 class JobBar(Horizontal):
     """The progress of the job running now, docked at the bottom of the window, so the
@@ -483,19 +449,28 @@ class JobBar(Horizontal):
     JobBar #jtitle { width: auto; max-width: 40; text-style: bold; padding: 0 2 0 0; height: 1; }
     JobBar #jmsg { width: 1fr; color: $text-muted; padding: 0 1 0 0; height: 1; }
     JobBar ProgressBar { width: auto; height: 1; margin-right: 2; }
-    JobBar #jcancel { height: 1; width: 16; border: none; background: $error; color: $text; text-style: bold; }
+    JobBar #jcancel { width: 16; background: $error; color: $text; text-style: bold; }
     JobBar #jcancel:disabled { background: $panel; color: $text-muted; }
     """
 
     def __init__(self, **kw: Any) -> None:
         super().__init__(**kw)
         self.title_text = ""
+        self.cancellable = True
         self.token: Optional[CancelToken] = None
         self._future: Optional[asyncio.Future[Any]] = None
+        self._job_running = False
 
     @property
     def busy(self) -> bool:
-        return self._future is not None and not self._future.done()
+        """True from :meth:`run` until the job's thread has ended - whether or not anyone
+        is still waiting for its result."""
+        return self._job_running
+
+    async def wait(self) -> None:
+        """Return once the running job (if any) has ended."""
+        if self._future is not None:
+            await asyncio.shield(self._future)
 
     def compose(self) -> ComposeResult:
         yield Label("", id="jtitle", markup=False)
@@ -508,6 +483,7 @@ class JobBar(Horizontal):
         loop = asyncio.get_running_loop()
         fut: asyncio.Future[Any] = loop.create_future()
         self._future, self.title_text, self.token = fut, title, CancelToken()
+        self._job_running, self.cancellable = True, cancellable
         self.query_one("#jtitle", Label).update(title)
         self.query_one("#jmsg", Static).update("Starting…")
         self.query_one("#jbar", ProgressBar).update(total=None, progress=0)
@@ -538,10 +514,12 @@ class JobBar(Horizontal):
         it carry on (as if cancelled) instead of waiting forever."""
         if self.token is not None:
             self.token.cancel()
+        self._job_running = False
         if self._future is not None and not self._future.done():
             self._future.set_result(Cancelled())
 
     def _finish(self, fut: "asyncio.Future[Any]", result: Any) -> None:
+        self._job_running = False
         self.remove_class("-running")
         if not fut.done():
             fut.set_result(result)
@@ -564,7 +542,8 @@ class JobBar(Horizontal):
             self.query_one("#jmsg", Static).update(ev.message + extra)
 
     @on(Button.Pressed, "#jcancel")
-    def _cancel(self) -> None:
+    def cancel(self) -> None:
+        """Ask the job to stop (it does after its current step)."""
         if self.token is not None:
             self.token.cancel()
         self.query_one("#jmsg", Static).update("Stopping after the current step - what's finished is kept")
@@ -600,7 +579,7 @@ def _roots() -> list[Path]:
 
 
 def _clean_path(text: str) -> Path:
-    return Path(text.strip().strip('"')).expanduser()
+    return user_path(text.strip().strip('"'))
 
 
 def _root_label(r: Path) -> str:
@@ -609,7 +588,7 @@ def _root_label(r: Path) -> str:
     return str(r) if len(str(r)) < 14 else r.name
 
 
-class PickPath(ModalScreen[Optional[list[Path]]]):
+class PickPath(Dialog[list[Path]]):
     """File or folder picker that looks like the rest of ReWii's lists.
 
     Type or paste a path into the box (Enter goes there), or click through folders
@@ -623,12 +602,12 @@ class PickPath(ModalScreen[Optional[list[Path]]]):
     PickPath { align: center middle; }
     PickPath > Vertical { width: 110; max-width: 98%; height: 92%; border: thick $primary; background: $surface; padding: 0 1; }
     PickPath #where { height: auto; margin: 1 0 0 0; }
-    PickPath #where Button { min-width: 6; margin-right: 1; height: 1; border: none; }
+    PickPath #where Button { min-width: 6; margin-right: 1; }
     PickPath #path { margin: 1 0 0 0; }
     PickPath MarkTable { height: 1fr; margin-top: 1; }
     PickPath #picked { height: auto; max-height: 3; color: $text-muted; }
     PickPath Horizontal#btns { height: 1; align-horizontal: right; margin: 1 0; }
-    PickPath #btns Button { margin-left: 1; height: 1; border: none; min-width: 10; }
+    PickPath #btns Button { margin-left: 1; min-width: 10; }
     """
 
     BINDINGS = [("escape", "cancel", "Cancel"), ("backspace", "up", "Up")]
@@ -657,7 +636,7 @@ class PickPath(ModalScreen[Optional[list[Path]]]):
         elif self.multiple:
             hint = "Tick the files (the top box ticks all), then press Select. Click a folder to open it."
         elif self.either:
-            hint = "Click a file, or open a folder and press Select."
+            hint = "Click a file to choose it, or open a folder and press Select to choose the folder."
         elif self.any_path:
             hint = "Click a file, or type a device path into the box and press Enter."
         else:
@@ -724,7 +703,6 @@ class PickPath(ModalScreen[Optional[list[Path]]]):
                 size, when = "?", ""
             rows.append((key, [p.name, size, when]))
         t = self.query_one("#list", MarkTable)
-        t.clear_marks()
         t.fill(rows, boxless=[k for k in self._entries if k.startswith("d:")])
         if t.row_count:
             t.move_cursor(row=0)
@@ -752,11 +730,8 @@ class PickPath(ModalScreen[Optional[list[Path]]]):
             self.dismiss([p])
 
     def action_up(self) -> None:
-        if self.focused is self.query_one("#path", Input):
-            return                      # Backspace edits the path box
-        parent = self.cwd.parent
-        if parent != self.cwd:
-            self._show(parent)
+        if self.focused is not self.query_one("#path", Input):      # there, Backspace edits the path
+            self._up()
 
     @on(Button.Pressed, "#up")
     def _up(self) -> None:
@@ -794,11 +769,8 @@ class PickPath(ModalScreen[Optional[list[Path]]]):
         else:
             self.app.notify("Nothing found at that path", severity="warning")
 
-    def action_cancel(self) -> None:
-        self.dismiss(None)
-
     @on(Button.Pressed, "#cancel")
-    def _cancel(self) -> None:
+    def action_cancel(self) -> None:
         self.dismiss(None)
 
     @on(Button.Pressed, "#select")
@@ -815,26 +787,21 @@ class PickPath(ModalScreen[Optional[list[Path]]]):
                 return
             self.app.notify("Tick the files you want first", severity="warning")
             return
+        # Select means "this folder" (files are chosen by clicking them): the highlight sits
+        # on the first row of every folder that is opened, which must not count as a choice
         typed = _clean_path(self.query_one("#path", Input).value)
-        if self.either:
-            cur = self._entries.get(t.current_key() or "")
-            if cur is not None and self._is_file(cur):
-                self.dismiss([cur])
-            elif self._is_dir(typed):
-                self.dismiss([typed])
-            else:
-                self.app.notify("Choose a file or a folder", severity="warning")
-            return
         if self._is_dir(typed):
             self.dismiss([typed])
         else:
             self.app.notify("Choose a folder", severity="warning")
 
 
-class CheatPicker(ModalScreen[Optional[tuple[list[int], dict[int, dict[str, str]]]]]):
-    """Tick cheats for one game. Returns (selected indexes, placeholder values) or None.
+class CheatPicker(Dialog[tuple[list[int], dict[int, dict[str, str]]]]):
+    """Tick cheats for one game. Returns ``(selected cheat indexes, values)`` or None.
 
-    Values are keyed by cheat name, which is how ``cheats.build_gct`` looks them up.
+    ``values`` given to the dialog are keyed by cheat index; the ones returned are keyed by
+    the cheat's position in the returned selection, which is how ``cheats.build_gct``
+    looks them up (two cheats can share a name).
     """
 
     DEFAULT_CSS = """
@@ -945,89 +912,6 @@ class CheatPicker(ModalScreen[Optional[tuple[list[int], dict[int, dict[str, str]
                     return
                 values.setdefault(pos, {})[letter] = v
         self.dismiss((sel, values))
-
-    def key_escape(self) -> None:
-        self.dismiss(None)
-
-
-class PromptText(ModalScreen[Optional[str]]):
-    """Multi-line text entry (paste)."""
-
-    DEFAULT_CSS = """
-    PromptText { align: center middle; }
-    PromptText > Vertical { width: 100; max-width: 98%; height: 80%; border: thick $primary; background: $surface; padding: 0 1; }
-    PromptText TextArea { height: 1fr; }
-    PromptText Horizontal { height: auto; align-horizontal: right; }
-    PromptText Button { margin-left: 1; }
-    """
-
-    def __init__(self, title: str, label: str, text: str = "") -> None:
-        super().__init__()
-        self.t, self.label, self.text = title, label, text
-
-    def compose(self) -> ComposeResult:
-        from textual.widgets import TextArea
-        with Vertical():
-            yield Label(f"[b]{self.t}[/b]")
-            yield Static(self.label, markup=False)
-            yield TextArea(self.text, id="ta")
-            with Horizontal():
-                yield Button("Cancel", id="no")
-                yield Button("OK", id="yes", variant="primary")
-
-    @on(Button.Pressed)
-    def _p(self, ev: Button.Pressed) -> None:
-        from textual.widgets import TextArea
-        self.dismiss(self.query_one("#ta", TextArea).text if ev.button.id == "yes" else None)
-
-    def key_escape(self) -> None:
-        self.dismiss(None)
-
-
-class ChoiceForm(ModalScreen[Optional[dict]]):
-    """A small form of dropdowns: fields = [(key, label, [(text, value)...], current)]."""
-
-    DEFAULT_CSS = """
-    ChoiceForm { align: center middle; }
-    ChoiceForm > Vertical { width: 90; max-width: 98%; height: auto; max-height: 90%; border: thick $primary; background: $surface; padding: 1 2; }
-    ChoiceForm .row { height: auto; }
-    ChoiceForm .row Label { width: 34; padding-top: 1; }
-    ChoiceForm .row Select { width: 44; }
-    ChoiceForm Horizontal#btns { height: auto; align-horizontal: right; margin-top: 1; }
-    ChoiceForm #btns Button { margin-left: 1; }
-    """
-
-    def __init__(self, title: str, intro: str, fields: list) -> None:
-        super().__init__()
-        self.t, self.intro, self.fields = title, intro, fields
-
-    def compose(self) -> ComposeResult:
-        from textual.widgets import Select
-        with Vertical():
-            yield Label(f"[b]{self.t}[/b]")
-            if self.intro:
-                yield Static(self.intro, markup=False)
-            with VerticalScroll():
-                for key, label, options, current in self.fields:
-                    with Horizontal(classes="row"):
-                        yield Label(label)
-                        vals = [v for _, v in options]
-                        yield Select(options, value=current if current in vals else options[0][1],
-                                     allow_blank=False, id=f"f_{key}")
-            with Horizontal(id="btns"):
-                yield Button("Cancel", id="no")
-                yield Button("Save", id="yes", variant="primary")
-
-    @on(Button.Pressed)
-    def _p(self, ev: Button.Pressed) -> None:
-        from textual.widgets import Select
-        if ev.button.id != "yes":
-            self.dismiss(None)
-            return
-        self.dismiss({k: self.query_one(f"#f_{k}", Select).value for k, *_ in self.fields})
-
-    def key_escape(self) -> None:
-        self.dismiss(None)
 
 
 class HowTo(Button):

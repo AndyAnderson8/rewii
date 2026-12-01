@@ -285,8 +285,7 @@ def _prepare_source(src: Path, tmpdir: Path, rep: Reporter) -> Path:
             _need_work_space(tmpdir, dump.size, "join the dump")
             rep.note(f"Joining CleanRip dump {dump.name}")
             out = tmpdir / "joined.iso"
-            # the redump DAT is only informational; the install doesn't use it
-            res = cleanrip.join_dump(dump, out, rep.fn, rep.cancel, use_dat=False)
+            res = cleanrip.join_dump(dump, out, rep.fn, rep.cancel)
             if res.dumpinfo_match is False:
                 raise GameError(f"{dump.name}: the dump is damaged ({', '.join(res.mismatches)}) - rip it again")
             return out

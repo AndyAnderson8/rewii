@@ -17,6 +17,7 @@ from collections.abc import Callable
 from . import __version__
 from .core.config import Settings
 from .core.console import CONSOLE_TYPES
+from .core.fileops import user_path
 from .core.layout import DriveLayout
 from .core.progress import Cancelled, ProgressEvent
 
@@ -73,8 +74,9 @@ def _fail(what: object, e: BaseException, drive: Any = None) -> None:
     print(f"{what}: {_say(e, drive)}", file=sys.stderr)
 
 
-def _drive_at(path: str) -> DriveLayout:
-    p = Path(path).expanduser()
+def drive_at(path: str) -> DriveLayout:
+    """The drive at a path the user gave; a CliError (plain words) if nothing is there."""
+    p = user_path(path)
     if not p.is_dir():
         raise CliError(f"the drive {p} isn't there (is it plugged in and mounted?)")
     return DriveLayout(p)
@@ -84,7 +86,7 @@ def _drive(args: Any) -> DriveLayout:
     d = args.drive or Settings.load().last_drive
     if not d:
         raise CliError("give --drive PATH (the Wii drive's mount point / drive letter)")
-    return _drive_at(d)
+    return drive_at(d)
 
 
 def _title_db(settings: Settings) -> Any:
@@ -206,9 +208,9 @@ def cmd_channel(a: Any) -> int:
     s = Settings.load()
     if a.style:
         s.forwarder_style = a.style
-    drive = _drive_at(a.drive) if a.drive else None
+    drive = drive_at(a.drive) if a.drive else None
     drive_root = drive.root if drive else None
-    out = Path(a.out).expanduser() if a.out else None
+    out = user_path(a.out) if a.out else None
     if out is not None and not out.parent.is_dir():
         # --out is usually a folder on the Wii drive: if the drive isn't mounted, creating the
         # whole path would quietly write the channels onto this computer instead
@@ -269,8 +271,8 @@ def cmd_migrate(a: Any) -> int:
     from .core.games import migrate_wbfs_partition
     from .core.wbfs import WbfsPartition, find_wbfs_partition
     src = Path(a.source)
-    lay = _drive_at(a.drive) if a.drive else None
-    out = Path(a.out).expanduser() if a.out else None
+    lay = drive_at(a.drive) if a.drive else None
+    out = user_path(a.out) if a.out else None
     off = find_wbfs_partition(src)
     if off is None:
         raise CliError(f"{src}: no WBFS partition found", 1)
@@ -395,21 +397,23 @@ def cmd_format_drive(a: Any) -> int:
     """Non-interactive formatter; the app runs this elevated (admin/root)."""
     from .core import formatting
     from .core.drives import list_drives
+    def refuse(why: str, code: int) -> int:
+        formatting.write_result(a.result_file, why)       # the app shows this to the user
+        print(why, file=sys.stderr)
+        return code
+
     if a.confirm != a.drive_id:
-        print("refusing: --confirm must equal --drive-id", file=sys.stderr)
-        return 2
+        return refuse("refusing: --confirm must equal --drive-id", 2)
     drive = next((d for d in list_drives(include_fixed=a.force) if d.id == a.drive_id), None)
     if drive is None:
-        print("refusing: that drive is no longer connected (or changed)", file=sys.stderr)
-        return 2
+        return refuse("The drive is no longer connected (or has changed). Nothing was changed.", 2)
     bar = _Bar()
     try:
         plan = formatting.plan_format(drive, a.label, a.cluster_size, force=a.force)
         res = formatting.execute_plan(plan, a.confirm, progress=bar)
     except (formatting.FormatRefused, formatting.FormatFailed, OSError) as e:
         bar.done()
-        print(f"format failed: {e}", file=sys.stderr)
-        return 1
+        return refuse(f"format failed: {e}", 1)
     bar.done()
     print(f"formatted {drive.display_name}: FAT32, {res.cluster_size // 1024} KB clusters, label {res.label}")
     return 0
@@ -470,11 +474,13 @@ def build_parser() -> argparse.ArgumentParser:
     kit.add_argument("--all", action="store_true", help="install the optional apps too")
     kit.add_argument("--apps", metavar="SLUG,…", help="install exactly these apps (Open Shop Channel names)")
     p.set_defaults(fn=cmd_setup)
+    from .core.fat32 import DEFAULT_CLUSTER, DEFAULT_LABEL
     p = sub.add_parser("format-drive", help="erase and format a drive FAT32 (needs admin)")
     p.add_argument("--drive-id", required=True)
     p.add_argument("--confirm", required=True, help="must repeat the drive id")
-    p.add_argument("--label", default="REWII")
-    p.add_argument("--cluster-size", type=int, default=32768)
+    p.add_argument("--label", default=DEFAULT_LABEL)
+    p.add_argument("--cluster-size", type=int, default=DEFAULT_CLUSTER)
+    p.add_argument("--result-file", help=argparse.SUPPRESS)     # the app reads the outcome from it
     p.add_argument("--force", action="store_true",
                    help="allow an internal (non-USB) disk; system disks are always refused")
     p.set_defaults(fn=cmd_format_drive)

@@ -1,9 +1,8 @@
 """Saves: back up game saves from the drive and restore any version."""
 from __future__ import annotations
 
-
 from datetime import datetime
-from typing import Any
+from typing import Any, Optional
 from collections.abc import Callable
 
 from textual import on, work
@@ -12,8 +11,9 @@ from textual.containers import Horizontal
 from textual.widgets import Button, Input, Static
 
 from ...core import saves as SV
-from ..base import FAILED, Pane
-from ..widgets import MarkTable, TitleBar, human_size, set_count_label
+from ...core.layout import DriveLayout
+from ..base import FAILED, NO_DRIVE, Pane, action
+from ..widgets import MarkTable, TitleBar, human_size
 
 APP_NAMES = {SV.APP_SGM: "SaveGame Manager GX", SV.APP_SGM_LEGACY: "SaveGame Manager (old)",
              SV.APP_DATA_MGMT: "Wii Data Management", SV.APP_NINTENDONT: "Nintendont",
@@ -21,13 +21,9 @@ APP_NAMES = {SV.APP_SGM: "SaveGame Manager GX", SV.APP_SGM_LEGACY: "SaveGame Man
 
 
 class SavesPane(Pane):
-    DEFAULT_CSS = """
-    SavesPane #filter { width: 30; }
-    """
-
     def __init__(self, **kw: Any) -> None:
         super().__init__(**kw)
-        self.drive_saves: list[SV.DriveSave] = []
+        self.drive_saves: dict[str, SV.DriveSave] = {}      # by row key: the save's path on the drive
         self.filter = ""
 
     def show_game(self, game_id: str) -> None:
@@ -38,7 +34,6 @@ class SavesPane(Pane):
     def _filtered(self, ev: Input.Changed) -> None:
         if ev.value != self.filter:
             self.filter = ev.value
-            self.table.clear_marks()
             self._render_saves()
 
     @property
@@ -66,50 +61,46 @@ class SavesPane(Pane):
 
     @work(thread=True, exclusive=True, group="sv-scan")
     def _scan(self) -> None:
-        try:
-            lay = self.layout_
-            ds = SV.discover_saves(lay) if lay and lay.root.exists() else []
-        except Exception as e:  # noqa: BLE001 - an unreadable folder must not close the app
-            self.scan_failed("Reading the saves", e)
-            return
-        self.from_thread(self._fill, ds)
+        self.scan("Reading the saves", self._read, self._fill)
+
+    @staticmethod
+    def _read(lay: Optional[DriveLayout]) -> list[SV.DriveSave]:
+        return SV.discover_saves(lay) if lay is not None else []
 
     def _fill(self, ds: list[SV.DriveSave]) -> None:
-        self.drive_saves = ds
+        # keyed by path, not by position: a tick stays on its save when the list is read again
+        self.drive_saves = {str(s.path): s for s in ds}
         self._render_saves()
 
     def _render_saves(self) -> None:
-        ds = self.drive_saves
         words = self.filter.casefold().split()
         rows = []
-        for i, s in enumerate(ds):
+        for key, s in self.drive_saves.items():
             hay = f"{s.title} {s.game_id} {' '.join(g.game_id + ' ' + g.title for g in s.games)}".casefold()
             if not all(w in hay for w in words):
                 continue
             title = s.title + (f" ({len(s.games)} games)" if len(s.games) > 1 else "")
-            rows.append((str(i), [title, s.game_id, s.kind, APP_NAMES.get(s.app, s.app), human_size(s.size),
-                                  datetime.fromtimestamp(s.mtime).strftime("%Y-%m-%d %H:%M")]))
+            rows.append((key, [title, s.game_id, s.kind, APP_NAMES.get(s.app, s.app), human_size(s.size),
+                               datetime.fromtimestamp(s.mtime).strftime("%Y-%m-%d %H:%M")]))
         self.table.fill(rows)
+        n = len(self.drive_saves)
         self.query_one("#summary", Static).update(
-            "No drive selected - choose one in the Drive section." if not self.layout_ else
-            f"{len(ds)} save(s) on the drive" if ds else
-            "No saves on the drive yet (see Guides → saves).")
-        self._marks()
+            NO_DRIVE if not self.layout_ else
+            f"{n} save(s) on the drive" if n else "No saves on the drive yet (see Guides → saves).")
 
     def _ticked(self) -> list[SV.DriveSave]:
-        return [self.drive_saves[int(k)] for k in self.table.selected_keys() if int(k) < len(self.drive_saves)]
+        return [self.drive_saves[k] for k in self.table.selected_keys() if k in self.drive_saves]
 
     @on(MarkTable.MarksChanged)
     def _marks(self) -> None:
         ticked = self._ticked()
-        set_count_label(self.query_one("#backup", Button), "Back up", len(ticked))
-        set_count_label(self.query_one("#gci", Button), "Export .gci",
-                        sum(1 for s in ticked if s.kind == SV.KIND_MEMCARD))
+        self.query_one("#backup", Button).disabled = not ticked
+        self.query_one("#gci", Button).disabled = not any(s.kind == SV.KIND_MEMCARD for s in ticked)
 
     def button_actions(self) -> dict[str, Callable[[], Any]]:
         return {"backup": self.action_backup, "gci": self.action_gci, "restore": self.action_restore}
 
-    @work(exclusive=True, group="sv")
+    @action("sv")
     async def action_backup(self) -> None:
         saves = self._ticked()
         if not saves:
@@ -131,7 +122,7 @@ class SavesPane(Pane):
                                + ".\n\nBack up into the same folder again to keep every version together.")
             self.table.clear_marks()
 
-    @work(exclusive=True, group="sv")
+    @action("sv")
     async def action_gci(self) -> None:
         cards = [s for s in self._ticked() if s.kind == SV.KIND_MEMCARD]
         if not cards:
@@ -142,23 +133,36 @@ class SavesPane(Pane):
             return
         dest = picked[0]
 
-        def run(progress: Any, cancel: Any) -> list[str]:
-            out = []
+        def run(progress: Any, cancel: Any) -> tuple[list[str], list[str]]:
+            out, errs = [], []
             dest.mkdir(parents=True, exist_ok=True)
-            for sv in cards:
-                # by directory slot, not list position: a card with a deleted save has gaps
-                out += [SV.export_gci(sv.path, s.index, dest).name for s in SV.parse_memcard(sv.path).saves]
-            return out
+            for card in cards:
+                try:
+                    slots = SV.parse_memcard(card.path).saves
+                except (SV.SaveError, OSError) as e:
+                    errs.append(f"{card.path.name}: {self.explain(e)}")
+                    continue
+                for s in slots:
+                    try:
+                        # by directory slot, not list position: a card with a deleted save has gaps
+                        out.append(SV.export_gci(card.path, s.index, dest).name)
+                    except (SV.SaveError, OSError) as e:      # one damaged save doesn't stop the rest
+                        errs.append(f"{card.path.name}, {s.filename}: {self.explain(e)}")
+            return out, errs
 
-        out = await self.job("Exporting GameCube saves", run, cancellable=False, quiet=True)
-        if out is FAILED:
+        res = await self.job("Exporting GameCube saves", run, cancellable=False, quiet=True)
+        if res is FAILED:
             return
-        if not out:
+        out, errs = res
+        if not out and not errs:
             await self.message("Nothing to export", "Those memory cards have no saves on them.")
             return
-        await self.message("Exported", "\n".join(out) + f"\n\nin {dest}")
+        body = ("\n".join(out) + f"\n\nin {dest}") if out else ""
+        if errs:
+            body += ("\n\n" if body else "") + "Not exported:\n" + "\n".join(errs)
+        await self.message("Exported" if out else "Nothing exported", body, error=bool(errs))
 
-    @work(exclusive=True, group="sv")
+    @action("sv")
     async def action_restore(self) -> None:
         layout = self.need_drive()
         if layout is None:
@@ -182,7 +186,7 @@ class SavesPane(Pane):
                 newest.add(str(i))
         ticked = await self.checklist(
             "Restore saves", "Tick the saves to put back on the drive. Each game's newest backup is ticked.",
-            [(str(i), f"{v.title or v.game_id} [{v.game_id}] - {v.created[:16].replace('T', ' ')}",
+            [(str(i), f"{v.title or v.game_id} [{v.game_id}] - {v.when}",
               f"{v.kind}, {human_size(v.size)}, from {APP_NAMES.get(v.app, v.app)}", str(i) in newest)
              for i, v in enumerate(versions)], yes="Restore")
         if not ticked:

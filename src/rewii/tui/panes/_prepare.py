@@ -3,7 +3,7 @@ steps on the Wii need onto the drive."""
 from __future__ import annotations
 
 from ...core import guides as GD
-from ..base import FAILED, Pane, kit_lines
+from ..base import FAILED, Pane
 
 #: guide.prepare -> Open Shop Channel apps to install
 PREPARE_APPS: dict[str, list[str]] = {
@@ -24,7 +24,7 @@ async def install_apps(pane: Pane, slugs: list[str]) -> bool:
                          quiet=True)
     if rep is FAILED:
         return False
-    lines, bad = kit_lines(rep)
+    lines, bad = osc.kit_lines(rep)
     if bad or rep.unsupported:
         await pane.message("Some apps weren't installed", "\n\n".join(lines), error=True)
         return False

@@ -90,10 +90,6 @@ def _u32(b: bytes, o: int) -> int:
     return struct.unpack_from(">I", b, o)[0]
 
 
-def _align(n: int, a: int) -> int:
-    return (n + a - 1) // a * a
-
-
 def _cstr(b: bytes, encoding: str = "latin-1") -> str:
     return b.split(b"\x00", 1)[0].decode(encoding, "replace").strip()
 
@@ -301,7 +297,7 @@ def _parse_databin(read, fsize: int) -> WiiSaveInfo:
         ftype = fh[0x0A]
         name = _cstr(fh[0x0B:0x4B], "latin-1")
         files.append(WiiSaveFile(name, size, ftype, fh[8], fh[9]))
-        off += FILE_HDR_SIZE + (_align(size, 0x40) if ftype == 1 else 0)
+        off += FILE_HDR_SIZE + (fileops.align(size, 0x40) if ftype == 1 else 0)
     if not md5_ok and banner is None:
         raise SaveError("data.bin header failed to decrypt (bad MD5 and banner)")
     return WiiSaveInfo(title_id, banner, banner_size, md5_ok, ng_id, files, total_size)
@@ -712,6 +708,11 @@ class SaveVersion:
     created: str
     size: int
     title_id: str = ""
+
+    @property
+    def when(self) -> str:
+        """``created`` for showing: ``2026-12-01 14:30``."""
+        return self.created[:16].replace("T", " ")
 
 
 def _game_folder_name(game_id: str, title: str) -> str:

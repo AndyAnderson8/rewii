@@ -68,8 +68,7 @@ def test_parse_fields():
     assert m.controllers == ("wiimote", "nunchuk") and m.required_controllers == ("wiimote",)
     assert m.rating == "ESRB E"
     assert m.synopsis == "Race with friends."
-    assert g["GALE01"].is_gamecube
-    assert g["FAAE"].is_virtual_console
+    assert g["GALE01"].type == "GameCube" and g["FAAE"].type.startswith("VC")
 
 
 def test_localized_title_with_fallback():

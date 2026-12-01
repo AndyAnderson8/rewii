@@ -180,10 +180,6 @@ def wiiflow_gct_path(layout: DriveLayout, game_id: str) -> Path:
     return layout.wiiflow_gct / f"{id_for_filename(game_id)}.gct"
 
 
-def _write(path: Path, data: bytes) -> None:
-    write_atomic(path, data)
-
-
 def _looks_valid(data: Optional[bytes], game_id: str) -> bool:
     if not data:
         return False
@@ -220,9 +216,8 @@ def fetch_cheats(layout: DriveLayout, game_id: str, *, wiiflow: Optional[bool] =
     """Make sure ``txtcodes/<ID>.txt`` exists on the drive and return it parsed.
 
     Uses the drive copy (then the local cache) unless ``refresh``. Returns None if no
-    cheats exist for this game or ``game_id`` isn't a valid ID. Like
-    :func:`load_cheats` it never raises :class:`CheatError`: an unreadable copy on
-    the drive is replaced by a fresh download. ``wiiflow=None`` also writes WiiFlow's copy if a
+    cheats exist for this game or ``game_id`` isn't a valid ID. It never raises
+    :class:`CheatError`: an unreadable copy on the drive is replaced by a fresh download. ``wiiflow=None`` also writes WiiFlow's copy if a
     ``wiiflow/`` folder exists. Raises :class:`net.NetError` if offline with no copy.
     """
     gid = game_id.strip().upper()
@@ -263,23 +258,14 @@ def fetch_cheats(layout: DriveLayout, game_id: str, *, wiiflow: Optional[bool] =
         cf = parsed(data)
         if data is None or cf is None:
             return None
-        _write(cache, data)
+        write_atomic(cache, data)
     if replace or not dest.is_file():
-        _write(dest, data)
+        write_atomic(dest, data)
     if wiiflow:
         wf = wiiflow_txt_path(layout, gid)
         if replace or not wf.is_file():
-            _write(wf, data)
+            write_atomic(wf, data)
     return cf
-
-
-def load_cheats(layout: DriveLayout, game_id: str) -> Optional[CheatFile]:
-    """Parse the drive's ``txtcodes/<ID>.txt`` without touching the network."""
-    p = txt_path(layout, game_id)
-    try:
-        return parse_txtcodes(p.read_bytes())
-    except (OSError, CheatError):
-        return None
 
 
 # position (int) or cheat name (str) -> {placeholder letter: value}
@@ -313,16 +299,22 @@ def build_gct(layout: DriveLayout, game_id: str, cheats: Sequence[Cheat],
         return targets[0]
     data = gct_bytes(cheats, values)
     for t in targets:
-        _write(t, data)
+        write_atomic(t, data)
     return targets[0]
+
+
+def _gct_body(gct: bytes) -> bytes:
+    """The code lines of a GCT file (8 bytes each), without its header and footer."""
+    body = gct[len(GCT_HEADER):] if gct.startswith(GCT_HEADER) else b""
+    if body.endswith(GCT_FOOTER) and len(body) % 8 == 0:
+        body = body[:-len(GCT_FOOTER)]
+    return body
 
 
 def selected_in_gct(cf: CheatFile, gct: bytes) -> list[int]:
     """Indexes of cheats whose (placeholder-free) code bytes appear in ``gct``,
     mirroring USB Loader GX's ``IsCheatIncluded``."""
-    body = gct[len(GCT_HEADER):] if gct.startswith(GCT_HEADER) else b""
-    if body.endswith(GCT_FOOTER) and len(body) % 8 == 0:
-        body = body[:-len(GCT_FOOTER)]
+    body = _gct_body(gct)
     out = []
     for i, c in enumerate(cf.cheats):
         if c.needs_values:
@@ -340,10 +332,7 @@ def values_in_gct(cf: CheatFile, gct: bytes) -> dict[int, dict[str, str]]:
     """The cheats that need typed-in values (``✎``) that are in ``gct``, with the values
     they were saved with: cheat index -> {placeholder letter: hex digits}. So reopening
     the cheat list shows them ticked and filled in, instead of dropping them on save."""
-    body = gct[len(GCT_HEADER):] if gct.startswith(GCT_HEADER) else b""
-    if body.endswith(GCT_FOOTER) and len(body) % 8 == 0:
-        body = body[:-len(GCT_FOOTER)]
-    text = body.hex().upper()
+    text = _gct_body(gct).hex().upper()
     out: dict[int, dict[str, str]] = {}
     for i, c in enumerate(cf.cheats):
         if not c.needs_values:
@@ -363,8 +352,10 @@ def values_in_gct(cf: CheatFile, gct: bytes) -> dict[int, dict[str, str]]:
                 else:
                     seen[ch] = n
                     pattern += f"(?P<{name}>[0-9A-F]{{{n}}})"
-        for m in re.finditer(pattern, text):
-            if m.start() % 16 == 0:                      # whole code lines only
-                out[i] = {ch: m.group(f"p{ord(ch)}") for ch in seen}
+        rx = re.compile(pattern)
+        for pos in range(0, len(text), 16):              # whole code lines only (16 hex digits each)
+            hit = rx.match(text, pos)
+            if hit:
+                out[i] = {ch: hit.group(f"p{ord(ch)}") for ch in seen}
                 break
     return out

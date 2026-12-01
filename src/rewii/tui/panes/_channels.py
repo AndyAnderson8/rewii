@@ -19,6 +19,7 @@ def build_channels(games: Sequence[G.Game], settings: Settings, layout: DriveLay
     rep = Reporter(progress, cancel, total=len(games), unit=UNIT_STEPS)
     out: list[Any] = []
     errs: list[str] = []
+
     def step_notes(title: str) -> Callable[[ProgressEvent], None]:
         """Show build_channel's steps ("Getting the cover art"...) under the game's name."""
         return lambda ev: rep.note(f"{title}: {ev.message}")
@@ -37,7 +38,7 @@ def build_channels(games: Sequence[G.Game], settings: Settings, layout: DriveLay
     return out, errs
 
 
-async def offer_moved_channel_rebuild(pane: Any, *, quiet_if_none: bool = True) -> None:
+async def offer_moved_channel_rebuild(pane: Any) -> None:
     """After games were renamed or moved: if any GameCube channel now points at the old
     location, offer to rebuild it (same channel ID, so reinstalling it replaces the
     broken one). ``pane`` is the calling Pane (for its dialogs and job runner)."""
@@ -48,8 +49,6 @@ async def offer_moved_channel_rebuild(pane: Any, *, quiet_if_none: bool = True) 
     s = pane.settings
     moved = await pane.bg("Checking GameCube channels", lambda: CH.find_moved_gamecube_channels(layout))
     if moved is FAILED or not moved:
-        if not quiet_if_none and moved is not FAILED:
-            pane.app.notify("Every GameCube channel still finds its game")
         return
     fixable = [m for m in moved if m.can_rebuild]
     gone = [m for m in moved if not m.can_rebuild]

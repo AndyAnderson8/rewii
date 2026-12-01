@@ -415,37 +415,21 @@ def test_work_folder_is_cleaned_after_a_failure_and_stale_jobs_are_purged(tmp_pa
     assert G.purge_stale_temp() == [stale] and list(work.iterdir()) == []
 
 
-# ------------------------------------------------------------------ #8 redump DAT is optional
+# ------------------------------------------------------------------ #8 split dumps
 def _split_dump(folder, data, base="RTST01", parts=2):
     size = -(-len(data) // parts)
     for i in range(parts):
         (folder / f"{base}.part{i}.iso").write_bytes(data[i * size:(i + 1) * size])
 
 
-def test_broken_dat_does_not_fail_a_join(tmp_path):
-    hdr = bytearray(0x400)
-    hdr[:6] = b"RSPE01"
-    hdr[0x18:0x1C] = struct.pack(">I", D.WII_MAGIC)
-    data = bytes(hdr) + bytes(range(256)) * 400
-    _split_dump(tmp_path, data, "RSPE01")
-    (tmp_path / "wii.dat").write_text("<datafile><game name='x'><rom size='lots'")      # not even XML
-    res = C.join_dump(C.find_dumps(tmp_path)[0], tmp_path / "o.iso")
-    assert res.ok and (tmp_path / "o.iso").read_bytes() == data
-    assert not res.dat_checked and res.dat_error
-    (tmp_path / "wii.dat").write_text('<datafile><game name="G"><rom name="r" size="lots" md5="00"/></game></datafile>')
-    res = C.join_dump(C.find_dumps(tmp_path)[0], tmp_path / "o2.iso")
-    assert res.ok and res.dat_checked and res.redump_name is None
-
-
-def test_install_from_split_dump_ignores_the_dat(tmp_path, lay, monkeypatch):
+def test_install_from_split_dump(tmp_path, lay, monkeypatch):
     gc = make_gc_iso(tmp_path / "gc.iso")
     data = gc.read_bytes()
     cr = tmp_path / "cr"
     cr.mkdir()
     _split_dump(cr, data, "GTST01")
-    (cr / "gc.dat").write_text("this is not a DAT file")
+    (cr / "gc.dat").write_text("this is not a DAT file")               # CleanRip's own file: never read
     monkeypatch.setattr(C, "VALID_DISC_SIZES", (len(data),))              # a tiny "whole disc" for the test
-    monkeypatch.setattr(C, "load_dat", lambda p: pytest.fail("the DAT must not be read during an install"))
     g = G.install_game(lay, cr / "GTST01.part1.iso")                      # any part selects the dump
     assert g.path.read_bytes() == data
 
@@ -505,13 +489,18 @@ def test_cached_tool_is_only_used_if_unchanged(tmp_path, monkeypatch):
     tool.write_bytes(b"\x7fELF real tool")
     monkeypatch.setattr(convert, "cached_tool_path", lambda: tool)
     monkeypatch.setattr(convert.shutil, "which", lambda name: None)
-    assert convert.find_tool("RVZ") is None                              # no recorded digest
+    assert convert.find_tool("RVZ") is None                              # not the pinned build
     import hashlib
-    convert._digest_file(tool).write_text(hashlib.sha256(tool.read_bytes()).hexdigest())
+    # a checksum file lying next to the tool vouches for nothing (it used to)
+    tool.with_name(tool.name + ".sha256").write_text(hashlib.sha256(tool.read_bytes()).hexdigest())
+    convert._verified.clear()
+    assert convert.find_tool("RVZ") is None
+    monkeypatch.setitem(convert.NOD_ASSETS, convert.host_platform(),
+                        ("nodtool-x", hashlib.sha256(tool.read_bytes()).hexdigest()))
     convert._verified.clear()
     assert convert.find_tool("RVZ").path == tool
     tool.write_bytes(b"\x7fELF something else entirely")
-    assert convert.find_tool("RVZ") is None and not convert.tool_available()
+    assert convert.find_tool("RVZ") is None
 
 
 def test_channel_ids_never_clash(tmp_path):

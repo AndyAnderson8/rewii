@@ -1,10 +1,8 @@
 """Guarded downloads from Nintendo's update servers (NUS).
 
-Builds installable WADs for the few system titles the wii.hacks.guide asks for:
-
-* the four base IOS the d2x cIOS installer needs (Wii and vWii versions),
-* the Wii Menu 4.3 update (System Menu + IOS80 + IOS58, original Wii only),
-* the decrypted Wii Menu "base theme" ``.app`` used to build themes.
+Builds installable WADs for the system titles the d2x cIOS installer needs (the four
+base IOS, in their Wii and vWii versions), and fetches Nintendo's certificate chain,
+which every channel WAD carries.
 
 Every high-level function checks the console profile in :class:`Settings` and
 raises :class:`Refused` if the console type/region is unset or wrong, because
@@ -28,12 +26,12 @@ from typing import Optional
 
 import httpx
 from libWiiPy.title import Title
-from libWiiPy.title.cert import CertificateChain
+from libWiiPy.title.cert import CertificateChain, verify_ca_cert, verify_cert_sig
 from libWiiPy.title.crypto import decrypt_content, encrypt_title_key
 
 from . import config, console, net, wad
 from .config import Settings
-from .fileops import write_atomic
+from .fileops import align, write_atomic
 from .layout import DriveLayout
 from .progress import CancelToken, ProgressFn, Reporter
 from .wad import Refused, ensure_allowed, info_from_title
@@ -186,14 +184,23 @@ CERT_CHAIN_SIZE = CERT_RSA4096 + 2 * CERT_RSA2048        # CA + CP + XS = 2560 b
 CERT_CHAIN_CACHE = "cert_chain.bin"
 
 
+def _chain_signed(chain: CertificateChain) -> bool:
+    """Nintendo's Root key signed the CA certificate, and the CA signed the other two."""
+    return bool(verify_ca_cert(chain.ca_cert) and verify_cert_sig(chain.ca_cert, chain.tmd_cert)
+                and verify_cert_sig(chain.ca_cert, chain.ticket_cert))
+
+
 def _chain_ok(data: bytes) -> bool:
+    """A complete chain whose signatures verify. NUS only speaks plain http, and the chain
+    goes into every channel ReWii builds, so its shape alone is not enough."""
     if len(data) != CERT_CHAIN_SIZE:
         return False
     try:
-        CertificateChain().load(data)
+        chain = CertificateChain()
+        chain.load(data)
+        return _chain_signed(chain)
     except Exception:  # noqa: BLE001 - libWiiPy raises assorted errors for bad data
         return False
-    return True
 
 
 def cert_chain() -> bytes:
@@ -218,7 +225,8 @@ def cert_chain() -> bytes:
         raise NusError("Nintendo's server didn't send the certificates")
     data = build_cert_chain(raw_tmd, cetk)
     if not _chain_ok(data):
-        raise NusError("Nintendo's server sent certificates that can't be read")
+        raise NusError("The certificates Nintendo's server sent aren't genuine (a Wi-Fi login page or a "
+                       "proxy can cause this); not using them")
     with contextlib.suppress(OSError):          # a read-only cache only means downloading again
         write_atomic(p, data)
     return data
@@ -237,10 +245,6 @@ def expected_title_id(title_id: str) -> str:
 
 HIGH_WII_SYSTEM = wad.HIGH_SYSTEM
 HIGH_VWII_SYSTEM = wad.HIGH_VWII_SYSTEM
-
-
-def _padded(size: int) -> int:
-    return (size + 15) // 16 * 16
 
 
 def load_verified(title_id: str, version: Optional[int]) -> Title:
@@ -299,7 +303,7 @@ def _fetch_content(title_id: str, t: Title, rec, rep: Reporter | None) -> tuple[
 
     The size must be exactly what the signed TMD says and the SHA-1 must match.
     """
-    size = _padded(rec.content_size)
+    size = align(rec.content_size, 16)
     if size > MAX_CONTENT_BYTES:
         raise NusError(f"{title_id}: content {rec.content_id:08x} is unreasonably large")
     data = _fetch(_url(title_id, f"{rec.content_id:08x}"), rep, max_bytes=size)
@@ -329,7 +333,7 @@ def download_title(title_id: str, version: Optional[int], progress: ProgressFn |
     t = load_verified(title_id, version)
     rep.check()
     recs = t.tmd.content_records
-    rep.set_total(sum(_padded(r.content_size) for r in recs), f"Downloading {title_id}")
+    rep.set_total(sum(align(r.content_size, 16) for r in recs), f"Downloading {title_id}")
     contents: list[bytes] = []
     for i, rec in enumerate(recs, start=1):
         rep.note(f"Downloading content {i} of {len(recs)}")

@@ -36,10 +36,6 @@ def _zip(files):
     return b.getvalue()
 
 
-HACKS = "[Block Disc Updates]\nmaxversion=518\nminversion=512\namount=1\nhash=0x2c030000\npatch=0x60000000\n"
-CUSTOM = "[Clock fix]\nmaxversion=610\nminversion=608\namount=1\nhash=0x7c0802a6\npatch=0x60000000\n"
-
-
 def test_pinned_mismatch_refused(lay):
     serve({S.D2XL_MINI_URL: _zip({"x": b"tampered"})})
     with pytest.raises(S.SysFileError):

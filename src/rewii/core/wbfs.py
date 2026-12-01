@@ -25,21 +25,16 @@ COPY_CHUNK = 4 * 1024 * 1024
 class SplitWriter:
     """File writer that rolls over to .wbf1/.wbf2 (or .part1...) at ``split`` bytes."""
 
-    def __init__(self, path: Path, split: Optional[int], naming: str = "wbfs"):
+    def __init__(self, path: Path, split: Optional[int]):
         self.base = Path(path)
         self.split = split
-        self.naming = naming
         self.paths: list[Path] = []
         self.files: list[BinaryIO] = []
         self.pos = 0
         self._open(0)
 
     def _name(self, i: int) -> Path:
-        if i == 0:
-            return self.base
-        if self.naming == "wbfs":
-            return self.base.with_suffix(f".wbf{i}")
-        return self.base.with_name(f"{self.base.stem}.part{i}{self.base.suffix}")
+        return self.base if i == 0 else self.base.with_suffix(f".wbf{i}")
 
     def _open(self, i: int) -> BinaryIO:
         while len(self.files) <= i:
@@ -144,52 +139,6 @@ def write_wbfs(d: DiscReader, dest: Path, *, scrub: bool = True, include_update:
         w.abort()
         raise
     return w.paths
-
-
-def write_iso(d: DiscReader, dest: Path, *, split: Optional[int] = None, scrub: bool = False,
-              progress: ProgressFn | None = None, cancel: CancelToken | None = None) -> list[Path]:
-    """Write a full plain ISO (zeros for absent/scrubbed sectors)."""
-    hdr = d.read(0, 0x100)
-    _gid, _t, platform, _n, _v = parse_header(hdr)
-    total = d.size
-    rep = Reporter(progress, cancel)
-    used = used_sectors(d, scrub=scrub) if platform == "wii" else None
-    w = SplitWriter(dest, split, naming="part")
-    try:
-        rep.set_total(total, "Copying")
-        off = 0
-        while off < total:
-            n = min(COPY_CHUNK, total - off)
-            if used is not None and not any(used[off // WII_SECTOR:(off + n + WII_SECTOR - 1) // WII_SECTOR]):
-                pass  # leave a hole; truncate() extends with zeros
-            else:
-                data = bytearray(d.read(off, n))
-                if used is not None:
-                    for s in range(off // WII_SECTOR, (off + n) // WII_SECTOR):
-                        if not used[s]:
-                            a = s * WII_SECTOR - off
-                            data[a:a + WII_SECTOR] = bytes(WII_SECTOR)
-                w.write_at(off, bytes(data))
-            off += n
-            rep.advance(n)
-        w.truncate(total)
-        w.close()
-    except BaseException:
-        w.abort()
-        raise
-    return w.paths
-
-
-def copy_file(src: Path, dest: Path, progress: ProgressFn | None = None,
-              cancel: CancelToken | None = None, rep: Reporter | None = None) -> None:
-    """Chunked copy with progress; removes the partial file on failure/cancel.
-
-    ``dest`` is overwritten, so callers copy to a temporary name and rename."""
-    size = src.stat().st_size
-    rep = rep or Reporter(progress, cancel, total=size)
-    if rep.total == 0:
-        rep.set_total(size, f"Copying {src.name}")
-    fileops.copy_into(src, dest, rep, fsync=True)
 
 
 # --------------------------------------------------------------------------- legacy partitions

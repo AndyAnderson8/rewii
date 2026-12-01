@@ -10,7 +10,7 @@ from typing import Any
 from platformdirs import user_cache_dir, user_config_dir
 
 from .console import CONSOLE_TYPES, REGIONS, ConsoleProfile
-from .fileops import write_atomic
+from .fileops import user_path, write_atomic
 
 APP = "ReWii"
 
@@ -39,7 +39,7 @@ def config_dir() -> Path:
     Always call this as ``config.config_dir()`` (not imported by name), so there is one
     place to redirect it."""
     override = os.environ.get(ENV_CONFIG_DIR, "").strip()
-    p = Path(override).expanduser() if override else Path(user_config_dir(APP, appauthor=False))
+    p = user_path(override) if override else Path(user_config_dir(APP, appauthor=False))
     p.mkdir(parents=True, exist_ok=True)
     return p
 
@@ -48,7 +48,7 @@ def cache_dir() -> Path:
     """Where downloads are cached: ``$REWII_CACHE_DIR`` if set, else the per-OS folder.
     Call it as ``config.cache_dir()`` (see :func:`config_dir`)."""
     override = os.environ.get(ENV_CACHE_DIR, "").strip()
-    p = Path(override).expanduser() if override else Path(user_cache_dir(APP, appauthor=False))
+    p = user_path(override) if override else Path(user_cache_dir(APP, appauthor=False))
     p.mkdir(parents=True, exist_ok=True)
     return p
 

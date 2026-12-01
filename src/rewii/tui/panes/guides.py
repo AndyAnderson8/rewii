@@ -5,13 +5,13 @@ from __future__ import annotations
 from typing import Any
 from collections.abc import Callable
 
-from textual import on, work
+from textual import on
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.widgets import Button, Label, ListItem, ListView, Markdown, Static
 
 from ...core import guides as GD
-from ..base import Pane
+from ..base import Pane, action
 
 
 class GuidesPane(Pane):
@@ -23,6 +23,10 @@ class GuidesPane(Pane):
     GuidesPane #prepbar { height: auto; margin-bottom: 1; }
     GuidesPane #prepbar Static { width: 1fr; color: $text-muted; padding-left: 1; }
     """
+
+    def __init__(self, **kw: Any) -> None:
+        super().__init__(**kw)
+        self.current = GD.GUIDES[0]
 
     def compose(self) -> ComposeResult:
         yield Label("Guides", classes="title")
@@ -37,7 +41,6 @@ class GuidesPane(Pane):
                     yield Static("Puts what this guide needs on your drive.")
                 with VerticalScroll(id="gview"):
                     yield Markdown("", id="md")
-        self.current = GD.GUIDES[0]
 
     def on_mount(self) -> None:
         self._show(GD.GUIDES[0])
@@ -47,9 +50,6 @@ class GuidesPane(Pane):
         body = f"# {g.title}\n\n*{g.summary}*\n\n{g.body}"
         if g.link:
             body += f"\n\nMore detail: {g.link}"
-        ct = self.settings.console_type
-        if ct and ct not in g.consoles:
-            body = "> **Not for your console type** (see Settings).\n\n" + body
         self.query_one("#md", Markdown).update(body)
         self.query_one("#prepbar").display = bool(g.prepare)
         self.query_one("#prepare", Button).disabled = not g.prepare
@@ -71,7 +71,7 @@ class GuidesPane(Pane):
     def focus_main(self) -> None:
         self.query_one("#glist", ListView).focus()
 
-    @work(exclusive=True, group="guide")
+    @action("guide")
     async def action_prepare(self) -> None:
         g = self.current
         if not g.prepare or self.need_drive() is None:

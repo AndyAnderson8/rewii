@@ -654,7 +654,7 @@ def test_starter_kit_without_a_console_type_leaves_out_console_specific_apps(lay
     rep = osc.install_starter_kit(lay, "", "essential", apps=[])
     assert rep.needs_console == ["d2x-cios-installer", "d2x-cios-installer-vwii"]
     assert "d2x-cios-installer" not in rep.not_found
-    from rewii.tui.base import kit_lines
+    from rewii.core.osc import kit_lines
     lines, _bad = kit_lines(rep)
     assert any("console type isn't set" in ln and "d2x-cios-installer" in ln for ln in lines)
     assert osc.install_starter_kit(lay, "wii", "essential", apps=[]).needs_console == []

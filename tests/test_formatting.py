@@ -44,11 +44,10 @@ def test_refuses_bad_label():
 def test_linux_plan(monkeypatch):
     monkeypatch.setattr(fm.shutil, "which", lambda n: f"/usr/bin/{n}")
     plan = plan_format(usb(), platform="linux")
-    kinds = [s.kind for s in plan.steps]
-    assert kinds == ["unmount", "write", "rescan", "mount"]
+    # no "mount" step: the root helper must not mount the new volume (it would belong to root)
+    assert [s.kind for s in plan.steps] == ["unmount", "rescan"]
     assert plan.steps[0].command == ["udisksctl", "unmount", "--no-user-interaction", "-b", "/dev/sdb1"]
-    assert plan.steps[2].command == ["blockdev", "--rereadpt", "/dev/sdb"]
-    assert plan.steps[3].command[-1] == "/dev/sdb1"
+    assert plan.steps[1].command == ["blockdev", "--rereadpt", "/dev/sdb"]
     assert plan.raw_device == "/dev/sdb" and plan.requires_admin and not plan.is_image
     assert plan.cluster_size == 32768 and plan.label == "REWII"
     assert any("flash stick" in w for w in plan.warnings)
@@ -57,8 +56,13 @@ def test_linux_plan(monkeypatch):
 
 def test_nvme_partition_naming(monkeypatch):
     monkeypatch.setattr(fm.shutil, "which", lambda n: f"/usr/bin/{n}")
-    plan = plan_format(usb(device="/dev/nvme1n1", volumes=[]), platform="linux")
-    assert plan.steps[-1].command[-1] == "/dev/nvme1n1p1"
+    assert fm._linux_part1("/dev/nvme1n1") == "/dev/nvme1n1p1" and fm._linux_part1("/dev/sdb") == "/dev/sdb1"
+    ran = []
+    monkeypatch.setattr(fm.sys, "platform", "linux")
+    monkeypatch.setattr(fm, "_default_run", lambda cmd: ran.append(cmd) or subprocess.CompletedProcess(cmd, 0))
+    assert fm.mount_volume(usb(device="/dev/nvme1n1", volumes=[]), fresh=True)
+    assert fm.mount_volume(usb())                             # an existing volume: its own device
+    assert [c[-1] for c in ran] == ["/dev/nvme1n1p1", "/dev/sdb1"] and ran[0][:2] == ["udisksctl", "mount"]
 
 
 def test_macos_plan():
@@ -72,8 +76,9 @@ def test_macos_plan():
 def test_windows_plan():
     d = usb(device="\\\\.\\PhysicalDrive2", volumes=[Volume("\\\\.\\E:", 1, "exFAT", mount_points=["E:\\"])])
     plan = plan_format(d, platform="win32")
-    assert [s.kind for s in plan.steps] == ["lock", "write", "rescan"]
+    assert [s.kind for s in plan.steps] == ["rescan"]
     assert plan.steps[-1].command[-1] == "Update-Disk -Number 2"
+    assert plan.steps[-1].command[0].endswith("\\powershell.exe")
     assert plan.raw_device == "\\\\.\\PhysicalDrive2"
 
 
@@ -156,8 +161,7 @@ def test_execute_device_flow_with_fakes(monkeypatch):
         return subprocess.CompletedProcess(cmd, 0, "", "")
 
     assert execute_plan(plan, plan.drive.id, runner=runner, lister=lambda: [usb()]) == "ok"
-    assert log == [("udisksctl", "unmount"), ("write", "/dev/sdb"), ("blockdev", "--rereadpt"),
-                   ("udisksctl", "mount")]
+    assert log == [("udisksctl", "unmount"), ("write", "/dev/sdb"), ("blockdev", "--rereadpt")]
 
 
 def test_execute_unmount_failure(monkeypatch):
@@ -180,8 +184,13 @@ def test_elevation_commands(monkeypatch):
     method, argv = relaunch_elevated_command(["x"], platform="linux")
     assert method == "sudo" and argv[0] == "sudo"
     monkeypatch.setattr(fm.shutil, "which", lambda n: "/usr/bin/pkexec")
+    monkeypatch.setenv("DISPLAY", ":0")
     method, argv = relaunch_elevated_command(["x"], platform="linux")
-    assert method == "pkexec" and argv[-1] == "x"
+    assert method == "pkexec" and argv[0] == "pkexec" and argv[-1] == "x" and "env" not in argv
+    # no graphical session (ssh, a console): pkexec would ask on the terminal the app draws on
+    monkeypatch.delenv("DISPLAY")
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    assert relaunch_elevated_command(["x"], platform="linux")[0] == "sudo"
     assert isinstance(fm.is_admin(), bool)
 
 

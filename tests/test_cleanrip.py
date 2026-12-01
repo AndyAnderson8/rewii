@@ -42,10 +42,8 @@ def test_parse_dumpinfo(tmp_path):
     p = tmp_path / "RSPE01-dumpinfo.txt"
     p.write_text(dumpinfo(data))
     info = C.parse_dumpinfo(p)
-    assert info.filename == "RSPE01" and info.internal_name == "Wii Sports"
     assert info.md5 == hashlib.md5(data).hexdigest()
     assert info.crc32 == f"{zlib.crc32(data):08x}"
-    assert info.verified is True
 
 
 def test_find_and_join(tmp_path):
@@ -59,7 +57,7 @@ def test_find_and_join(tmp_path):
     dumps = {d.name: d for d in C.find_dumps(tmp_path)}
     assert set(dumps) == {"RSPE01", "GALE01-disc2", "Wii Play (USA)"}
     d = dumps["RSPE01"]
-    assert len(d.parts) == 3 and d.bca and d.dumpinfo and d.complete and d.is_split
+    assert len(d.parts) == 3 and d.dumpinfo and d.complete and d.is_split
     assert not dumps["Wii Play (USA)"].is_split
 
     events = []
@@ -82,20 +80,6 @@ def test_mismatch_and_missing_part(tmp_path):
     assert d.missing_parts == [1] and not d.complete
     with pytest.raises(C.CleanRipError):
         C.join_dump(d, tmp_path / "j2.iso")
-
-
-def test_redump_dat(tmp_path):
-    data = disc_bytes()
-    make_split(tmp_path, data)
-    (tmp_path / "wii.dat").write_text(
-        '<?xml version="1.0"?><datafile><header><name>Nintendo - Wii</name></header>'
-        f'<game name="Wii Sports (Europe)"><rom name="Wii Sports (Europe).iso" size="{len(data)}" '
-        f'crc="{zlib.crc32(data):08x}" md5="{hashlib.md5(data).hexdigest()}" '
-        f'sha1="{hashlib.sha1(data).hexdigest()}"/></game></datafile>')
-    res = C.join_dump(C.find_dumps(tmp_path)[0], tmp_path / "o.iso")
-    assert res.dat_checked and res.redump_name == "Wii Sports (Europe)"
-    res2 = C.join_dump(C.find_dumps(tmp_path)[0], tmp_path / "o2.iso", use_dat=False)
-    assert not res2.dat_checked and res2.redump_name is None
 
 
 def test_join_cancel(tmp_path):

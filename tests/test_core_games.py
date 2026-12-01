@@ -8,7 +8,7 @@ from rewii.core import forwarder as F
 from rewii.core import games as G
 from rewii.core.config import Settings
 from rewii.core.layout import DriveLayout, game_folder_name, safe_name
-from rewii.core.wbfs import SplitWriter, WbfsPartition, write_iso, write_wbfs
+from rewii.core.wbfs import WbfsPartition, write_wbfs
 
 CERTS = bytes(2560)       # a stand-in certificate chain (the builders only embed it)
 
@@ -68,9 +68,7 @@ def test_wbfs_roundtrip(wii, tmp_path):
             for s, u in enumerate(used):
                 if u:
                     assert w.read(s * D.WII_SECTOR, D.WII_SECTOR) == d.read(s * D.WII_SECTOR, D.WII_SECTOR)
-            iso = write_iso(w, tmp_path / "back.iso")[0]
-    with D.open_disc(iso) as d2:
-        assert D.read_wii_file(d2, "data.bin") == b"\x5A" * 70000
+            assert D.read_wii_file(w, "data.bin") == b"\x5A" * 70000
 
 
 def test_wbfs_split(wii, tmp_path):
@@ -87,14 +85,6 @@ def test_ciso_reader(wii, tmp_path):
     with D.open_disc(c) as r:
         assert r.format == "CISO"
         assert D.read_wii_file(r, "data.bin") == b"\x5A" * 70000
-
-
-def test_split_writer_part_naming(tmp_path):
-    w = SplitWriter(tmp_path / "a.iso", 10, naming="part")
-    w.write_at(0, b"x" * 25)
-    w.truncate(25)
-    w.close()
-    assert [p.name for p in w.paths] == ["a.iso", "a.part1.iso", "a.part2.iso"]
 
 
 def test_verify(wii, tmp_path):

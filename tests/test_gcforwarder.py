@@ -100,6 +100,16 @@ def test_long_text_is_truncated_not_grown():
     assert len(t["T_name"]) == 49 and len(t["T_long_descripti"]) < 1200
 
 
+def test_titles_with_emoji_fit_their_fixed_size_fields():
+    """Characters outside the basic plane take four UTF-16 bytes each: the text is cut by
+    bytes (it used to be cut by characters and overflow, crashing the build)."""
+    banner = GC.build_gc_banner("\U0001F3AE" * 300, None, synopsis="\U0001F600" * 5000)
+    t = _texts(banner)
+    assert t["T_name"] == "\U0001F3AE" * 24 and set(t["T_long_descripti"]) == {"\U0001F600"}
+    assert GC._utf16("a\U0001F3AEb", 4) == "a".encode("utf-16-be")          # never half a character
+    assert GC._utf16("ab", 80) == "ab".encode("utf-16-be")
+
+
 def test_make_gc_channel(drive, tmp_path, certs, nin):
     lay, game = drive
     (lay.root / "nincfg.bin").write_bytes(GC.build_nin_cfg("/old.iso", "GOLD", None)[:8]

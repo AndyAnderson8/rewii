@@ -14,6 +14,7 @@ from rewii.core.wad import Refused, inspect_wad
 from test_wad import CERTS, make_title  # noqa: E402  (tests dir is on sys.path)
 
 CA, CP, XS = CERTS[:0x400], CERTS[0x400:0x700], CERTS[0x700:0xA00]
+REAL_CHAIN_SIGNED = nus._chain_signed
 
 
 class FakeNus:
@@ -52,6 +53,7 @@ def fake(monkeypatch):
     net.set_client(httpx.Client(transport=httpx.MockTransport(f.handler)))
     # synthetic certificates can't carry Nintendo's real signatures
     monkeypatch.setattr(Title, "get_is_signed", lambda self: True)
+    monkeypatch.setattr(nus, "_chain_signed", lambda chain: True)
     yield f
     net.set_client(None)
 
@@ -259,3 +261,15 @@ def test_existing_modified_wad_is_downloaded_again(fake, tmp_path, monkeypatch):
     monkeypatch.setattr(Title, "get_is_signed", lambda self: False)
     assert not nus._existing_ok(layout.root / e.filename, e)
     assert not nus._existing_ok(layout.root / e.filename, nus.CIOS_BASE["wii"][1])
+
+
+def test_a_certificate_chain_that_is_not_nintendos_is_refused(fake, monkeypatch):
+    """NUS is plain http: a chain of the right shape but without Nintendo's signatures
+    (a proxy, a hostile network) must never be cached or built into a channel."""
+    from rewii.core import config
+    monkeypatch.setattr(nus, "_chain_signed", REAL_CHAIN_SIGNED)
+    fake.add(make_title("0000000100000002", version=513, ios=80, region=1, name=None, fakesign=False))
+    assert not nus._chain_ok(CA + CP + XS)
+    with pytest.raises(nus.NusError, match="aren't genuine"):
+        nus.cert_chain()
+    assert not (config.cache_dir() / nus.CERT_CHAIN_CACHE).exists()

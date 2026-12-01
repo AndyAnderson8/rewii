@@ -29,9 +29,10 @@ def is_disc_id(game_id: object) -> bool:
 
 
 def id_in_brackets(name: str) -> str | None:
-    """The disc ID in a ``Title [GAMEID]`` style name, or None."""
-    m = BRACKETED_ID_RE.search(name)
-    return m.group(1) if m else None
+    """The disc ID in a ``Title [GAMEID]`` style name, or None. The last bracketed ID
+    counts: in ``Mario Kart [Europe] [RMCE01]`` the ID is RMCE01, not "Europe"."""
+    found = BRACKETED_ID_RE.findall(name)
+    return found[-1] if found else None
 
 
 def platform_guess(game_id: str) -> str:

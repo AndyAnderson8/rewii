@@ -62,6 +62,9 @@ MBR_TYPE_FAT32_LBA = 0x0C
 MEDIA_FIXED = 0xF8
 EOC = 0x0FFFFFFF
 WIPE_BYTES = 1024 * 1024
+#: What ReWii formats a drive with unless told otherwise (the wii.hacks.guide recommendation).
+DEFAULT_LABEL = "REWII"
+DEFAULT_CLUSTER = 32768
 _CHUNK = 4 * 1024 * 1024              # write zeros in 4 MiB chunks (multiple of 512)
 
 _LABEL_OK = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 !#$%&'()-@^_`{}~")
@@ -118,7 +121,7 @@ def _fat_size(volume_sectors: int, reserved: int, spc: int) -> int:
     return (tmp1 + tmp2 - 1) // tmp2
 
 
-def plan_fat32(size_bytes: int, cluster_size: int = 32768, partition: bool = True,
+def plan_fat32(size_bytes: int, cluster_size: int = DEFAULT_CLUSTER, partition: bool = True,
                shrink_clusters: bool = True) -> Fat32Geometry:
     """Compute the FAT32 layout for a target of ``size_bytes``.
 
@@ -340,16 +343,19 @@ def _target_size(f: BinaryIO) -> int:
 
 
 def format_fat32(target: str | os.PathLike[str] | BinaryIO, size_bytes: Optional[int] = None,
-                 label: str = "REWII", cluster_size: int = 32768, partition: bool = True,
+                 label: str = DEFAULT_LABEL, cluster_size: int = DEFAULT_CLUSTER, partition: bool = True,
                  progress: Optional[ProgressFn] = None, cancel: Optional[CancelToken] = None,
-                 *, volume_id: Optional[int] = None,
-                 disk_signature: Optional[int] = None) -> FormatResult:
+                 *, volume_id: Optional[int] = None, disk_signature: Optional[int] = None,
+                 device_size: Optional[int] = None) -> FormatResult:
     """Write an MBR + FAT32 volume to ``target``.
 
     ``target`` is an image-file path, a raw device path (``/dev/sdX``,
     ``/dev/rdiskN``, ``\\\\.\\PhysicalDriveN``) or an already-open binary file
     object (opened ``r+b``, unbuffered for raw devices). The caller is
     responsible for unmounting/locking real devices first (see ``formatting``).
+
+    ``device_size`` is the whole device's size when that is more than ``size_bytes``
+    (a drive over 2 TiB): the old partition data at its very end is wiped too.
 
     ``size_bytes`` defaults to the current size of the target; pass it
     explicitly for devices whose size can't be read by seeking (macOS rdisk,
@@ -406,6 +412,11 @@ def format_fat32(target: str | os.PathLike[str] | BinaryIO, size_bytes: Optional
             first = max(geo.data_start + geo.sectors_per_cluster, geo.total_sectors - tail)
             if first < geo.total_sectors:
                 zero.append((first, geo.total_sectors - first))
+            # a drive bigger than the volume (over 2 TiB): its real end is further on, and
+            # that is where an old GPT keeps its backup header
+            end = (device_size or 0) // SECTOR
+            if end > geo.total_sectors:
+                zero.append((max(geo.total_sectors, end - tail), end - max(geo.total_sectors, end - tail)))
         if fresh:
             zero = []  # a newly created sparse file already reads as zeros
 

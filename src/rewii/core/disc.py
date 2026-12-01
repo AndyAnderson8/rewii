@@ -17,6 +17,7 @@ from typing import BinaryIO, Optional
 
 from Crypto.Cipher import AES
 from .errors import ReWiiError
+from .fileops import align
 from .ids import is_disc_id
 
 WII_MAGIC = 0x5D1C9EA3
@@ -238,7 +239,7 @@ class WbfsFileReader(DiscReader):
         self.sec_sz = 1 << wbfs_s
         self.n_hd_sec = n_hd_sec
         self.n_wbfs_sec_disc = (WII_DL_SECTORS * WII_SECTOR) // self.sec_sz
-        disc_info_sz = _align(0x100 + self.n_wbfs_sec_disc * 2, self.hd_sz)
+        disc_info_sz = align(0x100 + self.n_wbfs_sec_disc * 2, self.hd_sz)
         info = self.m.read(self.part_off + self.hd_sz + slot * disc_info_sz, 0x100 + self.n_wbfs_sec_disc * 2)
         self.header = info[:0x100]
         self.wlba = struct.unpack(f">{self.n_wbfs_sec_disc}H", info[0x100:])
@@ -729,7 +730,3 @@ def incomplete_reason(d: DiscReader, *, include_update: bool = False,
     except DiscError as e:
         return f"the image is damaged ({e})"
     return None
-
-
-def _align(n: int, a: int) -> int:
-    return (n + a - 1) // a * a
