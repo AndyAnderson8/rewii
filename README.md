@@ -4,17 +4,17 @@
 
 **The all-in-one toolkit for softmodded Wiis.** One app for everything you do on the computer side once your Wii has the Homebrew Channel:
 
-- **Games** – add Wii and GameCube games (ISO, WBFS, CISO, RVZ, WIA, NKit, CleanRip dumps) straight onto the drive in the right layout, with cover art, verify them, and pick cheat codes (for USB Loader GX and GameCube channels).
-- **Channels** – put any Wii or GameCube game on the Wii Menu, right from the Games list (it shows which games have one). For Wii games, choose the launch screen: the game's **cover art** or a plain **black** screen. GameCube channels start the game straight in Nintendont.
-- **WADs** – add Virtual Console, WiiWare and other channel WADs to the drive for YAWMME; ReWii inspects each one (type, region, IOS, signature, damage) and blocks dangerous ones (wrong region or console system files).
-- **Homebrew** – browse, install and update all 300+ Open Shop Channel apps, or send one straight to the Wii over Wi-Fi.
-- **Saves** – back up Wii and GameCube saves with full version history, and restore any version.
-- **Backups** – snapshot the whole drive, clone it to a bigger drive, and keep verified NAND backups with an SD rescue kit for BootMii.
-- **Drive** – detect problems and fix them, **format FAT32** at any size (Windows can't format drives over 32 GB as FAT32), and set up the essential apps in one click.
-- **Wii System** – tools for the Wii's own software: read SysCheck reports, get the cIOS and 4.3 update files, update the Homebrew Channel and BootMii (HackMii installer), keep Priiloader's hack list current or add patches, edit BootMii's settings, and add themes and Riivolution mods. (USB Loader GX's settings are in Settings.)
-- **Guides** – step-by-step guides for the parts done on the Wii itself: NAND backup, Priiloader, d2x cIOS, installing channels, saves, online play. Each guide's *Get the files* button puts what it needs on the drive. Other sections have a small *How do I…?* button that opens the matching guide.
+- **Games** – add Wii and GameCube games (ISO, WBFS, CISO, RVZ, WIA, NKit, CleanRip dumps) straight onto the drive in the right layout, with cover art; each new game is checked for damage.
+- **Channels** – put any Wii or GameCube game on the Wii Menu, right from the Games list. For Wii games, choose the launch screen: the game's **cover art** or a plain **black** screen. GameCube channels start the game straight in Nintendont.
+- **WADs** – add Virtual Console, WiiWare and other channel WADs to the drive for YAWMME; ReWii inspects each one and blocks dangerous ones (another console's system files).
+- **Saves** – back up Wii and GameCube saves into a folder you choose (every version kept) and restore them.
+- **Cheats** and **Mods** – pick Ocarina/Gecko cheat codes per game, and add Riivolution mods.
+- **Homebrew** – browse, install and update the Open Shop Channel's apps.
+- **Drive** – format FAT32 at any size (Windows can't format drives over 32 GB as FAT32), set up the apps the Wii needs (including the d2x cIOS installer and its files), and find and fix problems.
+- **Drive backup** – copy the whole drive to a folder you choose, and restore it.
+- **Guides** – step-by-step help for what's done on the Wii itself: installing the cIOS and channels, playing games and online, saves, ripping discs.
 
-Exploiting the Wii (installing the Homebrew Channel) is out of scope. See [wii.hacks.guide](https://wii.hacks.guide) for that.
+Softmodding the Wii itself (installing the Homebrew Channel, BootMii and backing up its NAND) is out of scope: follow [wii.hacks.guide](https://wii.hacks.guide) first, and keep the NAND backup it has you make.
 
 ## The ReWii way: one USB drive
 

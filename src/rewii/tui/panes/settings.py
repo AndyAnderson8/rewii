@@ -52,13 +52,13 @@ class SettingsPane(Pane):
                                      "Saves room; games play the same.")
                 with Vertical(classes="card -alt"):
                     yield Label("Your Wii", classes="head")
-                    yield Static("Picks the right system files (cIOS, updates, themes) and apps - wrong "
-                                 "ones can brick a Wii. Asked when ReWii first starts.", classes="note")
+                    yield Static("Picks the right cIOS files and apps - wrong ones can brick a Wii. "
+                                 "Asked when ReWii first starts.", classes="note")
                     yield Label("Console type", classes="field")
                     yield Select([(CONSOLE_LABELS[c], c) for c in CONSOLE_TYPES],
                                  value=s.console_type if s.console_type in CONSOLE_TYPES else Select.NULL,
                                  prompt="Not set", id="ctype")
-                    yield Label("Region", classes="field")
+                    yield Label("Region (optional)", classes="field")
                     yield Select([(REGION_LABELS[r], r) for r in REGIONS],
                                  value=s.console_region if s.console_region in REGIONS else Select.NULL,
                                  prompt="Not set", id="region")
@@ -110,8 +110,6 @@ class SettingsPane(Pane):
             return
         s.forwarder_style, s.cover_lang = style, lang
         s.scrub_games = self.query_one("#scrub", Switch).value
-        if (ctype, region) != (s.console_type, s.console_region):
-            s.korean_known = s.korean_known and region == s.console_region
         s.console_type, s.console_region = ctype, region
         if self.rapp.save_settings():
             self.app.notify("Settings saved")

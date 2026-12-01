@@ -53,9 +53,6 @@ class HomebrewPane(Pane):
             yield Button("Uninstall", id="remove", disabled=True)
             yield Button("Details", id="details", disabled=True)
             yield Button("Update all", id="updall", disabled=True)
-            yield Button("Update Homebrew Channel…", id="hbc",
-                         tooltip="Puts the official HackMii installer on the drive, to update the Homebrew "
-                         "Channel (and BootMii) inside the Wii.")
         yield Tabs(Tab("Installed on the drive", id="inst"), Tab("Browse all apps", id="all"), id="show")
         with Horizontal(classes="toolbar"):
             yield Input(placeholder="Search apps…", id="q")
@@ -69,23 +66,11 @@ class HomebrewPane(Pane):
 
     def button_actions(self) -> dict[str, Callable[[], Any]]:
         return {"install": self.action_install, "update": self.action_update,
-                "updall": self.action_updall, "remove": self.action_remove, "hbc": self.action_hbc,
+                "updall": self.action_updall, "remove": self.action_remove,
                 "details": self.action_details}
 
     def _recommended(self) -> set[str]:
         return {i.slug for i in osc.starter_kit(self._platform(), "all")}
-
-    @work(exclusive=True, group="hb")
-    async def action_hbc(self) -> None:
-        lay = self.need_drive()
-        if lay is None:
-            return
-        from ...core import sysfiles
-        res = await self.job("Getting the HackMii installer", lambda p, c: sysfiles.stage_hackmii(lay, p, c),
-                             cancellable=False)
-        if res is not FAILED:
-            self.rapp.show_guide("update-hbc")
-            await self.message("Ready", "The HackMii installer is on the drive. Follow the steps in the guide.")
 
     def reload(self) -> None:
         self._load(False)
