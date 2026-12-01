@@ -34,6 +34,7 @@ to be simpler. Everything below is compared with 0.1.0.
 - ReWii has an icon, and names its window "ReWii".
 
 ### Changed
+- New tagline: "ReWii – Your all-in-one Wii USB drive manager" (Home, README, `rewii --help`).
 - Games and channels go straight onto the drive: "Add games…" takes Wii and GameCube
   games and channel WADs together, converts what needs converting and copies them there.
   "Create channels" builds channels into the drive's wad/ folder, and the list shows each

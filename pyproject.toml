@@ -1,7 +1,7 @@
 [project]
 name = "rewii"
 version = "0.1.0"
-description = "Games, channels, homebrew and saves for your softmodded Wii's USB drive."
+description = "Your all-in-one Wii USB drive manager: games, channels, homebrew and saves for a softmodded Wii."
 readme = "README.md"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE", "NOTICE.md"]
