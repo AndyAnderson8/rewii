@@ -14,7 +14,7 @@ from rewii.core.config import Settings
 
 @pytest.fixture(autouse=True)
 def _isolated(tmp_path, monkeypatch):
-    s = Settings(library_dir=str(tmp_path / "lib"))
+    s = Settings()
     monkeypatch.setattr(Settings, "load", classmethod(lambda cls, path=None: s))
     monkeypatch.setattr(cli, "_title_db", lambda settings: None)    # no GameTDB download
     monkeypatch.setattr("sys.stdin", io.StringIO(""))               # not a terminal

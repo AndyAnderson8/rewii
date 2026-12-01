@@ -475,6 +475,7 @@ def wii_partitions(d: DiscReader) -> list[WiiPartition]:
 
 def _wii_partitions(d: DiscReader) -> list[WiiPartition]:
     parts: list[WiiPartition] = []
+    seen: set[int] = set()
     tables = d.read(0x40000, 0x20)
     for t in range(4):
         count, tbl = struct.unpack(">II", tables[t * 8:t * 8 + 8])
@@ -485,6 +486,9 @@ def _wii_partitions(d: DiscReader) -> list[WiiPartition]:
         for i in range(count):
             poff, ptype = struct.unpack(">II", ents[i * 8:i * 8 + 8])
             poff <<= 2
+            if poff in seen:           # listed again (a damaged or crafted table): one is enough
+                continue
+            seen.add(poff)
             hdr = d.read(poff, 0x2C0)
             tmd_size, tmd_off = struct.unpack(">II", hdr[0x2A4:0x2AC])
             data_off, data_size = struct.unpack(">II", hdr[0x2B8:0x2C0])

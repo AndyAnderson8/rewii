@@ -11,7 +11,6 @@ import pytest
 from Crypto.Cipher import AES
 
 from rewii.core import saves as S
-from rewii.core.config import Settings
 
 
 # --------------------------------------------------------------------------- builders
@@ -98,8 +97,9 @@ def make_memcard(saves: list[tuple[str, str, str, int, str]], mbits: int = 4) ->
 
 
 @pytest.fixture
-def settings(tmp_path: Path) -> Settings:
-    return Settings(library_dir=str(tmp_path / "lib"))
+def keep(tmp_path: Path) -> Path:
+    """The folder save backups go into."""
+    return tmp_path / "kept"
 
 
 # --------------------------------------------------------------------------- data.bin
@@ -113,15 +113,6 @@ def test_parse_databin(tmp_path: Path) -> None:
     assert info.banner and info.banner.subtitle == "Race!" and info.banner.icon_count == 1
     assert info.md5_ok
     assert [(f.name, f.size) for f in info.files] == [("a.dat", 100), ("b.dat", 64)]
-
-
-def test_extract_databin(tmp_path: Path) -> None:
-    p = tmp_path / "data.bin"
-    p.write_bytes(make_databin(files={"save.dat": b"abc" * 50}))
-    out = S.extract_databin(p, tmp_path / "out")
-    assert (tmp_path / "out" / "save.dat").read_bytes() == b"abc" * 50
-    assert (tmp_path / "out" / "banner.bin").read_bytes()[:4] == b"WIBN"
-    assert len(out) == 2
 
 
 def test_parse_databin_rejects_garbage(tmp_path: Path) -> None:
@@ -146,6 +137,38 @@ def test_memcard_and_gci(tmp_path: Path) -> None:
     g = S.parse_gci(gci)
     assert g.game_code == "GZLE" and g.comment == "Zelda"
     assert gci.read_bytes()[0x40 + 0x40] == 0x41   # data from the 2nd save's blocks
+
+
+def _rewrite_card(card: Path, edit) -> None:
+    """Change the active directory block (``d``) and block table (``bat``), fixing checksums."""
+    raw = bytearray(card.read_bytes())
+    d, bat = bytearray(raw[S.GC_BLOCK:2 * S.GC_BLOCK]), bytearray(raw[3 * S.GC_BLOCK:4 * S.GC_BLOCK])
+    edit(d, bat)
+    _dir_checksums(d)
+    struct.pack_into(">HH", bat, 0, *S.gc_checksum(bytes(bat[4:])))
+    raw[S.GC_BLOCK:2 * S.GC_BLOCK] = d
+    raw[3 * S.GC_BLOCK:4 * S.GC_BLOCK] = raw[4 * S.GC_BLOCK:5 * S.GC_BLOCK] = bat
+    card.write_bytes(bytes(raw))
+
+
+def test_card_with_a_deleted_save_and_a_broken_chain(tmp_path: Path) -> None:
+    card = tmp_path / "ninmem.raw"
+    card.write_bytes(make_memcard([("GALE", "01", "a", 1, "A"), ("GZLE", "01", "b", 1, "B"),
+                                   ("GM4E", "01", "c", 2, "C")]))
+
+    def edit(d: bytearray, bat: bytearray) -> None:
+        d[0x40:0x80] = b"\xff" * 0x40                       # the middle save was deleted
+        struct.pack_into(">H", bat, 0x0A + (7 - 5) * 2, 0x7000)   # the last one's chain leaves the card
+    _rewrite_card(card, edit)
+    mc = S.parse_memcard(card)                              # the card still lists (it used to crash)
+    assert [(s.index, s.game_code) for s in mc.saves] == [(0, "GALE"), (2, "GM4E")]
+    # saves are addressed by their slot on the card, not their place in the list
+    assert S.export_gci(card, 0, tmp_path / "out").name == "01-GALE-a.gci"
+    with pytest.raises(S.SaveError, match="no save #1"):
+        S.export_gci(card, 1, tmp_path / "out")
+    with pytest.raises(S.SaveError, match="chain is broken"):
+        S.export_gci(card, 2, tmp_path / "out")
+    assert sorted(p.name for p in (tmp_path / "out").iterdir()) == ["01-GALE-a.gci"]
 
 
 # --------------------------------------------------------------------------- discovery
@@ -182,46 +205,46 @@ def test_discover_classifies_by_content(tmp_path: Path) -> None:
 
 
 # --------------------------------------------------------------------------- library
-def test_backup_dedupe_and_restore(tmp_path: Path, settings: Settings) -> None:
+def test_backup_dedupe_and_restore(tmp_path: Path, keep: Path) -> None:
     drive = tmp_path / "drive"
     make_drive(drive)
     found = S.discover_saves(drive)
     mkw = next(s for s in found if s.game_id == "RMCE")
-    r1 = S.backup_save(mkw, settings, now=datetime(2026, 1, 1, 12, 0, 0))
+    r1 = S.backup_save(mkw, keep, now=datetime(2026, 1, 1, 12, 0, 0))
     assert r1.created
     assert r1.version.dir.parent.name == "RMCE - Mario Kart Wii"
     assert r1.version.dir.name == "20260101-120000"
     assert (r1.version.dir / "Mario Kart Wii.bin").is_file()
     meta = json.loads((r1.version.dir / S.SIDECAR).read_text())
     assert meta["kind"] == S.KIND_DATABIN and len(meta["sha1"]) == 40
-    r2 = S.backup_save(mkw, settings, now=datetime(2026, 1, 2))
+    r2 = S.backup_save(mkw, keep, now=datetime(2026, 1, 2))
     assert not r2.created and r2.version.dir == r1.version.dir
     # restore to Data Management location
-    res = S.restore_save(r1.version, drive, S.APP_DATA_MGMT, settings)
+    res = S.restore_save(r1.version, drive, S.APP_DATA_MGMT, keep)
     assert res.dest == drive / "private" / "wii" / "title" / "RMCE" / "data.bin"
     assert res.copied and res.previous_backup is None
-    again = S.restore_save(r1.version, drive, S.APP_SGM, settings)
+    again = S.restore_save(r1.version, drive, S.APP_SGM, keep)
     assert not again.copied                      # identical already there
 
 
-def test_restore_backs_up_different_existing(tmp_path: Path, settings: Settings) -> None:
+def test_restore_backs_up_different_existing(tmp_path: Path, keep: Path) -> None:
     drive = tmp_path / "drive"
     make_drive(drive)
     card = next(s for s in S.discover_saves(drive) if s.path.name == "GALE.raw")
-    v = S.backup_save(card, settings).version
+    v = S.backup_save(card, keep).version
     # the drive save changes afterwards
     card.path.write_bytes(make_memcard([("GALE", "01", "newer", 4, "Melee")]))
-    res = S.restore_save(v, drive, S.APP_NINTENDONT, settings)
+    res = S.restore_save(v, drive, S.APP_NINTENDONT, keep)
     assert res.copied and res.previous_backup is not None
     assert res.previous_backup.sha1 != v.sha1
     assert S.sha1_file(drive / "saves" / "GALE.raw") == v.sha1
-    assert len(S.list_backups(settings, "GALE")) == 2
+    assert len(S.list_backups(keep, "GALE")) == 2
 
 
-def test_restore_destinations(tmp_path: Path, settings: Settings) -> None:
+def test_restore_destinations(tmp_path: Path, keep: Path) -> None:
     drive = tmp_path / "drive"
     make_drive(drive)
-    vs = {s.path.name: S.backup_save(s, settings).version for s in S.discover_saves(drive)}
+    vs = {s.path.name: S.backup_save(s, keep).version for s in S.discover_saves(drive)}
     ext = vs["0001000053534245"]
     assert S.restore_destination(ext, drive, S.APP_SGM) == drive / "savegames" / "0001000053534245"
     with pytest.raises(S.SaveError):
@@ -232,19 +255,19 @@ def test_restore_destinations(tmp_path: Path, settings: Settings) -> None:
     # extracted folder round-trip
     import shutil
     shutil.rmtree(drive / "savegames")
-    res = S.restore_save(ext, drive, S.APP_SGM, settings)
+    res = S.restore_save(ext, drive, S.APP_SGM, keep)
     assert (res.dest / "advsv0.bin").read_bytes() == b"1" * 100
 
 
 # --------------------------------------------------------------------------- regressions
-def test_game_id_from_save_cannot_leave_the_drive(tmp_path: Path, settings: Settings) -> None:
+def test_game_id_from_save_cannot_leave_the_drive(tmp_path: Path, keep: Path) -> None:
     assert S._printable_id(b"/tmp") == "2F746D70" and S._printable_id(b"RMCE") == "RMCE"
     assert S._printable_id(b"a:\\b") != "a:\\b" and S._printable_id(b"../.") != "../."
     evil = tmp_path / "evil.bin"
     evil.write_bytes(make_databin(game="/tmp"))
     s = S.classify_save(evil)
     assert s is not None and s.game_id == "2F746D70"
-    v = S.backup_save(s, settings).version
+    v = S.backup_save(s, keep).version
     with pytest.raises(S.SaveError):
         S.restore_destination(v, tmp_path / "drive", S.APP_DATA_MGMT)
     # a hand-edited sidecar can't smuggle a path in either
@@ -257,42 +280,42 @@ def test_game_id_from_save_cannot_leave_the_drive(tmp_path: Path, settings: Sett
         S.restore_destination(v, tmp_path / "drive", S.APP_SGM)
 
 
-def test_backup_is_not_trusted_when_library_copy_is_gone(tmp_path: Path, settings: Settings) -> None:
+def test_backup_is_not_trusted_when_library_copy_is_gone(tmp_path: Path, keep: Path) -> None:
     drive = tmp_path / "drive"
     make_drive(drive)
     mkw = next(s for s in S.discover_saves(drive) if s.game_id == "RMCE")
-    r1 = S.backup_save(mkw, settings, now=datetime(2026, 1, 1))
+    r1 = S.backup_save(mkw, keep, now=datetime(2026, 1, 1))
     r1.version.path.unlink()                      # sidecar stays, the save itself is gone
-    r2 = S.backup_save(mkw, settings, now=datetime(2026, 1, 2))
+    r2 = S.backup_save(mkw, keep, now=datetime(2026, 1, 2))
     assert r2.created and r2.version.path.is_file() and r2.version.dir != r1.version.dir
     r2.version.path.write_bytes(b"bit rot")       # or silently damaged
-    r3 = S.backup_save(mkw, settings, now=datetime(2026, 1, 3))
+    r3 = S.backup_save(mkw, keep, now=datetime(2026, 1, 3))
     assert r3.created and S.sha1_file(r3.version.path) == r3.version.sha1
 
 
-def test_restore_keeps_drive_save_when_library_copy_is_bad(tmp_path: Path, settings: Settings) -> None:
+def test_restore_keeps_drive_save_when_library_copy_is_bad(tmp_path: Path, keep: Path) -> None:
     drive = tmp_path / "drive"
     make_drive(drive)
     card = next(s for s in S.discover_saves(drive) if s.path.name == "GALE.raw")
-    v = S.backup_save(card, settings).version
+    v = S.backup_save(card, keep).version
     newer = make_memcard([("GALE", "01", "newer", 4, "Melee")])
     card.path.write_bytes(newer)
     v.path.unlink()                               # library copy missing
     with pytest.raises(S.SaveError, match="nothing was changed"):
-        S.restore_save(v, drive, S.APP_NINTENDONT, settings)
+        S.restore_save(v, drive, S.APP_NINTENDONT, keep)
     assert card.path.read_bytes() == newer
     v.path.write_bytes(b"damaged")                # library copy damaged
     with pytest.raises(S.SaveError, match="nothing was changed"):
-        S.restore_save(v, drive, S.APP_NINTENDONT, settings)
+        S.restore_save(v, drive, S.APP_NINTENDONT, keep)
     assert card.path.read_bytes() == newer
     assert [p.name for p in card.path.parent.iterdir() if "rewii" in p.name] == []
 
 
-def test_restore_failure_midway_leaves_drive_save(tmp_path: Path, settings: Settings, monkeypatch) -> None:
+def test_restore_failure_midway_leaves_drive_save(tmp_path: Path, keep: Path, monkeypatch) -> None:
     drive = tmp_path / "drive"
     make_drive(drive)
     card = next(s for s in S.discover_saves(drive) if s.path.name == "GALE.raw")
-    v = S.backup_save(card, settings).version
+    v = S.backup_save(card, keep).version
     newer = make_memcard([("GALE", "01", "newer", 4, "Melee")])
     card.path.write_bytes(newer)
     real = S._copy_path
@@ -303,16 +326,16 @@ def test_restore_failure_midway_leaves_drive_save(tmp_path: Path, settings: Sett
         real(src, dest)
     monkeypatch.setattr(S, "_copy_path", failing)
     with pytest.raises(OSError):
-        S.restore_save(v, drive, S.APP_NINTENDONT, settings)
+        S.restore_save(v, drive, S.APP_NINTENDONT, keep)
     assert card.path.read_bytes() == newer         # still there, and it was backed up first
-    assert len(S.list_backups(settings, "GALE")) == 2
+    assert len(S.list_backups(keep, "GALE")) == 2
     assert sorted(p.name for p in card.path.parent.iterdir() if "rewii" in p.name) == []
 
 
-def test_sidecar_cannot_point_outside_its_version_folder(tmp_path: Path, settings: Settings) -> None:
+def test_sidecar_cannot_point_outside_its_version_folder(tmp_path: Path, keep: Path) -> None:
     drive = tmp_path / "drive"
     make_drive(drive)
-    v = S.backup_save(S.discover_saves(drive)[0], settings).version
+    v = S.backup_save(S.discover_saves(drive)[0], keep).version
     side = v.dir / S.SIDECAR
     meta = json.loads(side.read_text())
     for bad in ("../../x", "/etc/passwd", "", ".."):

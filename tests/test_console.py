@@ -7,20 +7,19 @@ from rewii.core.config import CONSOLE_TYPES, REGIONS, Settings
 
 def test_profile_properties():
     p = Settings(console_type="family", console_region="PAL").profile
-    assert (p.platform, p.wii_like, p.label, p.region_letter, p.osc_platform) == (
-        "wii", True, "Wii Family Edition", "E", "wii")
+    assert (p.platform, p.wii_like, p.label, console.osc_platform(p.console_type)) == (
+        "wii", True, "Wii Family Edition", "wii")
     assert p.is_set and console.SYSMENU_43[(p.platform, p.region)].version == 514
     mini = console.ConsoleProfile("mini", "NTSC-U")
-    assert (mini.platform, mini.osc_platform) == ("mini", "wii_mini")
+    assert (mini.platform, console.osc_platform(mini.console_type)) == ("mini", "wii_mini")
     assert ("vwii", "NTSC-K") not in console.SYSMENU_43 and ("mini", "PAL") not in console.SYSMENU_43
     assert not console.ConsoleProfile().is_set and console.ConsoleProfile().platform == ""
-    assert Settings(korean_region_changed=True).profile.korean_region_changed
 
 
 def test_every_console_type_and_region_is_covered():
     assert set(console.PLATFORM_OF) == set(CONSOLE_TYPES) == set(console.CONSOLE_LABELS)
     assert set(console.REGION_LETTER) == set(REGIONS)
-    assert set(console.OSC_PLATFORM_OF) == set(console.PLATFORMS)
+    assert set(console.OSC_PLATFORM_OF) == set(console.PLATFORM_OF.values())
     assert set(osc.PLATFORMS) == set(console.OSC_PLATFORM_OF.values())
 
 

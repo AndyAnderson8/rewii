@@ -177,8 +177,8 @@ class ModsPane(_Common):
         if not picked:
             return
         src = picked[0]
-        res = await self.job("Adding the mod", lambda p, c: RV.install_mod(src, lay, settings=None),
-                             cancellable=False, quiet=True)
+        res = await self.job("Adding the mod", lambda p, c: RV.install_mod(src, lay, progress=p, cancel=c),
+                             quiet=True)
         self.reload()
         if res is FAILED:
             return

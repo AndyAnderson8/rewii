@@ -46,7 +46,6 @@ def _no_real_drives(monkeypatch):
 
 def make_app(tmp_path: Path, drive: bool = True, **settings) -> ReWiiApp:
     (tmp_path / "drive").mkdir(exist_ok=True)
-    settings.setdefault("library_dir", str(tmp_path / "lib"))
     settings.setdefault("first_run_done", True)
     s = Settings(**settings)
     return ReWiiApp(settings=s, drive=(tmp_path / "drive") if drive else None)

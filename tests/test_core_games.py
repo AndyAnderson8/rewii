@@ -36,8 +36,7 @@ def lay(tmp_path):
 
 @pytest.fixture
 def settings(tmp_path):
-    s = Settings(library_dir=str(tmp_path / "lib"))
-    s.ensure_library()
+    s = Settings()
     return s
 
 
@@ -204,10 +203,3 @@ def test_splash_fits():
     assert Image.open(io.BytesIO(png)).size == (640, 480)
 
 
-def test_rename_on_drive(wii, lay, tmp_path):
-    d = G.install_game(lay, wii)
-    r = G.rename_game(lay, d, "Other")
-    assert r.path == lay.wbfs / "Other [RTST01]" / "RTST01.wbfs"
-    gc = G.install_game(lay, make_gc_iso(tmp_path / "gc.iso"))
-    r3 = G.rename_game(lay, gc, "GC Renamed")
-    assert r3.path.parent.name == "GC Renamed [GTST01]"

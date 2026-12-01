@@ -58,7 +58,7 @@ class BackupsPane(Pane):
                 found = []
             if found:
                 b = found[0]
-                text = (f"Last backup: {b.created[:16].replace('T', ' ')} - {len(b.files)} files, "
+                text = (f"Last backup: {b.when} - {len(b.files)} files, "
                         f"{human_size(b.size)}{', with games' if b.include_games else ''}\nin {b.dir}")
         self.from_thread(self._show_last, text)
 
@@ -91,9 +91,9 @@ class BackupsPane(Pane):
         picked = await self.pick("Folder to put the backup in", folder=True, start=self._start())
         if not picked:
             return
-        into, root, s = picked[0], lay.root, self.settings
+        into, root = picked[0], lay.root
         res = await self.job("Backing up drive", lambda p, c: BK.create_snapshot(
-            root, s, BK.suggest_label(root), include_games=games, progress=p, cancel=c, into=into), quiet=True)
+            root, into, BK.suggest_label(root), include_games=games, progress=p, cancel=c), quiet=True)
         if res is FAILED:
             return
         self._remember(into)
@@ -120,7 +120,7 @@ class BackupsPane(Pane):
         snap = found[0]
         if len(found) > 1:
             pick = await self.options("Which backup?", "That folder has several backups (newest first).",
-                                      [(str(i), f"{b.label}, {b.created[:16].replace('T', ' ')}",
+                                      [(str(i), f"{b.label}, {b.when}",
                                         f"{len(b.files)} files, {human_size(b.size)}"
                                         + (", with games" if b.include_games else ""))
                                        for i, b in enumerate(found)])
@@ -129,7 +129,7 @@ class BackupsPane(Pane):
             snap = found[int(pick)]
         if not await self.confirm(
                 "Restore drive",
-                f"Copy the backup from {snap.created[:16].replace('T', ' ')} ({len(snap.files)} files, "
+                f"Copy the backup from {snap.when} ({len(snap.files)} files, "
                 f"{human_size(snap.size)}) onto {lay.root}?\n\nFiles that are the same are skipped; files "
                 "with the same name are replaced by the backup's version. Nothing else on the drive is "
                 "deleted.", yes="Restore"):

@@ -10,7 +10,6 @@ from typing import Any
 from platformdirs import user_cache_dir, user_config_dir
 
 from .console import CONSOLE_TYPES, REGIONS, ConsoleProfile
-from .errors import ReWiiError
 from .fileops import write_atomic
 
 APP = "ReWii"
@@ -27,24 +26,6 @@ _CHOICES: dict[str, tuple[str, ...]] = {
     "online_server": ONLINE_SERVERS,
     "cover_lang": COVER_LANGS,
 }
-
-
-class ConfigError(ReWiiError, ValueError):
-    """A setting the user typed can't be used (the message says why, in plain language)."""
-
-
-def check_library_path(text: str) -> Path:
-    """The library folder for what the user typed. Raises ConfigError, a ValueError (plain-language
-    message) for an empty or relative path - a relative library would silently
-    follow whatever folder ReWii happens to be started from."""
-    t = (text or "").strip().strip('"')
-    if not t:
-        raise ConfigError("Enter a folder for the library.")
-    p = Path(t).expanduser()
-    if not p.is_absolute():
-        raise ConfigError("The library folder must be a full path (for example "
-                         f"{Path.home() / 'ReWii'}).")
-    return p
 
 
 #: Environment variables that move ReWii's settings / cache folder (portable installs, tests).
@@ -72,20 +53,11 @@ def cache_dir() -> Path:
     return p
 
 
-def default_library_dir() -> str:
-    """``~/ReWii``, worked out when a Settings object is made (not when ReWii is imported)."""
-    return str(Path.home() / "ReWii")
-
-
 @dataclass
 class Settings:
-    # where an older ReWii kept games, channels and backups; still read (channel IDs, leftovers)
-    library_dir: str = field(default_factory=lambda: default_library_dir())
-    # console profile; only needed for system-level features (NUS, themes, NAND)
+    # the console: picks the right cIOS files and apps; the region only warns about WADs
     console_type: str = ""          # "" = not set yet; see CONSOLE_TYPES
-    console_region: str = ""        # see REGIONS
-    # a Korean console changed to another region: system updates would brick it (Error 003)
-    korean_region_changed: bool = False
+    console_region: str = ""        # "" = not set; see REGIONS
     # games
     scrub_games: bool = True        # drop unused sectors + update partition
     # channels (forwarders): "cover" shows the cover art while loading, "black" is a blank screen
@@ -99,60 +71,12 @@ class Settings:
     last_drive: str = ""
     last_backup_folder: str = ""    # where the last drive backup went (the next one starts there)
     last_pick_dir: str = ""         # the folder the file picker last chose from (it starts there)
-    wii_ip: str = ""                # last address used for "Send to Wii"
     first_run_done: bool = False
 
     @property
     def profile(self) -> ConsoleProfile:
-        """The console these settings describe (type, region, Korean-changed flag)."""
-        return ConsoleProfile(self.console_type, self.console_region, self.korean_region_changed)
-
-    @property
-    def library(self) -> Path:
-        return Path(self.library_dir).expanduser()
-
-    # library sub-folders
-    @property
-    def wii_games_dir(self) -> Path:
-        return self.library / "Games" / "Wii"
-
-    @property
-    def gc_games_dir(self) -> Path:
-        return self.library / "Games" / "GameCube"
-
-    @property
-    def wads_dir(self) -> Path:
-        return self.library / "WADs"
-
-    @property
-    def channels_dir(self) -> Path:
-        return self.library / "Channels"
-
-    @property
-    def saves_dir(self) -> Path:
-        return self.library / "Saves"
-
-    @property
-    def drive_backups_dir(self) -> Path:
-        return self.library / "Backups" / "Drives"
-
-    @property
-    def nand_backups_dir(self) -> Path:
-        return self.library / "Backups" / "NAND"
-
-    @property
-    def downloads_dir(self) -> Path:
-        return self.library / "Downloads"
-
-    @property
-    def mods_dir(self) -> Path:
-        return self.library / "Mods"
-
-    def ensure_library(self) -> None:
-        """Create the backups folder's sub-folders."""
-        for p in (self.saves_dir, self.drive_backups_dir, self.nand_backups_dir,
-                  self.downloads_dir, self.mods_dir):
-            p.mkdir(parents=True, exist_ok=True)
+        """The console these settings describe (type and region)."""
+        return ConsoleProfile(self.console_type, self.console_region)
 
     # persistence
     @classmethod
@@ -162,7 +86,8 @@ class Settings:
     @classmethod
     def load(cls, path: Path | None = None) -> Settings:
         """Read the settings file. Never raises: a missing, unreadable or damaged
-        file gives the defaults, and any single bad value falls back to its default."""
+        file gives the defaults, any single bad value falls back to its default, and
+        settings an older ReWii wrote that no longer exist are ignored."""
         s = cls()
         try:
             path = path or cls.path()
@@ -198,9 +123,4 @@ def _coerce(name: str, default: Any, value: Any) -> Any:
         return None
     if name in _CHOICES:
         return value if value in _CHOICES[name] else None
-    if name == "library_dir":
-        try:
-            return str(check_library_path(value))
-        except ValueError:
-            return None
     return value

@@ -1,13 +1,12 @@
-"""Full drive backups: snapshot, list, diff, restore and drive-to-drive clone.
+"""Drive backups: copy the drive into a folder, and copy a backup back.
 
-A snapshot is a folder with a ``files/`` tree plus ``manifest.json``. The app puts
-each one in a folder the user picks (``into``: ``ReWii backup <label> <date time>``);
-without ``into`` they go to ``settings.drive_backups_dir/<label>/<timestamp>/``. Incremental snapshots hard-link files
-that are unchanged (same size + mtime, or same SHA-1 when hashing) since the
-previous snapshot of the same label, falling back to a copy where the OS or
-filesystem can't hard-link.
+A backup is a folder ``ReWii backup <label> <date time>`` (inside the folder the user
+picks) with a ``files/`` tree plus ``manifest.json``, which lists every file with its
+size, time and SHA-1. Backing up into the same folder again hard-links the files that
+are unchanged (same size and time) since the previous backup of that label, falling
+back to a copy where the OS or filesystem can't hard-link.
 
-Nothing on a target drive is deleted unless ``mirror=True`` is passed.
+Restoring never deletes anything on the target drive.
 """
 from __future__ import annotations
 
@@ -18,9 +17,8 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
-from collections.abc import Iterable
 
-from .config import Settings
+from .drives import human_size
 from .layout import GAME_DIR_NAMES, DriveLayout, safe_name
 from .fileops import (PARTIAL_DIR_SUFFIX, UnsafePath, copy_atomic, is_inside, is_temp_name, require_drive, safe_join,
                       sha1_file)
@@ -30,24 +28,16 @@ from .errors import ReWiiError
 MANIFEST = "manifest.json"
 FILES = "files"
 GAME_DIRS = GAME_DIR_NAMES
-# OS clutter that is never backed up, compared or deleted
+# OS clutter that is never backed up
 SKIP_NAMES = {"system volume information", "$recycle.bin", ".spotlight-v100", ".trashes",
               ".fseventsd", ".temporaryitems", "thumbs.db", ".ds_store"}
 MTIME_SLACK = 2.0        # FAT32 stores mtimes with 2-second resolution
 TZ_SHIFT_MAX_HOURS = 26  # UTC-12..UTC+14 apart, see _same()
 FAT32_MAX_FILE = 0xFFFFFFFF          # 4 GiB - 1: the largest file FAT32 can hold
-CHUNK = 4 * 1024 * 1024
-
-
-def _human(n: int) -> str:
-    for unit, size in (("GB", 1e9), ("MB", 1e6), ("KB", 1e3)):
-        if n >= size:
-            return f"{n / size:.1f} {unit}"
-    return f"{n} bytes"
 
 
 class BackupError(ReWiiError):
-    """A backup/restore/clone can't proceed."""
+    """A backup or restore can't proceed."""
 
 
 class FileTooBig(BackupError):
@@ -64,8 +54,8 @@ class InsufficientSpace(BackupError):
     """The target doesn't have enough free space."""
 
     def __init__(self, needed: int, free: int):
-        super().__init__(f"Not enough free space on the target: this needs {_human(needed)} but only "
-                         f"{_human(free)} is free.")
+        super().__init__(f"Not enough free space on the target: this needs {human_size(needed)} but only "
+                         f"{human_size(free)} is free.")
         self.needed = needed
         self.free = free
 
@@ -86,7 +76,7 @@ def _is_game_path(rel: str) -> bool:
 
 
 def _skip(name: str) -> bool:
-    # OS clutter, and ReWii's own unfinished files (never worth backing up or cloning)
+    # OS clutter, and ReWii's own unfinished files (never worth backing up)
     return name.lower() in SKIP_NAMES or is_temp_name(name)
 
 
@@ -124,7 +114,7 @@ def scan_tree(root: Path, *, include_games: bool = True,
 
 
 def _same(a: FileEntry, b: FileEntry) -> bool:
-    """Quick "unchanged" test: same size and (same SHA-1, if both known, else same time).
+    """Quick "unchanged" test: same size and same modification time.
 
     FAT32 stores modification times as *local* time with 2-second steps and no
     time zone. After a daylight-saving change, or on a computer set to another
@@ -132,12 +122,9 @@ def _same(a: FileEntry, b: FileEntry) -> bool:
     number of hours. Such a shift (up to :data:`TZ_SHIFT_MAX_HOURS`, within
     :data:`MTIME_SLACK`) with an identical size is treated as "unchanged" -
     otherwise every file would be copied again. The price: an edit that keeps
-    the size and lands exactly N hours after the old time is not noticed by the
-    quick test (the deep, SHA-1 comparison still catches it)."""
+    the size and lands exactly N hours after the old time is not noticed."""
     if a.size != b.size:
         return False
-    if a.sha1 and b.sha1:
-        return a.sha1 == b.sha1
     d = abs(a.mtime - b.mtime)
     if d <= MTIME_SLACK:
         return True
@@ -155,13 +142,11 @@ def _rel_to_path(base: Path, rel: str) -> Path:
 # --------------------------------------------------------------------------- snapshots
 @dataclass
 class Snapshot:
-    """A drive snapshot stored in the library."""
+    """One drive backup (its folder and manifest)."""
     dir: Path
     label: str
     created: str
-    source: str
     include_games: bool
-    hashed: bool
     files: list[FileEntry] = field(default_factory=list)
 
     @property
@@ -172,36 +157,30 @@ class Snapshot:
     def size(self) -> int:
         return sum(e.size for e in self.files)
 
-    def entry_map(self) -> dict[str, FileEntry]:
-        return {e.path: e for e in self.files}
+    @property
+    def when(self) -> str:
+        """``created`` for showing: ``2026-12-01 14:30``."""
+        return self.created[:16].replace("T", " ")
 
 
 def _load_snapshot(d: Path) -> Optional[Snapshot]:
+    """The backup in folder ``d``, or None if there is none or its manifest is not what
+    ReWii writes (it sits on a disk anyone can edit, so every type is checked)."""
     try:
         m = json.loads((d / MANIFEST).read_text("utf-8"))
-        return Snapshot(d, m["label"], m["created"], m.get("source", ""),
-                        bool(m.get("include_games", True)), bool(m.get("hashed", False)),
-                        [FileEntry(**e) for e in m["files"]])
-    except (OSError, ValueError, KeyError, TypeError):
+        label, created, raw = m["label"], m["created"], m["files"]
+        if not (isinstance(label, str) and isinstance(created, str) and isinstance(raw, list)):
+            return None
+        files = []
+        for e in raw:
+            path, size, mtime, sha1 = e["path"], e["size"], e["mtime"], e.get("sha1", "")
+            if not (isinstance(path, str) and type(size) is int and size >= 0
+                    and type(mtime) in (int, float) and isinstance(sha1, str)):
+                return None
+            files.append(FileEntry(path, size, float(mtime), sha1))
+        return Snapshot(d, label, created, bool(m.get("include_games", True)), files)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
-
-
-def list_snapshots(settings: Settings, label: str | None = None) -> list[Snapshot]:
-    """Snapshots in the library (oldest first), optionally for one label."""
-    root = settings.drive_backups_dir
-    out: list[Snapshot] = []
-    if not root.is_dir():
-        return out
-    for ldir in sorted(root.iterdir()):
-        if not ldir.is_dir() or (label is not None and ldir.name != safe_name(label)):
-            continue
-        for d in sorted(ldir.iterdir()):
-            if d.is_dir() and not d.name.endswith(PARTIAL_DIR_SUFFIX):
-                s = _load_snapshot(d)
-                if s:
-                    out.append(s)
-    out.sort(key=lambda s: (s.label, s.created, s.dir.name))
-    return out
 
 
 BACKUP_PREFIX = "ReWii backup "
@@ -221,76 +200,78 @@ def find_backups(folder: Path) -> list[Snapshot]:
     return sorted(found, key=lambda s: (s.created, s.dir.name), reverse=True)
 
 
-def create_snapshot(source: Path, settings: Settings, label: str, *,
-                    include_games: bool = True, hash_files: bool = False,
-                    incremental: bool = True, now: datetime | None = None,
-                    progress: ProgressFn | None = None,
-                    cancel: CancelToken | None = None, into: Path | None = None) -> Snapshot:
-    """Snapshot ``source`` (a drive root or any folder) into the library.
+def _can_hard_link(folder: Path) -> bool:
+    """Whether files in ``folder`` can be hard-linked (not on FAT/exFAT, some network shares)."""
+    a, b = folder / ".linktest-a", folder / ".linktest-b"
+    try:
+        a.write_bytes(b"")
+        os.link(a, b)
+        return True
+    except OSError:
+        return False
+    finally:
+        for p in (a, b):
+            p.unlink(missing_ok=True)
 
-    ``hash_files`` stores a SHA-1 per file (slower; otherwise size+mtime is the
-    change test). With ``incremental``, files unchanged since the latest
-    snapshot of ``label`` are hard-linked instead of copied when possible.
-    A cancelled or failed snapshot leaves nothing behind.
+
+def create_snapshot(source: Path, into: Path, label: str, *, include_games: bool = True,
+                    now: datetime | None = None, progress: ProgressFn | None = None,
+                    cancel: CancelToken | None = None) -> Snapshot:
+    """Back up ``source`` (a drive root or any folder) as a new backup folder inside ``into``.
+
+    Files unchanged since the newest backup of ``label`` in ``into`` are hard-linked
+    instead of copied when possible. Free space (and FAT32's 4 GB file limit) is checked
+    before anything is copied. A cancelled or failed backup leaves nothing behind.
     """
-    source = Path(source)
+    source, into = Path(source), Path(into)
     if not source.is_dir():
         raise BackupError(f"{source} is not a folder")
-    if into is not None and is_inside(Path(into), source):
+    if is_inside(into, source):
         raise BackupError("Choose a folder that isn't on the drive you're backing up.")
     rep = Reporter(progress, cancel, message="Scanning drive")
     entries = scan_tree(source, include_games=include_games, cancel=cancel)
-    if is_inside(settings.library, source):
-        # the library lives on the drive being backed up: never back up the backups
-        lib_rel = settings.library.resolve().relative_to(source.resolve()).as_posix()
-        entries = [e for e in entries if lib_rel and not (e.path == lib_rel or e.path.startswith(lib_rel + "/"))]
-    if into is not None:
-        ldir = Path(into)
-        same = [b for b in find_backups(ldir) if b.label == label and b.dir.parent == ldir]
-        prev = same[:1] if incremental else []
-        stamp = BACKUP_PREFIX + f"{safe_name(label)} " + (now or datetime.now()).strftime("%Y-%m-%d %H.%M.%S")
-    else:
-        prev = list_snapshots(settings, label)[-1:] if incremental else []
-        ldir = settings.drive_backups_dir / safe_name(label)
-        stamp = (now or datetime.now()).strftime("%Y%m%d-%H%M%S")
-    prev_map = prev[0].entry_map() if prev else {}
-    ldir.mkdir(parents=True, exist_ok=True)
-    final = ldir / stamp
+    prev = next((b for b in find_backups(into) if b.label == label and b.dir.parent == into), None)
+    prev_map = {e.path: e for e in prev.files} if prev is not None else {}
+    stamp = BACKUP_PREFIX + f"{safe_name(label)} " + (now or datetime.now()).strftime("%Y-%m-%d %H.%M.%S")
+    into.mkdir(parents=True, exist_ok=True)
+    final = into / stamp
     i = 2
     while final.exists():
-        final = ldir / f"{stamp}-{i}"
+        final = into / f"{stamp}-{i}"
         i += 1
     tmp = final.with_name(final.name + PARTIAL_DIR_SUFFIX)
     shutil.rmtree(tmp, ignore_errors=True)
     (tmp / FILES).mkdir(parents=True)
-    rep.set_total(sum(e.size for e in entries), "Backing up drive")
     try:
+        # which files can be linked to the previous backup instead of copied
+        links: dict[str, Path] = {}
+        if prev is not None and _can_hard_link(tmp):
+            for e in entries:
+                old = prev_map.get(e.path)
+                if old is not None and _same(e, old):
+                    prev_file = _rel_to_path(prev.files_dir, e.path)
+                    if prev_file.is_file():
+                        links[e.path] = prev_file
+        _check_target(tmp, [(_rel_to_path(source, e.path), _rel_to_path(tmp / FILES, e.path), e)
+                            for e in entries if e.path not in links])
+        rep.set_total(sum(e.size for e in entries), "Backing up drive")
         for e in entries:
             rep.check()
-            src = _rel_to_path(source, e.path)
             dst = _rel_to_path(tmp / FILES, e.path)
-            old = prev_map.get(e.path)
-            if hash_files and old is not None and old.size == e.size:
-                e.sha1 = sha1_file(src)       # needed to compare with the previous snapshot
-            linked = False
-            if old is not None and _same(e, old):
-                prev_file = _rel_to_path(prev[0].files_dir, e.path)
-                if prev_file.is_file():
-                    dst.parent.mkdir(parents=True, exist_ok=True)
-                    try:
-                        os.link(prev_file, dst)
-                        linked = True
-                        rep.advance(e.size, e.path)
-                    except OSError:
-                        linked = False
-            if not linked:
-                rep.message = e.path
-                digest = copy_atomic(src, dst, rep, want_hash=hash_files and not e.sha1)
-                if digest:
-                    e.sha1 = digest
+            link_from = links.get(e.path)
+            if link_from is not None:
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    os.link(link_from, dst)
+                    e.sha1 = prev_map[e.path].sha1
+                    rep.advance(e.size, e.path)
+                    continue
+                except OSError:
+                    pass                  # copy it instead
+            rep.message = e.path
+            e.sha1 = copy_atomic(_rel_to_path(source, e.path), dst, rep, want_hash=True)
         created = (now or datetime.now()).isoformat(timespec="seconds")
-        manifest = {"label": label, "created": created, "source": str(source),
-                    "include_games": include_games, "hashed": hash_files,
+        manifest = {"label": label, "created": created, "include_games": include_games,
                     "files": [asdict(e) for e in entries]}
         (tmp / MANIFEST).write_text(json.dumps(manifest, indent=1), "utf-8")
         os.replace(tmp, final)
@@ -302,94 +283,14 @@ def create_snapshot(source: Path, settings: Settings, label: str, *,
     return snap
 
 
-def delete_snapshot(snapshot: Snapshot) -> None:
-    """Remove a snapshot folder (hard-linked files in other snapshots survive)."""
-    shutil.rmtree(snapshot.dir)
-
-
-def verify_snapshot(snapshot: Snapshot, progress: ProgressFn | None = None,
-                    cancel: CancelToken | None = None) -> list[str]:
-    """Check every snapshot file exists with the right size (and SHA-1 if stored)."""
-    rep = Reporter(progress, cancel, total=snapshot.size, message="Verifying snapshot")
-    probs = []
-    for e in snapshot.files:
-        p = _rel_to_path(snapshot.files_dir, e.path)
-        if not p.is_file():
-            probs.append(f"{e.path}: missing")
-            continue
-        if p.stat().st_size != e.size:
-            probs.append(f"{e.path}: wrong size")
-        elif e.sha1 and sha1_file(p, rep) != e.sha1:
-            probs.append(f"{e.path}: damaged (SHA-1 mismatch)")
-        elif not e.sha1:
-            rep.advance(e.size)
-    return probs
-
-
-# --------------------------------------------------------------------------- diff
-@dataclass
-class SnapshotDiff:
-    """Differences between a snapshot and a drive (from the drive's point of view)."""
-    added: list[str] = field(default_factory=list)     # on drive, not in snapshot
-    removed: list[str] = field(default_factory=list)   # in snapshot, not on drive
-    changed: list[str] = field(default_factory=list)   # in both, different
-
-    @property
-    def identical(self) -> bool:
-        return not (self.added or self.removed or self.changed)
-
-
-def diff_snapshot(snapshot: Snapshot, drive: Path, *, deep: bool = False,
-                  cancel: CancelToken | None = None) -> SnapshotDiff:
-    """Compare a snapshot with a drive. ``deep`` compares SHA-1 where the snapshot has it."""
-    cur = {e.path: e for e in scan_tree(Path(drive), include_games=snapshot.include_games,
-                                        cancel=cancel)}
-    old = snapshot.entry_map()
-    # FAT32 keeps a name's upper/lower case but ignores it: "BOOT.DOL" is the snapshot's
-    # "boot.dol", not one file added and another removed
-    old_ci: dict[str, FileEntry] = {}
-    for k, v in old.items():
-        old_ci.setdefault(k.casefold(), v)
-    matched: set[str] = set()
-    d = SnapshotDiff()
-    for p, e in cur.items():
-        o = old.get(p) or old_ci.get(p.casefold())
-        if o is not None:
-            matched.add(o.path)
-        if o is None:
-            d.added.append(p)
-            continue
-        if deep and o.sha1 and e.size == o.size:
-            e.sha1 = sha1_file(_rel_to_path(Path(drive), p))
-            if e.sha1 != o.sha1:
-                d.changed.append(p)
-        elif not _same(e, FileEntry(o.path, o.size, o.mtime)):
-            d.changed.append(p)
-    d.removed = sorted(set(old) - matched)
-    d.added.sort()
-    d.changed.sort()
-    return d
-
-
-# --------------------------------------------------------------------------- restore / clone
+# --------------------------------------------------------------------------- restore
 @dataclass
 class CopyReport:
-    """Result of a restore or clone."""
+    """Result of a restore."""
     copied: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)     # already identical
-    deleted: list[str] = field(default_factory=list)     # only with mirror=True
     failed_verify: list[str] = field(default_factory=list)
     bytes_copied: int = 0
-
-
-def _selected(rel: str, paths: Optional[Iterable[str]]) -> bool:
-    if paths is None:
-        return True
-    for p in paths:
-        p = p.strip("/").replace("\\", "/")
-        if not p or rel == p or rel.startswith(p + "/"):
-            return True
-    return False
 
 
 def _free_space(path: Path) -> int:
@@ -480,112 +381,49 @@ def _check_target(target: Path, todo: list[tuple[Path, Path, FileEntry]]) -> Non
     _check_space(target, todo)
 
 
-def _plan(src_root: Path, entries: list[FileEntry], target: Path,
-          paths: Optional[Iterable[str]], rep_skipped: list[str]) -> list[tuple[Path, Path, FileEntry]]:
-    paths = list(paths) if paths is not None else None
+def _plan(snapshot: Snapshot, target: Path, skipped: list[str]) -> list[tuple[Path, Path, FileEntry]]:
+    """``(file in the backup, file on the target, entry)`` for everything that isn't already
+    the same on the target (those paths go into ``skipped``)."""
     todo = []
-    for e in entries:
-        if not _selected(e.path, paths):
-            continue
+    for e in snapshot.files:
         dst = _rel_to_path(target, e.path)
         if dst.is_file():
             st = dst.stat()
-            if _same(FileEntry(e.path, st.st_size, st.st_mtime), FileEntry(e.path, e.size, e.mtime)):
-                rep_skipped.append(e.path)
+            if _same(FileEntry(e.path, st.st_size, st.st_mtime), e):
+                skipped.append(e.path)
                 continue
-        todo.append((_rel_to_path(src_root, e.path), dst, e))
+        todo.append((_rel_to_path(snapshot.files_dir, e.path), dst, e))
     return todo
 
 
-def _mirror_delete(target: Path, keep: set[str], include_games: bool,
-                   paths: Optional[Iterable[str]], report: CopyReport) -> None:
-    paths = list(paths) if paths is not None else None
-    keep = {p.casefold() for p in keep}       # FAT32 is case-insensitive
-    for e in scan_tree(target, include_games=include_games):
-        if e.path.casefold() not in keep and _selected(e.path, paths):
-            _rel_to_path(target, e.path).unlink()
-            report.deleted.append(e.path)
-    # tidy empty folders left behind (never the root, never game folders when excluded)
-    for dirpath, _dirs, _files in sorted(os.walk(target), key=lambda t: -len(t[0])):
-        d = Path(dirpath)
-        if d == target:
-            continue
-        rel = d.relative_to(target).as_posix()
-        if (not include_games and _is_game_path(rel)) or not _selected(rel, paths):
-            continue
-        try:
-            d.rmdir()
-        except OSError:
-            pass
-
-
-def restore_snapshot(snapshot: Snapshot, target: Path, *, paths: Iterable[str] | None = None,
-                     mirror: bool = False, verify: bool = True,
-                     progress: ProgressFn | None = None,
+def restore_snapshot(snapshot: Snapshot, target: Path, *, progress: ProgressFn | None = None,
                      cancel: CancelToken | None = None) -> CopyReport:
-    """Restore all (or ``paths`` - files or folder prefixes) of a snapshot to ``target``.
+    """Copy a backup onto ``target`` and check what landed there.
 
-    Checks free space first. Files already identical are skipped. Files on the
-    target that aren't in the snapshot are only deleted when ``mirror`` is True
-    (and never inside game folders the snapshot didn't include).
+    Free space is checked first. Files already identical are skipped; nothing on the
+    target is deleted. Every copied file is read back from the target and compared with
+    the backup (the SHA-1 in its manifest, or of the bytes just copied for an old backup
+    without one); mismatches are listed in :attr:`CopyReport.failed_verify`.
     """
     target = require_drive(target)         # never (re)create a drive that isn't there
     report = CopyReport()
-    todo = _plan(snapshot.files_dir, snapshot.files, target, paths, report.skipped)
+    todo = _plan(snapshot, target, report.skipped)
     _check_target(target, todo)
-    rep = Reporter(progress, cancel, total=sum(e.size for _, _, e in todo),
-                   message="Restoring snapshot")
+    rep = Reporter(progress, cancel, total=2 * sum(e.size for _, _, e in todo), message="Restoring")
     for src, dst, e in todo:
         rep.check()
         if not src.is_file():
-            raise BackupError(f"snapshot is missing {e.path}")
-        rep.message = e.path
-        copy_atomic(src, dst, rep)
-        if verify and e.sha1 and sha1_file(dst) != e.sha1:      # re-read what landed on the drive
+            raise BackupError(f"the backup is missing {e.path}")
+        copied = copy_atomic(src, dst, rep, want_hash=True, message=e.path)
+        if sha1_file(dst, rep) != (e.sha1 or copied):
             report.failed_verify.append(e.path)
         report.copied.append(e.path)
         report.bytes_copied += e.size
-    if mirror:
-        _mirror_delete(target, {e.path for e in snapshot.files}, snapshot.include_games,
-                       paths, report)
-    return report
-
-
-def clone_drive(source: Path, target: Path, *, include_games: bool = True,
-                verify: bool = True, mirror: bool = False,
-                progress: ProgressFn | None = None,
-                cancel: CancelToken | None = None) -> CopyReport:
-    """Copy everything from drive ``source`` to drive ``target`` and verify it.
-
-    Verification re-reads each written file and compares SHA-1 with the source.
-    Files on the target not on the source are kept unless ``mirror`` is True.
-    """
-    source, target = require_drive(source), require_drive(target)
-    if source.resolve() == target.resolve():
-        raise BackupError("source and target are the same drive")
-    if is_inside(target, source) or is_inside(source, target):
-        raise BackupError("the source and target folders overlap")
-    entries = scan_tree(source, include_games=include_games, cancel=cancel)
-    report = CopyReport()
-    todo = _plan(source, entries, target, None, report.skipped)
-    _check_target(target, todo)
-    total = sum(e.size for _, _, e in todo) * (2 if verify else 1)
-    rep = Reporter(progress, cancel, total=total, message="Cloning drive")
-    for src, dst, e in todo:
-        rep.check()
-        rep.message = e.path
-        digest = copy_atomic(src, dst, rep, want_hash=verify)
-        if verify and sha1_file(dst, rep) != digest:
-            report.failed_verify.append(e.path)
-        report.copied.append(e.path)
-        report.bytes_copied += e.size
-    if mirror:
-        _mirror_delete(target, {e.path for e in entries}, include_games, None, report)
     return report
 
 
 def suggest_label(drive: Path) -> str:
-    """A default snapshot label: the drive manifest name, else the folder/volume name."""
+    """A default backup label: the drive manifest name, else the folder/volume name."""
     lay = DriveLayout(Path(drive))
     name = lay.read_manifest().get("label") or Path(drive).resolve().name or "drive"
     return safe_name(str(name))

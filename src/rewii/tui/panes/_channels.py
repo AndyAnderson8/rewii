@@ -46,7 +46,7 @@ async def offer_moved_channel_rebuild(pane: Any, *, quiet_if_none: bool = True) 
     if layout is None:
         return
     s = pane.settings
-    moved = await pane.bg("Checking GameCube channels", lambda: CH.find_moved_gamecube_channels(s, layout))
+    moved = await pane.bg("Checking GameCube channels", lambda: CH.find_moved_gamecube_channels(layout))
     if moved is FAILED or not moved:
         if not quiet_if_none and moved is not FAILED:
             pane.app.notify("Every GameCube channel still finds its game")

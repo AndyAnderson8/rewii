@@ -223,7 +223,7 @@ class ReWiiApp(App):
         (listing games no longer does this as a side effect)."""
         try:
             from ..core.games import purge_stale_temp
-            removed = purge_stale_temp(self.settings, self.drive_layout)
+            removed = purge_stale_temp(self.drive_layout)
             if removed:
                 log.info("removed %d leftover temporary file(s): %s", len(removed), ", ".join(map(str, removed)))
         except Exception as e:  # noqa: BLE001 - housekeeping must never stop the app

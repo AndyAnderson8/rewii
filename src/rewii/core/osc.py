@@ -56,17 +56,11 @@ class App:
     description_long: str = ""
     supported_platforms: list[str] = field(default_factory=list)
     file_size: int = 0                 # archive (zip) size
-    uncompressed_size: int = 0
     archive_url: str = ""
     archive_hash: str = ""             # md5 of the zip
     binary_hash: str = ""              # md5 of the app's boot.dol/boot.elf
-    icon_url: str = ""
     subdirectories: list[str] = field(default_factory=list)
     flags: list[str] = field(default_factory=list)   # e.g. WRITES_TO_NAND, DEPRECATED
-    package_type: str = ""             # dol / elf
-    peripherals: list[str] = field(default_factory=list)
-    release_date: int = 0
-    downloads: int = 0
 
     @classmethod
     def from_api(cls, d: dict[str, Any]) -> App:
@@ -96,17 +90,11 @@ class App:
             description_long=str(desc.get("long") or ""),
             supported_platforms=strs(d.get("supported_platforms")),
             file_size=num(archive_.get("size")),
-            uncompressed_size=num(d.get("uncompressed_size")),
             archive_url=str(archive_.get("url") or ""),
             archive_hash=str(archive_.get("hash") or ""),
             binary_hash=str(dct(assets.get("binary")).get("hash") or ""),
-            icon_url=str(dct(assets.get("icon")).get("url") or ""),
             subdirectories=strs(d.get("subdirectories")),
             flags=strs(d.get("flags")),
-            package_type=str(d.get("package_type") or ""),
-            peripherals=strs(d.get("peripherals")),
-            release_date=num(d.get("release_date")),
-            downloads=num(d.get("downloads")),
         )
 
     @property
@@ -144,7 +132,6 @@ class App:
     @property
     def writes_to_nand(self) -> bool:
         return "WRITES_TO_NAND" in self.flags
-
 
     def supports(self, platform: str) -> bool:
         p = PLATFORM_BY_CONSOLE.get(platform, platform)
@@ -427,19 +414,16 @@ class InstallResult:
     files: list[Path]
     skipped: list[str] = field(default_factory=list)   # zip entries outside the app's folders
 
-    @property
-    def folder(self) -> str:
-        return self.app.folder
-
 
 def download_archive(app: App, progress: Optional[ProgressFn] = None,
                      cancel: Optional[CancelToken] = None, refresh: bool = False) -> Path:
     """Download (or reuse the cached) app zip, verifying its MD5."""
     if not app.archive_url:
         raise OSCError(f"{app.name} has no download")
-    tag = (app.archive_hash or app.version or "latest")[:12]
-    safe_slug = re.sub(r"[^A-Za-z0-9._-]", "_", app.slug)
-    dest = config.cache_dir() / "osc" / "zips" / f"{safe_slug}-{tag}.zip"
+    def safe(text: str) -> str:        # both come from the index: never let them steer the path
+        return re.sub(r"[^A-Za-z0-9._-]", "_", text).strip(".") or "_"
+    zips = config.cache_dir() / "osc" / "zips"
+    dest = zips / safe(app.slug) / f"{safe((app.archive_hash or app.version or 'latest')[:12])}.zip"
     if dest.is_file() and not refresh and _archive_ok(app, dest):
         return dest
     if not app.archive_url.lower().startswith("https://"):
@@ -449,7 +433,16 @@ def download_archive(app: App, progress: Optional[ProgressFn] = None,
     if not _archive_ok(app, dest):
         dest.unlink(missing_ok=True)
         raise OSCError(f"{app.name}: the download is damaged (checksum mismatch)")
+    # keep one zip per app: older versions (and zips from before each app had a folder) go
+    fileops.remove_quietly([p for p in (*dest.parent.glob("*.zip"), *zips.glob("*.zip")) if p != dest])
     return dest
+
+
+def _boot_entries(zf: zipfile.ZipFile, app: App, folders: Iterable[str]) -> list[zipfile.ZipInfo]:
+    """The zip entries that install as ``apps/<folder>/boot.dol|elf`` for one of ``folders``."""
+    want = {f"{APPS_DIR}/{f.lower()}/boot.{ext}" for f in folders for ext in ("dol", "elf")}
+    plan = archive.plan_zip(zf, lambda names: plan_archive(names, app.folder))
+    return [info for info, rel in plan if rel.lower() in want]
 
 
 def _archive_ok(app: App, zip_path: Path) -> bool:
@@ -470,12 +463,9 @@ def _archive_ok(app: App, zip_path: Path) -> bool:
         return True
     if not app.binary_hash or not _plain_name(app.folder):
         return False
-    base = f"{APPS_DIR}/{app.folder.lower()}/"
     try:
         with zipfile.ZipFile(zip_path) as zf:
-            plan = archive.plan_zip(zf, lambda names: plan_archive(names, app.folder))
-            boots = [info for info, rel in plan
-                     if rel.lower() in (base + "boot.dol", base + "boot.elf")]
+            boots = _boot_entries(zf, app, [app.folder])
             if len(boots) != 1:
                 return False
             h = hashlib.md5()
@@ -511,6 +501,13 @@ def install_app(layout: DriveLayout, app: App, progress: Optional[ProgressFn] = 
         raise OSCError(f"{app.name}: invalid app folder name {app.folder!r}")
     skipped: list[str] = []
     layout.require_root()
+    # checked before anything is written: a zip without the app itself installs nothing
+    try:
+        with zipfile.ZipFile(zpath) as zf:
+            if not _boot_entries(zf, app, app.app_folders):
+                raise OSCError(f"{app.name}: the download has no boot.dol/boot.elf for apps/{app.folder}")
+    except (zipfile.BadZipFile, archive.ArchiveError) as e:
+        raise OSCError(f"{app.name}: the download can't be used ({e})") from e
     # folders this install creates: if it fails they must not stay behind empty
     # (an empty apps/<name> shows up as a broken app)
     fresh = [d for d in (layout.apps / f for f in app.app_folders) if not d.exists()]
@@ -518,8 +515,6 @@ def install_app(layout: DriveLayout, app: App, progress: Optional[ProgressFn] = 
         files = extract_archive(zpath, layout.root, app.folder,
                                 _phase(progress, 0.5, 0.5, f"Installing {app.name}"), cancel,
                                 allowed=app.allowed_dirs, skipped=skipped)
-        if not any(f.name.lower() in ("boot.dol", "boot.elf") for f in files):
-            raise OSCError(f"{app.name}: the download has no boot.dol/boot.elf for apps/{app.folder}")
     except BaseException:
         for d in fresh:
             _prune_empty(d)
@@ -589,7 +584,7 @@ def update_available(installed: Iterable[InstalledApp], apps: Iterable[App]
     apps = list(apps)
     out: dict[str, App] = {}
     for inst in installed:
-        if inst.nested or inst.boot_file is None:
+        if not inst.bootable:
             continue   # not a working install (e.g. only covers in apps/usbloader_gx)
         a = match_app(inst, apps)
         if a is None:
@@ -654,41 +649,31 @@ Not on OSC: the d2xl cIOS installer for the Wii mini (``sysfiles``). The softmod
 """
 
 
+def _kit_selection(which: str | Iterable[str]) -> list[StarterItem]:
+    """``which`` is "essential", "optional" (the non-essential ones), "all", or slugs."""
+    if isinstance(which, str):
+        if which not in ("essential", "optional", "all"):
+            raise OSCError(f"unknown starter kit selection: {which!r}")
+        return [i for i in STARTER_KIT if which == "all" or i.essential == (which == "essential")]
+    wanted = {s.lower() for s in which}
+    return [i for i in STARTER_KIT if i.slug.lower() in wanted]
+
+
 def starter_kit(platform: str = "", which: str | Iterable[str] = "essential"
                 ) -> list[StarterItem]:
-    """Kit items for ``platform`` (Settings.console_type or OSC name).
-
-    ``which`` is "essential", "recommended" (non-essential only), "all", or an
-    iterable of slugs.
-    """
+    """Kit items for ``platform`` (Settings.console_type or OSC name); ``which`` as in
+    :func:`_kit_selection`."""
     p = PLATFORM_BY_CONSOLE.get(platform, platform)
-    if isinstance(which, str):
-        if which == "essential":
-            items = [i for i in STARTER_KIT if i.essential]
-        elif which == "recommended":
-            items = [i for i in STARTER_KIT if not i.essential]
-        elif which == "all":
-            items = list(STARTER_KIT)
-        else:
-            raise OSCError(f"unknown starter kit selection: {which!r}")
-    else:
-        wanted = {s.lower() for s in which}
-        items = [i for i in STARTER_KIT if i.slug.lower() in wanted]
     if not p:
         # console type not set: leave out what only suits one console (the cIOS
         # installers) rather than putting both on the drive
-        return [i for i in items if i.platforms == PLATFORMS]
-    return [i for i in items if p in i.platforms]
+        return [i for i in _kit_selection(which) if i.platforms == PLATFORMS]
+    return [i for i in _kit_selection(which) if p in i.platforms]
 
 
 def console_specific_items(which: str | Iterable[str] = "essential") -> list[StarterItem]:
     """Kit items that depend on the console type (left out until it is known)."""
-    if isinstance(which, str):
-        pool = [i for i in STARTER_KIT if which == "all" or i.essential == (which == "essential")]
-    else:
-        wanted = {s.lower() for s in which}
-        pool = [i for i in STARTER_KIT if i.slug.lower() in wanted]
-    return [i for i in pool if i.platforms != PLATFORMS]
+    return [i for i in _kit_selection(which) if i.platforms != PLATFORMS]
 
 
 @dataclass
@@ -719,8 +704,8 @@ def kit_lines(rep: StarterKitReport) -> tuple[list[str], bool]:
     if rep.needs_console:
         lines.append("Left out because the console type isn't set yet: " + ", ".join(rep.needs_console)
                      + ".\nThe cIOS installer depends on the console (Wii, Wii U or Wii mini). Set the "
-                     "console in Settings, then use Wii System \u2192 \"Get cIOS files\" to put the right "
-                     "one on the drive.")
+                     "console in Settings, then use Guides \u2192 \"Install the d2x cIOS\" \u2192 \"Get the files\" to "
+                     "put the right one on the drive.")
     return lines, bool(failed or rep.not_found)
 
 
@@ -751,7 +736,7 @@ def install_starter_kit(layout: DriveLayout, platform: str = "",
     if skip_current:
         inst = installed_apps(layout)
         outdated = update_available(inst, todo)
-        have = {i.folder.lower() for i in inst if not i.nested and i.boot_file}
+        have = {i.folder.lower() for i in inst if i.bootable}
         stale = {o.slug for o in outdated.values()}
         todo = [a for a in todo if a.folder.lower() not in have or a.slug in stale]
     n = len(todo)

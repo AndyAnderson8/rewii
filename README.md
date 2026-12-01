@@ -60,7 +60,7 @@ The version number is written in one place, `pyproject.toml`; a release tag `vX.
 ## Where things are kept
 
 - **Games, channels and apps**: on the Wii's USB drive only (channels wait in `wad/` for YAWMME). ReWii notes which channel ID each game's channel got in `rewii/channel-ids.json` on the drive.
-- **Backups** (drive, saves, NAND): wherever you choose each time you back something up.
+- **Backups** (drive, saves): wherever you choose each time you back something up.
 - **Settings and log**: the per-OS config folder (`%APPDATA%\ReWii`, `~/Library/Application Support/ReWii`, `~/.config/ReWii`).
 - **Downloads cache** (covers, app zips, title database, tools): the per-OS cache folder.
 - Set `REWII_CONFIG_DIR` / `REWII_CACHE_DIR` to keep settings or the cache somewhere else (a portable copy on a USB stick, for example).
@@ -70,7 +70,6 @@ The version number is written in one place, `pyproject.toml`; a release tag `vX.
 - Nothing is written to a drive without asking first. Formatting requires typing `ERASE`, and system disks are never offered.
 - WADs that can brick a Wii (another region's or console's System Menu or IOS, boot2) are blocked.
 - Channels are never made for games known to brick the Wii Menu (Mario Party 9, A Boy and His Blob).
-- NAND rescue kits refuse a backup from a different console.
 
 ## Notes on game channels
 

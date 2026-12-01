@@ -103,3 +103,25 @@ def test_download_checks_free_space_first(tmp_path, monkeypatch):
     assert e.value.errno == errno.ENOSPC
     assert not any(tmp_path.iterdir())                           # nothing was written
     net.set_client(None)
+
+
+def test_downloads_never_continue_over_plain_http(tmp_path, monkeypatch):
+    """An https address that redirects to http (or an http address) is refused."""
+    seen: list[str] = []
+
+    def handler(req):
+        seen.append(str(req.url))
+        if req.url.scheme == "https":
+            return httpx.Response(302, headers={"location": "http://evil.example/x.zip"})
+        return httpx.Response(200, content=b"swapped")
+    monkeypatch.setattr(net, "transport", httpx.MockTransport(handler))
+    net.set_client(None)                     # the real client, on the mock transport
+    try:
+        with pytest.raises(net.NetError, match="secure"):
+            net.download("https://good.example/x.zip", tmp_path / "x.zip")
+        with pytest.raises(net.NetError, match="secure"):
+            net.get_bytes("http://plain.example/list.json")
+        assert seen == ["https://good.example/x.zip"]          # the http hop was never requested
+        assert list(tmp_path.iterdir()) == []
+    finally:
+        net.set_client(None)

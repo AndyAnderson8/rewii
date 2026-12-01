@@ -133,7 +133,7 @@ def test_gc_channel_rules(drive, tmp_path, certs, nin):
     outside = make_gc_iso(tmp_path / "elsewhere.iso")
     with pytest.raises(F.ForwarderError):
         GC.make_gc_channel(outside, lay.root, tmp_path / "o", nintendont=nin, cert_chain=CERTS)
-    s = Settings(library_dir=str(tmp_path / "lib"))
+    s = Settings()
     ci = build_channel(game, s, layout=lay, nintendont=nin)
     assert ci.style == "gamecube"
 
@@ -179,8 +179,7 @@ def gc_env(drive, tmp_path, monkeypatch, nin):
     from test_wad import CERTS as VALID_CERTS        # parseable, so the WAD scan can read the channels
     monkeypatch.setattr("rewii.core.nus.cert_chain", lambda: VALID_CERTS)
     monkeypatch.setattr(GC, "get_nintendont_dol", lambda layout, allow_download=True: nin)
-    s = Settings(library_dir=str(tmp_path / "lib"))
-    s.ensure_library()
+    s = Settings()
     lay, game = drive
     return s, lay, game
 
@@ -191,12 +190,12 @@ def test_renamed_gamecube_game_gets_its_channel_rebuilt(gc_env):
     s, lay, game = gc_env
     ci = build_channel(game, s, layout=lay, title="GC Test")
     assert ci.path.parent == lay.wad                                # straight into wad/
-    assert CH.find_moved_gamecube_channels(s, lay) == []           # the channel finds its game
+    assert CH.find_moved_gamecube_channels(lay) == []           # the channel finds its game
     assert F.gamecube_channel_path(ci.path) == ("GTST01", "/games/GC TEST [GTST01]/game.iso")
 
     g = next(x for x in G.scan_drive(lay) if x.game_id == "GTST01")
-    G.rename_game(lay, g, "Renamed Game")
-    moved = CH.find_moved_gamecube_channels(s, lay)
+    g.path.parent.rename(lay.gc_games / "Renamed Game [GTST01]")      # the game's folder is renamed
+    moved = CH.find_moved_gamecube_channels(lay)
     assert [m.game_id for m in moved] == ["GTST01"] and moved[0].can_rebuild
     assert [p.parent for p in moved[0].wads] == [lay.wad]
     from rewii.core import health as H
@@ -210,7 +209,7 @@ def test_renamed_gamecube_game_gets_its_channel_rebuilt(gc_env):
     assert F.gamecube_channel_path(new.path)[1] == "/games/Renamed Game [GTST01]/game.iso"
     # exactly one channel for the game is left in wad/
     assert [p.name for p in lay.wad.glob("*.wad")] == [new.path.name]
-    assert CH.find_moved_gamecube_channels(s, lay) == []
+    assert CH.find_moved_gamecube_channels(lay) == []
 
 
 def test_channel_for_a_removed_game_is_reported_not_rebuilt(gc_env):
@@ -219,7 +218,7 @@ def test_channel_for_a_removed_game_is_reported_not_rebuilt(gc_env):
     s, lay, game = gc_env
     build_channel(game, s, layout=lay)
     G.remove_game(lay, next(x for x in G.scan_drive(lay) if x.game_id == "GTST01"))
-    moved = CH.find_moved_gamecube_channels(s, lay)
+    moved = CH.find_moved_gamecube_channels(lay)
     assert len(moved) == 1 and not moved[0].can_rebuild
     built, problems = CH.rebuild_moved_channels(s, lay, moved)
     assert built == [] and "isn't on the drive any more" in problems[0]
@@ -244,4 +243,4 @@ def test_cli_fix_layout_rebuilds_moved_channels(gc_env, capsys, monkeypatch):
     assert "rebuilt channel" in out and ci.channel_id in out
     # and when the game goes back to where the channel looks, nothing needs rebuilding
     capsys.readouterr()
-    assert not __import__("rewii.core.channels", fromlist=["x"]).find_moved_gamecube_channels(s, lay)
+    assert not __import__("rewii.core.channels", fromlist=["x"]).find_moved_gamecube_channels(lay)

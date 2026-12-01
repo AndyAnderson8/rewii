@@ -14,8 +14,8 @@ Formats handled
   backups (``MCBACKUP/*.raw``). Layout per Dolphin ``GCMemcard.h``.
 * **GameCube ``.gci``** single-save files (GCMM ``MCBACKUP/*.gci``).
 
-Library layout: ``settings.saves_dir/<ID> - <Title>/<timestamp>/<original name>``
-plus a ``rewii-save.json`` sidecar in each version folder.
+Backups go into a folder the user picks: ``<folder>/<ID> - <Title>/<timestamp>/<original
+name>`` plus a ``rewii-save.json`` sidecar in each version folder.
 """
 from __future__ import annotations
 
@@ -32,7 +32,6 @@ from typing import Optional
 from Crypto.Cipher import AES
 
 from . import archive, fileops
-from .config import Settings
 from .fileops import sha1_file
 from .ids import valid_id4
 from .layout import DriveLayout, safe_name
@@ -255,7 +254,7 @@ def parse_databin(source: Path | bytes) -> WiiSaveInfo:
     """Decrypt and parse a ``data.bin`` header + Bk header + file table.
 
     ``source`` is a path or the full file contents. File data isn't decrypted
-    (see :func:`extract_databin`).
+    (only what a listing needs is read).
     """
     if isinstance(source, (bytes, bytearray)):
         data = bytes(source)
@@ -306,43 +305,6 @@ def _parse_databin(read, fsize: int) -> WiiSaveInfo:
     if not md5_ok and banner is None:
         raise SaveError("data.bin header failed to decrypt (bad MD5 and banner)")
     return WiiSaveInfo(title_id, banner, banner_size, md5_ok, ng_id, files, total_size)
-
-
-def extract_databin(path: Path, dest: Path) -> list[Path]:
-    """Decrypt every file in a ``data.bin`` into ``dest`` (plus ``banner.bin``).
-
-    Returns the written paths. File names are kept as stored; path traversal is
-    rejected.
-    """
-    info = parse_databin(path)
-    dest = Path(dest)
-    dest.mkdir(parents=True, exist_ok=True)
-    out: list[Path] = []
-    with open(path, "rb") as f:
-        plain = decrypt_header(f.read(HEADER_SIZE))
-        bp = dest / "banner.bin"
-        bp.write_bytes(plain[0x20:0x20 + info.banner_size])
-        out.append(bp)
-        off = HEADER_SIZE + BK_HEADER_SIZE
-        for _ in info.files:
-            f.seek(off)
-            fh = f.read(FILE_HDR_SIZE)
-            size, ftype = _u32(fh, 4), fh[0x0A]
-            name = _cstr(fh[0x0B:0x4B], "latin-1")
-            target = (dest / name).resolve()
-            if dest.resolve() not in target.parents:
-                raise SaveError(f"unsafe file name in save: {name!r}")
-            off += FILE_HDR_SIZE
-            if ftype == 2:
-                target.mkdir(parents=True, exist_ok=True)
-                continue
-            enc = f.read(_align(size, 0x40))
-            iv = fh[0x50:0x60]
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(AES.new(SD_KEY, AES.MODE_CBC, iv).decrypt(enc)[:size])
-            out.append(target)
-            off += _align(size, 0x40)
-    return out
 
 
 # --------------------------------------------------------------------------- GameCube
@@ -475,9 +437,7 @@ def parse_memcard(path: Path) -> GcMemcard:
             active = 0 if dir_ok[0] else 1
         else:
             raise SaveError(f"{path.name}: both memory card directories are corrupt")
-        bat_ok = [_gc_block_ok(b, 4, GC_BLOCK, 0) for b in bats]
-        bctr = [struct.unpack_from(">h", b, 4)[0] for b in bats]
-        bat = bats[0] if (bat_ok[0] and (not bat_ok[1] or bctr[0] >= bctr[1])) else bats[1]
+        bat = _active_bat(bats)
         free = _u16(bat, 6)
         saves: list[GcSave] = []
         d = dirs[active]
@@ -497,12 +457,25 @@ def parse_memcard(path: Path) -> GcMemcard:
     return GcMemcard(size_mbits, encoding, saves, active, free)
 
 
+def _active_bat(bats: list[bytes]) -> bytes:
+    """The block table in use: the valid one with the higher update counter."""
+    ok = [_gc_block_ok(b, 4, GC_BLOCK, 0) for b in bats]
+    ctr = [struct.unpack_from(">h", b, 4)[0] for b in bats]
+    return bats[0] if (ok[0] and (not ok[1] or ctr[0] >= ctr[1])) else bats[1]
+
+
 def _bat_chain(bat: bytes, first: int, count: int) -> list[int]:
+    """The blocks of a save, following the block table from ``first``. A link that
+    points outside the table ends the chain (the save is then shorter than ``count``:
+    damaged), it never raises."""
     chain: list[int] = []
     b = first
     while GC_SYSTEM_BLOCKS <= b < 0xFFFF and len(chain) < count:
+        at = 0x0A + (b - GC_SYSTEM_BLOCKS) * 2
+        if at + 2 > len(bat):
+            break
         chain.append(b)
-        nxt = _u16(bat, 0x0A + (b - GC_SYSTEM_BLOCKS) * 2)
+        nxt = _u16(bat, at)
         if nxt in (0, 0xFFFF):
             break
         b = nxt
@@ -539,13 +512,7 @@ def export_gci(card: Path, index: int, dest_dir: Path) -> Path:
         for k in (3, 4):
             f.seek(GC_BLOCK * k)
             bats.append(f.read(GC_BLOCK))
-        bat_ok = [_gc_block_ok(b, 4, GC_BLOCK, 0) for b in bats]
-        bctr = [struct.unpack_from(">h", b, 4)[0] for b in bats]
-        bat = bats[0] if (bat_ok[0] and (not bat_ok[1] or bctr[0] >= bctr[1])) else bats[1]
-        try:
-            chain = _bat_chain(bat, s.first_block, s.block_count)
-        except struct.error:
-            chain = []
+        chain = _bat_chain(_active_bat(bats), s.first_block, s.block_count)
         if len(chain) != s.block_count or not chain:
             raise SaveError(f"{s.filename}: block chain is broken")
         body = bytearray()
@@ -556,9 +523,7 @@ def export_gci(card: Path, index: int, dest_dir: Path) -> Path:
     dest_dir = Path(dest_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
     name = safe_name(f"{s.maker_code}-{s.game_code}-{s.filename}", maxlen=120) + ".gci"
-    out = dest_dir / name
-    out.write_bytes(bytes(dentry) + bytes(body))
-    return out
+    return fileops.write_atomic(dest_dir / name, bytes(dentry) + bytes(body))
 
 
 # --------------------------------------------------------------------------- discovery
@@ -732,10 +697,10 @@ def discover_saves(layout: DriveLayout | Path, progress: ProgressFn | None = Non
     return found
 
 
-# --------------------------------------------------------------------------- library
+# --------------------------------------------------------------------------- backups
 @dataclass
 class SaveVersion:
-    """One backed-up version of a save in the library."""
+    """One backed-up version of a save, in a backups folder."""
     dir: Path                 # version folder
     path: Path                # the saved file or folder inside it
     game_id: str
@@ -771,13 +736,8 @@ def _read_version(vdir: Path) -> Optional[SaveVersion]:
         return None
 
 
-def list_backups(settings: Settings | None, game_id: str | None = None, *,
-                 root: Path | None = None) -> list[SaveVersion]:
-    """All save versions in ``root`` (default: the backups folder's Saves), optionally for
-    one game, oldest first."""
-    if root is None:
-        assert settings is not None
-        root = settings.saves_dir
+def list_backups(root: Path, game_id: str | None = None) -> list[SaveVersion]:
+    """All save versions in the backups folder ``root``, optionally for one game, oldest first."""
     out: list[SaveVersion] = []
     if not root.is_dir():
         return out
@@ -796,7 +756,7 @@ def find_save_versions(folder: Path) -> list[SaveVersion]:
     """Save backups ReWii made, found from whichever folder level the user picks: the
     folder backed up into, one game's folder, or one version. Newest first."""
     folder = Path(folder)
-    found = list_backups(None, root=folder)
+    found = list_backups(folder)
     if not found:
         own = _read_version(folder) if folder.is_dir() else None
         if own is not None:
@@ -810,7 +770,7 @@ def find_save_versions(folder: Path) -> list[SaveVersion]:
 
 
 def _version_intact(v: SaveVersion) -> bool:
-    """True if the library copy exists and still has the SHA-1 its sidecar records."""
+    """True if the backup copy exists and still has the SHA-1 its sidecar records."""
     try:
         return v.path.exists() and _sha1_path(v.path) == v.sha1
     except OSError:
@@ -824,21 +784,18 @@ class BackupResult:
     created: bool             # False when an identical version already existed
 
 
-def backup_save(save: DriveSave, settings: Settings | None, *, now: datetime | None = None,
+def backup_save(save: DriveSave, root: Path, *, now: datetime | None = None,
                 progress: ProgressFn | None = None,
-                cancel: CancelToken | None = None, root: Path | None = None) -> BackupResult:
-    """Copy a drive save into the library as a new timestamped version.
+                cancel: CancelToken | None = None) -> BackupResult:
+    """Copy a drive save into the backups folder ``root`` as a new timestamped version.
 
-    Identical content (same SHA-1) already in the library for that game is not
-    copied again; the existing version is returned with ``created=False``.
+    Identical content (same SHA-1) already there for that game is not copied again;
+    the existing version is returned with ``created=False``.
     """
     rep = Reporter(progress, cancel, message=f"Backing up {save.title}")
     rep.check()
     digest = _sha1_path(save.path)
-    if root is None:
-        assert settings is not None
-        root = settings.saves_dir
-    for v in list_backups(None, save.game_id, root=root):
+    for v in list_backups(root, save.game_id):
         # trust an existing version only if its files are really (still) there
         if v.sha1 == digest and _version_intact(v):
             return BackupResult(v, False)
@@ -930,21 +887,21 @@ class RestoreResult:
 
 
 def restore_save(version: SaveVersion, layout: DriveLayout | Path, target_app: str,
-                 settings: Settings | None, *, progress: ProgressFn | None = None,
-                 cancel: CancelToken | None = None, root: Path | None = None) -> RestoreResult:
-    """Restore a library version to the drive for ``target_app``.
+                 root: Path, *, progress: ProgressFn | None = None,
+                 cancel: CancelToken | None = None) -> RestoreResult:
+    """Restore a backed-up version to the drive for ``target_app``.
 
-    A different save already at the destination is backed up into the library
-    first (and the restore aborts if that backup fails).
+    A different save already at the destination is backed up into ``root`` first
+    (and the restore aborts if that backup fails).
     """
     rep = Reporter(progress, cancel, message=f"Restoring {version.title}")
     layout = DriveLayout.of(layout)
     layout.require_root()
     dest = restore_destination(version, layout, target_app)
     rep.check()
-    # 1. the library copy must be there and intact before anything on the drive changes
+    # 1. the backup copy must be there and intact before anything on the drive changes
     if not _version_intact(version):
-        raise SaveError(f"the library copy of {version.title or version.game_id} "
+        raise SaveError(f"the backup copy of {version.title or version.game_id} "
                         f"({version.path}) is missing or damaged; nothing was changed")
     prev: Optional[SaveVersion] = None
     if dest.exists():
@@ -957,7 +914,7 @@ def restore_save(version: SaveVersion, layout: DriveLayout | Path, target_app: s
                                  version.title, _path_size(dest), _path_mtime(dest),
                                  title_id=version.title_id)
         # 2. back up what is there (backup_save re-checks any copy it reuses)
-        prev = backup_save(existing, settings, root=root).version
+        prev = backup_save(existing, root).version
         if not _version_intact(prev):
             raise SaveError(f"could not back up the save at {dest}; nothing was changed")
         rep.check()

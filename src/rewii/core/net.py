@@ -27,6 +27,23 @@ class NetError(ReWiiError):
     pass
 
 
+class Unreachable(NetError):
+    """The request never got an answer - nearly always no internet. (Trying another
+    address on the same site right away is pointless.)"""
+
+
+#: Hosts that only speak plain http. Everything fetched from them is verified by the
+#: caller (Nintendo's update server: signed and hashed titles, see ``nus``).
+PLAIN_HTTP_HOSTS = frozenset({"nus.cdn.shop.wii.com"})
+
+
+def _https_only(request: httpx.Request) -> None:
+    """Runs for every request, redirects included: a download never continues over an
+    unencrypted hop, where anyone on the network could swap the file."""
+    if request.url.scheme != "https" and request.url.host not in PLAIN_HTTP_HOSTS:
+        raise NetError(f"{request.url.host} isn't a secure (https) address; not downloading from it")
+
+
 _client: Optional[httpx.Client] = None
 #: Transport for the default client (None = real network). The test suite sets a
 #: transport here that refuses every request, so nothing un-mocked reaches the internet.
@@ -37,7 +54,8 @@ def client() -> httpx.Client:
     global _client
     if _client is None:
         _client = httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT,
-                               follow_redirects=True, transport=transport)
+                               follow_redirects=True, transport=transport,
+                               event_hooks={"request": [_https_only]})
     return _client
 
 
@@ -58,19 +76,10 @@ def _host(url: str) -> str:
         return url
 
 
-def _unreachable(url: str, e: BaseException) -> NetError:
-    """The error for "the request never got an answer" - nearly always no internet."""
+def _unreachable(url: str, e: BaseException) -> Unreachable:
     detail = re.sub(r"^\[(Errno|WinError) -?\d+\]\s*", "", str(e)) or type(e).__name__
-    return NetError("Couldn't connect \u2014 check your internet connection "
+    return Unreachable("Couldn't connect \u2014 check your internet connection "
                     f"({_host(url)}: {detail}).")
-
-
-def get(url: str, **kw) -> httpx.Response:
-    try:
-        r = client().get(url, **kw)
-    except (httpx.HTTPError, httpx.InvalidURL) as e:
-        raise _unreachable(url, e) from e
-    return r
 
 
 def get_bytes(url: str, ok404: bool = False, *, max_bytes: int | None = MAX_BYTES) -> bytes | None:
@@ -148,21 +157,19 @@ class ChecksumMismatch(NetError):
 DOWNLOAD_SPACE_MARGIN = 16 * 1024 * 1024     # leave some room for whatever else is writing
 
 
-def download(url: str, dest: Path, *, md5: str | None = None, sha256: str | None = None,
+def download(url: str, dest: Path, *, sha256: str | None = None,
              progress: ProgressFn | None = None,
              cancel: CancelToken | None = None, max_bytes: int | None = None) -> Path:
     """Stream a download to ``dest`` with progress.
 
-    ``md5`` / ``sha256`` (hex) are checked before the file gets its real name:
-    on a mismatch :class:`ChecksumMismatch` is raised and nothing is kept.
+    ``sha256`` (hex) is checked before the file gets its real name: on a mismatch :class:`ChecksumMismatch` is raised and nothing is kept.
     ``max_bytes`` aborts (with :class:`NetError`) a download that is larger.
     """
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = fileops.part_path(dest)
     rep = Reporter(progress, cancel, message=f"Downloading {dest.name}")
-    h = hashlib.md5()
-    h256 = hashlib.sha256() if sha256 else None
+    h = hashlib.sha256() if sha256 else None
     got = 0
     try:
         with client().stream("GET", url) as r:
@@ -187,9 +194,8 @@ def download(url: str, dest: Path, *, md5: str | None = None, sha256: str | None
                     if max_bytes is not None and got > max_bytes:
                         raise NetError(f"{dest.name}: the download is larger than expected")
                     f.write(chunk)
-                    h.update(chunk)
-                    if h256 is not None:
-                        h256.update(chunk)
+                    if h is not None:
+                        h.update(chunk)
                     rep.advance(len(chunk))
     except (httpx.HTTPError, httpx.InvalidURL) as e:
         tmp.unlink(missing_ok=True)
@@ -197,8 +203,7 @@ def download(url: str, dest: Path, *, md5: str | None = None, sha256: str | None
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
-    if (md5 and h.hexdigest().lower() != md5.lower()) or \
-            (h256 is not None and sha256 and h256.hexdigest().lower() != sha256.lower()):
+    if h is not None and sha256 and h.hexdigest() != sha256.lower():
         tmp.unlink(missing_ok=True)
         raise ChecksumMismatch(f"{dest.name}: checksum mismatch")
     os.replace(tmp, dest)

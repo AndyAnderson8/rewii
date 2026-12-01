@@ -37,7 +37,7 @@ binary can be identified.
 - Cheat codes: https://codes.rc24.xyz
 - Nintendont (embedded in GameCube channels when they're built; GPLv2): https://github.com/FIX94/Nintendont via the Open Shop Channel
 - `nodtool` (disc conversion): https://github.com/encounter/nod (MIT/Apache-2.0), verified against a pinned SHA-256
-- BootMii SD files and the HackMii / d2xl installers: bootmii.org and wii.hacks.guide (verified against pinned hashes)
+- The d2xl cIOS installer for the Wii mini: wii.hacks.guide (verified against a pinned SHA-256)
 
 ## Python libraries
 

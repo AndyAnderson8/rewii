@@ -121,7 +121,7 @@ class SavesPane(Pane):
         into = picked[0]
 
         def run(progress: Any, cancel: Any) -> list[SV.BackupResult]:
-            return [SV.backup_save(x, None, progress=progress, cancel=cancel, root=into) for x in saves]
+            return [SV.backup_save(x, into, progress=progress, cancel=cancel) for x in saves]
 
         res = await self.job("Backing up saves", run, quiet=True)
         if res is not FAILED:
@@ -146,8 +146,8 @@ class SavesPane(Pane):
             out = []
             dest.mkdir(parents=True, exist_ok=True)
             for sv in cards:
-                card = SV.parse_memcard(sv.path)
-                out += [SV.export_gci(sv.path, n, dest).name for n in range(len(card.saves))]
+                # by directory slot, not list position: a card with a deleted save has gaps
+                out += [SV.export_gci(sv.path, s.index, dest).name for s in SV.parse_memcard(sv.path).saves]
             return out
 
         out = await self.job("Exporting GameCube saves", run, cancellable=False, quiet=True)
@@ -216,7 +216,7 @@ class SavesPane(Pane):
                     root = sd_root if for_dm and sd_root is not None else root_drive
                 try:
                     # a different save already there is first backed up into the same folder
-                    r = SV.restore_save(v, root, target, None, progress=progress, cancel=cancel, root=where)
+                    r = SV.restore_save(v, root, target, where, progress=progress, cancel=cancel)
                     lines.append(f"{v.title or v.game_id}: {'restored' if r.copied else 'already there'}")
                 except Exception as e:  # noqa: BLE001 - reported per save
                     lines.append(f"{v.title or v.game_id}: not restored - {self.explain(e)}")

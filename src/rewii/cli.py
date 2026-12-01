@@ -239,7 +239,7 @@ def _fix_moved_channels(lay: DriveLayout, settings: Settings) -> int:
     """GameCube channels open their game by its folder path: after games were moved,
     rebuild the channels that now look in the old place. Returns the number of problems."""
     from .core import channels as CH
-    moved = CH.find_moved_gamecube_channels(settings, lay)
+    moved = CH.find_moved_gamecube_channels(lay)
     if not moved:
         return 0
     db = _title_db(settings) if any(m.can_rebuild for m in moved) else None
@@ -317,7 +317,7 @@ def cmd_health(a: Any) -> int:
     # leftovers of an interrupted copy: ReWii's own folders always, the drive only with --fix
     # (without it they are reported below, as a finding)
     from .core.games import purge_stale_temp
-    purged = purge_stale_temp(Settings.load(), lay if a.fix else None)
+    purged = purge_stale_temp(lay if a.fix else None)
     if purged:
         print(f"Removed {len(purged)} unfinished file(s) left by an interrupted copy.")
     drv = drive_for_path(lay.root)

@@ -189,8 +189,8 @@ class GamesPane(Pane):
                 look = self.rapp.title_lookup
                 games = G.scan_drive(lay, look)
                 wads = W.list_staged(lay).wads
-                known = CH.ChannelIdRegistry.open(self.settings, lay).ids
-                moved = {m.game_id for m in CH.find_moved_gamecube_channels(None, lay, games)}
+                known = CH.ChannelIdRegistry.open(lay).ids
+                moved = {m.game_id for m in CH.find_moved_gamecube_channels(lay, games)}
                 rows = build_rows(games, wads, known, moved)
                 bad = G.damaged_games(lay, games)
                 for r in rows:

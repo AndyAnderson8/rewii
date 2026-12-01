@@ -66,12 +66,21 @@ def asset(name: str) -> bytes:
     return resources.files("rewii.assets.forwarder").joinpath(name).read_bytes()
 
 
-def channel_id_for(game_id: str) -> str:
-    """The usual title ID of a Wii game's channel: 'U' + the game ID's 2nd-4th
-    characters. Games that share those characters would clash, so channels built
-    through :func:`rewii.core.channels.build_channel` get a registered, unique ID
+#: First letters a game channel's title ID may start with, in order of preference.
+#: The first is the usual convention ('U' + ID chars 2-4 for Wii games, as CRAP did);
+#: the others are used only when that ID already belongs to another game. None of them
+#: is a letter Nintendo uses for channels (H system, W WiiWare, C/E/F/J/L/M/N/P/Q/X
+#: Virtual Console, R/S disc channels), and the Wii and GameCube sets don't overlap.
+WII_PREFIXES = ("U", "V", "Y", "Z")
+GC_PREFIXES = ("G", "K", "O", "T")
+
+
+def default_channel_id(game_id: str, platform: str = "wii") -> str:
+    """The usual title ID of a game's channel: 'U' (Wii) or 'G' (GameCube) + the game
+    ID's 2nd-4th characters. Games that share those characters would clash, so channels
+    built through :func:`rewii.core.channels.build_channel` get a registered, unique ID
     instead (see :class:`rewii.core.channels.ChannelIdRegistry`)."""
-    return "U" + game_id[1:4]
+    return (GC_PREFIXES if platform == "gc" else WII_PREFIXES)[0] + game_id[1:4].upper()
 
 
 def brick_risk(game_id: str) -> Optional[str]:
@@ -289,7 +298,7 @@ def build_wad(banner: bytes, dol: bytes, game_id: str, *, cert_chain: bytes,
         raise ForwarderError("game banner has an unexpected format")
     nand = asset("nand_loader.app")
     contents = [banner, dol, nand]
-    chan_id = channel_id or channel_id_for(game_id)
+    chan_id = channel_id or default_channel_id(game_id)
     if not re.fullmatch(r"[A-Z0-9]{4}", chan_id):
         raise ForwarderError(f"invalid channel ID {chan_id!r}")
     tid = struct.pack(">I", 0x00010001) + chan_id.encode("ascii")
@@ -355,7 +364,7 @@ def save_channel(wad: bytes, out_dir: Path, title: str, channel_id: str, game_id
 
 
 def make_channel(game_path: Path, out_dir: Path, *, style: str = "cover", fat: bool = True,
-                 cover_png: bytes | None = None, allow_risky: bool = False,
+                 cover_png: bytes | None = None,
                  title: str | None = None, cert_chain: bytes,
                  channel_id: str | None = None) -> ChannelInfo:
     """Build a channel WAD for a Wii game image (WBFS/ISO/CISO).
@@ -375,7 +384,7 @@ def make_channel(game_path: Path, out_dir: Path, *, style: str = "cover", fat: b
             if platform != "wii":
                 raise ForwarderError("Channels can only be made for Wii games")
             risk = brick_risk(gid)
-            if risk and not allow_risky:
+            if risk:
                 raise BannerBrickRisk(f"{risk} is known to brick the Wii Menu as a channel - refusing")
             try:
                 banner = read_wii_file(d, "opening.bnr", MAX_BANNER_SIZE)
@@ -384,7 +393,7 @@ def make_channel(game_path: Path, out_dir: Path, *, style: str = "cover", fat: b
     except DiscError as e:
         raise ForwarderError(f"{Path(game_path).name} can't be read: {e}") from e
     dol = build_loader_dol(gid, fat=fat, style=style, cover_png=cover_png)
-    chan = channel_id or channel_id_for(gid)
+    chan = channel_id or default_channel_id(gid)
     wad = build_wad(banner, dol, gid, cert_chain=cert_chain, channel_id=chan)
     out = save_channel(wad, out_dir, title, chan, gid)
     return ChannelInfo(gid, title, chan, style, out, len(wad))
