@@ -762,7 +762,7 @@ async def test_homebrew_tabs_and_install_always_asks_first(tmp_path, monkeypatch
         pane.table.toggle("hbapp")
         await settle(pilot)
         assert not pane.query_one("#update", Button).disabled and not pane.query_one("#remove", Button).disabled
-        assert not pane.query_one("#updall", Button).disabled and not pane.query_one("#details", Button).disabled
+        assert not pane.query_one("#updall", Button).disabled and not pane.query("#details")
         assert pane.query_one("#install", Button).disabled                  # no reinstall
         pane.query_one("#update", Button).press()
         box = await dialog(pilot, Wd.Confirm)
@@ -953,10 +953,10 @@ async def test_cheats_and_mods_lists_the_drive_games_and_opens_their_cheats(tmp_
         pane = app.pane("cheats")
         t = pane.query_one("#cheatlist", Wd.MarkTable)
         await until(pilot, lambda: t.row_count == 1, "the game")
-        assert pane.query_one("#choose", Button).disabled          # tick one game first
-        t.toggle(t.row_keys()[0])
-        await settle(pilot)
-        pane.query_one("#choose", Button).press()
+        assert not pane.query(Button) and t._mark_col is None        # no checkboxes, no buttons
+        assert "Off" in str(t.get_row_at(0))
+        await settle(pilot, 10)
+        await pilot.click(t, offset=(10, 1), times=2)                # double-click: its cheats
         msg = await dialog(pilot, Wd.Message)
         assert "No cheat codes" in msg.body and asked == ["RAAE01"]
 
@@ -982,3 +982,63 @@ async def test_added_games_are_checked_for_damage_and_flagged(tmp_path, monkeypa
     # remembered on the drive, until the file changes
     lay_games = G.scan_drive(app.drive_layout)
     assert G.damaged_games(app.drive_layout, lay_games) == {str(lay_games[0].path): "3 damaged clusters"}
+
+
+async def test_double_click_opens_a_game_with_links_to_cheats_and_saves(tmp_path, monkeypatch):
+    from textual.widgets import ContentSwitcher
+    from rewii.core import saves as SV
+    drive_game(tmp_path, "RAAE01", "Alpha")
+    save = SV.DriveSave(tmp_path / "x", SV.KIND_DATABIN, SV.APP_SGM, "RAAE", "Alpha", 1, 0.0)
+    monkeypatch.setattr(SV, "discover_saves", lambda lay, *a, **k: [save])
+    app = make_app(tmp_path)
+    async with app.run_test(size=SIZE) as pilot:
+        pane = await open_games(pilot, tmp_path, 1)
+        assert not pane.query("#details")
+        await pilot.click(pane.table, offset=(20, 1))                 # one click: nothing opens
+        await settle(pilot)
+        assert len(app.screen_stack) == 1
+        await pilot.click(pane.table, offset=(20, 1), times=2)        # double-click: details
+        box = await dialog(pilot, Wd.Options)
+        assert "RAAE01" in box.body and [o[0] for o in box.options] == ["cheats", "saves"]
+        assert str(box.query_one("#cancel", Button).label) == "Close"
+        box.query_one("#opt1", Button).press()                        # Show its saves
+        await closed(pilot)
+        await settle(pilot)
+        assert app.query_one(ContentSwitcher).current == "saves"
+        assert app.pane("saves").query_one("#filter", Input).value == "RAAE"
+
+
+async def test_cancelling_an_add_keeps_what_was_added_and_says_so(tmp_path, monkeypatch):
+    from rewii.core.progress import Cancelled
+    src = tmp_path / "src"
+    src.mkdir()
+    a = make_wii_iso(src / "a.iso", "RAAE01", "Alpha")
+    b = make_wii_iso(src / "b.iso", "RBBE01", "Beta")
+    c = make_wii_iso(src / "c.iso", "RCCE01", "Gamma")
+    real = G.install_game
+
+    def install(layout, p, **k):
+        if p == b:
+            raise Cancelled()                                          # the user pressed Cancel here
+        return real(layout, p, **k)
+    monkeypatch.setattr(G, "install_game", install)
+    monkeypatch.setattr(G, "verify_game", lambda *a, **k: G.VerifyResult(True, message="ok"))
+    from rewii.core import covers
+    monkeypatch.setattr(covers, "fetch_covers", lambda *a, **k: covers.CoverReport({}))
+    app = make_app(tmp_path)
+    async with app.run_test(size=SIZE) as pilot:
+        pane = await open_games(pilot, tmp_path, 0)
+        pane.query_one("#add", Button).press()
+        (await dialog(pilot, Wd.PickPath)).dismiss([a, b, c])
+        msg = await dialog(pilot, Wd.Message)
+        assert "Added 1 of 3" in msg.body and "b.iso" in msg.body and "1 more" in msg.body
+        msg.query_one("#ok", Button).press()
+        await until(pilot, lambda: pane.table.row_count == 1, "the added game")
+        # adding it again: skipped up front, and said so
+        monkeypatch.setattr(G, "install_game", real)
+        await until(pilot, lambda: not app.job_bar.busy, "the cover job")
+        await settle(pilot)
+        pane.query_one("#add", Button).press()
+        (await dialog(pilot, Wd.PickPath)).dismiss([a])
+        msg = await dialog(pilot, Wd.Message)
+        assert msg.t == "Already on the drive" and "ALPHA" in msg.body.upper()

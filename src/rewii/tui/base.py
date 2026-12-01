@@ -214,9 +214,10 @@ class Pane(Vertical):
         """Either/or question: "a", "b", or None when the user cancelled."""
         return await self.app.push_screen_wait(Choice(title, body, a, b))
 
-    async def options(self, title: str, body: str, options: Sequence[tuple[str, str, str]]) -> Optional[str]:
+    async def options(self, title: str, body: str, options: Sequence[tuple[str, str, str]],
+                      cancel: str = "Cancel") -> Optional[str]:
         """One of several answers (``(key, button, explanation)`` each), or None if cancelled."""
-        return await self.app.push_screen_wait(Options(title, body, options))
+        return await self.app.push_screen_wait(Options(title, body, options, cancel))
 
     async def checklist(self, title: str, body: str, items: Sequence[tuple[str, str, str, bool]],
                         yes: str = "Continue") -> Optional[list[str]]:

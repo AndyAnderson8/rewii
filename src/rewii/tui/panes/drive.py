@@ -126,7 +126,8 @@ class DrivePane(Pane):
             if d.id in seen:        # two listings of one device must not crash the table
                 continue
             seen.add(d.id)
-            space = f"{human_size(d.free)} / {human_size(d.size)}" if d.free is not None else human_size(d.size)
+            space = (f"{human_size(d.free)} / {human_size(d.size)} ({round(100 * d.free / d.size)}% free)"
+                     if d.free is not None and d.size else human_size(d.size))
             fmt = d.filesystem if d.mount_point else f"{d.filesystem or '?'} (can't be opened)"
             t.add_row(d.mount_point or "-", d.model or d.label or d.device, fmt, space, key=d.id)
         ds = [d for d in ds if d.id in seen]
