@@ -34,6 +34,11 @@ macOS and Linux) has passed.
 5. Bring `main` back into `dev` (`git switch dev && git merge main && git push`) so the
    release merge is in both.
 
+**Urgent releases** are the maintainer's call. If you think a fix is serious (data loss,
+a brick risk), say so in your pull request; the maintainer decides, and marks the release
+by putting the word **Urgent** in its changelog section. ReWii then shows that update in
+a dialog at start-up instead of a short note.
+
 A hotfix goes the same way from `main`: branch `hotfix/…`, PR into `main`, tag a patch
 version, then merge `main` back into `dev`.
 

@@ -143,9 +143,7 @@ class GamesPane(Pane):
 
     def compose(self) -> ComposeResult:
         yield Label("Games", classes="title")
-        yield Static("The games on the Wii's drive, and their channels for the Wii Menu. Tick games with "
-                     "the boxes, then use the buttons; double-click a game for its details, cheats and saves. "
-                     "New games are checked for damage after they're added; a damaged one is shown in yellow.", classes="hint")
+        yield Static("Games on the drive. Tick to act on them, double-click for details. Damaged games show in yellow.", classes="hint")
         with Horizontal(classes="toolbar"):
             yield Button("Add games…", id="add", variant="primary")
             yield Button("Create channels", id="channel", disabled=True)
@@ -228,7 +226,7 @@ class GamesPane(Pane):
             if W.is_blocked(risks):
                 return "BLOCKED"
             if r.wad_game_id:
-                return "its game isn't on the drive"
+                return "game missing"
             return "check details" if any(x.level == "warning" for x in risks) else ""
         g = r.any
         parts = ["⚠ damaged"] if r.damaged else []

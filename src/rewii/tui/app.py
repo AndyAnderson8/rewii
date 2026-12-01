@@ -50,7 +50,7 @@ def _make_pane(key: str) -> Pane:
 
 class ReWiiApp(App):
     TITLE = "ReWii"
-    SUB_TITLE = "all-in-one Wii toolkit"
+    SUB_TITLE = ""
     CSS = """
     #sidebar { width: 22; border-right: solid $primary-background; }
     #sidebar ListItem { padding: 0 1; }
@@ -75,6 +75,7 @@ class ReWiiApp(App):
         self.drive_info: Optional[Drive] = None
         self._titles: Optional[TitleDB] = None
         self.startup_problems: list[str] = []
+        self.update_info: object = None        # a newer release found at start (core.update.UpdateInfo)
         start = drive or (Path(self.settings.last_drive) if self.settings.last_drive else None)
         try:
             if start and start.is_dir():
@@ -99,8 +100,9 @@ class ReWiiApp(App):
         self._update_subtitle()
         self.load_titles()
         self.purge_stale_temp()
-        from ..core import sysfiles
-        if sysfiles.UPDATE_REPO:              # no repository configured: nothing to check, no thread
+        from ..core import update
+        update.remove_leftovers()
+        if update.UPDATE_REPO:                # no repository configured: nothing to check, no thread
             self.check_update()
         self.pane("home").reload()
         for msg in self.startup_problems:
@@ -139,7 +141,8 @@ class ReWiiApp(App):
 
     def _update_subtitle(self) -> None:
         d = self.drive_layout
-        self.sub_title = f"v{__version__} · drive: {d.root}" if d else f"v{__version__} · no drive selected"
+        # the header reads "ReWii — drive E:\"; the version is on Home and in Settings
+        self.sub_title = f"drive {d.root}" if d else "no drive"
 
     @on(ListView.Selected, "#sidebar")
     def _nav(self, ev: ListView.Selected) -> None:
@@ -229,15 +232,25 @@ class ReWiiApp(App):
     @work(thread=True, exclusive=True, group="update")
     def check_update(self) -> None:
         try:
-            from ..core.sysfiles import check_for_update
+            from ..core.update import check_for_update
             info = check_for_update(__version__)
         except Exception:
             return
         if info and info.newer:
             try:
-                self.call_from_thread(self.notify, f"ReWii {info.latest} is available: {info.url}", timeout=15)
+                self.call_from_thread(self._announce_update, info)
             except RuntimeError:
                 pass
+
+    def _announce_update(self, info: object) -> None:
+        """A newer ReWii: a note, or - when the release says it fixes something urgent - a
+        dialog that offers to update right away."""
+        self.update_info = info
+        if getattr(info, "urgent", False):
+            self.pane("settings").offer_update(urgent=True)  # type: ignore[attr-defined]
+        else:
+            self.notify(f"ReWii {getattr(info, 'latest', '')} is available - Settings → Update now.",
+                        timeout=15)
 
     def title_lookup(self, game_id: str) -> Optional[str]:
         db = self._titles

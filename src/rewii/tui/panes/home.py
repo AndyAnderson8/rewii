@@ -9,6 +9,7 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal, VerticalScroll
 from textual.widgets import Button, Label, Markdown
 
+from ... import __version__
 from ..base import Pane
 
 WELCOME = """\
@@ -34,7 +35,7 @@ class HomePane(Pane):
 
     def compose(self) -> ComposeResult:
         with VerticalScroll():
-            yield Label("Welcome to ReWii", classes="title")
+            yield Label(f"ReWii {__version__} - your Wii's USB drive, sorted", classes="title")
             yield Markdown(WELCOME)
             yield Label("", id="status")
             with Horizontal(classes="toolbar"):

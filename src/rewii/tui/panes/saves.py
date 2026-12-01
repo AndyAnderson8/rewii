@@ -47,10 +47,7 @@ class SavesPane(Pane):
 
     def compose(self) -> ComposeResult:
         yield TitleBar("Saves", "saves")
-        yield Static("Game saves on the Wii's drive: Wii saves that SaveGame Manager GX put there, and "
-                     "Nintendont's GameCube memory cards. Tick saves to back them up into a folder you "
-                     "choose (each backup keeps the earlier versions). Restore puts saves from such a "
-                     "folder back on the drive.", classes="hint")
+        yield Static("Saves on the drive. Tick to back them up into a folder; Restore puts them back.", classes="hint")
         with Horizontal(classes="toolbar"):
             yield Button("Back up", id="backup", variant="primary", disabled=True)
             yield Button("Restore…", id="restore")
@@ -96,8 +93,7 @@ class SavesPane(Pane):
         self.query_one("#summary", Static).update(
             "No drive selected - choose one in the Drive section." if not self.layout_ else
             f"{len(ds)} save(s) on the drive" if ds else
-            "No saves on the drive yet. On the Wii, use SaveGame Manager GX to copy saves to the drive "
-            "(Guides → Back up and restore game saves).")
+            "No saves on the drive yet (see Guides → saves).")
         self._marks()
 
     def _ticked(self) -> list[SV.DriveSave]:

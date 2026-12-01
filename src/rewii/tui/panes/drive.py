@@ -18,7 +18,7 @@ from ...core import health as H
 from ...core.findings import Fix
 from ...core.findings import Severity
 from ..base import FAILED, Pane, severity_icon
-from ..widgets import cursor_key, human_size
+from ..widgets import MarkTable, cursor_key, human_size
 
 #: Fixes that need more than one click (a question, a download, formatting) - see ``action_fix``.
 ELSEWHERE_FIXES = {Fix.FORMAT_DRIVE, Fix.INSTALL_STARTER_APPS, Fix.CONVERT_GAME, Fix.REBUILD_GC_CHANNELS,
@@ -48,9 +48,6 @@ def finding_text(f: H.Finding) -> Text:
     t = Text()
     t.append(f"{SEVERITY_WORD[sev]}: ", style=SEVERITY_STYLE[sev])
     t.append(f.message)
-    if f.fix_summary:
-        t.append("\nFix: ", style="bold")
-        t.append(f.fix_summary)
     return t
 
 
@@ -61,7 +58,7 @@ def finding_item(f: H.Finding, i: int) -> ListItem:
                         Static(finding_text(f), classes="text")]
     label = FIX_BUTTON.get(f.fix)
     if label and (f.auto_fixable or f.fix_id in ELSEWHERE_FIXES):
-        parts.append(Button(label, id=f"fix-{i}", classes="fixbtn"))
+        parts.append(Button(label, id=f"fix-{i}", classes="fixbtn", tooltip=f.fix_summary or None))
     return ListItem(Horizontal(*parts))
 
 
@@ -84,19 +81,17 @@ class DrivePane(Pane):
 
     def compose(self) -> ComposeResult:
         yield Label("Drive", classes="title")
-        yield Static("Plug in the USB drive you use in the Wii, highlight it and press 'Use drive'. "
-                     "ReWii offers to format it if the Wii can't read it, and to install the apps the "
-                     "Wii needs. It then checks the drive for problems every time.", classes="hint")
+        yield Static("Pick the Wii's USB drive and press Use drive. ReWii sets it up and checks it for problems.", classes="hint")
         with Horizontal(classes="toolbar"):
             yield Button("Use drive", id="use", variant="primary")
             yield Button("Rescan", id="rescan")
-        yield DataTable(id="drives", cursor_type="row")
+        yield MarkTable(id="drives")
         yield Label("", id="current")
         yield Label("", id="checked")
         yield ListView(id="findings")
 
     def on_mount(self) -> None:
-        self.query_one("#drives", DataTable).add_columns("Drive", "Name", "Format", "Free / Size")
+        self.query_one("#drives", MarkTable).set_columns("Drive", "Name", "Format", "Free / Size", checkboxes=False)
         self.set_interval(4, self._watch)      # notice drives being plugged in or out
 
     def _watch(self) -> None:
@@ -117,19 +112,19 @@ class DrivePane(Pane):
         self.from_thread(self._fill_drives, ds)
 
     def _fill_drives(self, ds: list[DR.Drive]) -> None:
-        t = self.query_one("#drives", DataTable)
+        t = self.query_one("#drives", MarkTable)
         before = self._cur_drive()
         self.drives = ds
-        t.clear()
         seen: set[str] = set()
+        rows = []
         for d in ds:
             if d.id in seen:        # two listings of one device must not crash the table
                 continue
             seen.add(d.id)
             space = (f"{human_size(d.free)} / {human_size(d.size)} ({round(100 * d.free / d.size)}% free)"
                      if d.free is not None and d.size else human_size(d.size))
-            fmt = d.filesystem if d.mount_point else f"{d.filesystem or '?'} (can't be opened)"
-            t.add_row(d.mount_point or "-", d.model or d.label or d.device, fmt, space, key=d.id)
+            rows.append((d.id, [d.mount_point or "-", d.model or d.label or d.device, d.filesystem or "?", space]))
+        t.fill(rows)
         ds = [d for d in ds if d.id in seen]
         # keep the highlight on the same physical drive across rescans (never silently jump to row 0)
         keep = before or self._current_listed()

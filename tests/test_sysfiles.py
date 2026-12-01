@@ -54,9 +54,41 @@ def test_d2xl_rejects_paths_outside_apps(lay, monkeypatch):
         S.stage_d2xl_mini(lay)
 
 
-def test_update_check(lay):
-    assert S.check_for_update("0.1.0") is None          # no repo configured
-    serve({"https://api.github.com/repos/o/r/releases/latest": {"tag_name": "v0.2.0", "html_url": "u"}})
-    u = S.check_for_update("0.1.0", "o/r")
-    assert u.newer and u.latest == "0.2.0"
-    assert not S.check_for_update("0.2.0", "o/r").newer
+# --------------------------------------------------------------------------- ReWii's own updates
+def test_update_check_counts_prereleases_and_urgent_ones(lay):
+    from rewii.core import update as U
+    assert U.check_for_update("0.1.0", "o/r") is None                   # offline: nothing to say
+    serve({"https://api.github.com/repos/o/r/releases?per_page=20": [
+        {"tag_name": "v0.3.0", "draft": True},
+        {"tag_name": "v0.2.1", "prerelease": True, "name": "ReWii v0.2.1", "body": "Urgent: fixes X",
+         "html_url": "u", "assets": [{"name": "SHA256SUMS.txt", "browser_download_url": "s"}]},
+        {"tag_name": "v0.2.0", "prerelease": True}]})
+    u = U.check_for_update("0.1.0", "o/r")
+    assert u.newer and u.latest == "0.2.1" and u.urgent and u.assets == {"SHA256SUMS.txt": "s"}
+    assert not U.check_for_update("0.2.1", "o/r").newer
+
+
+def test_update_replaces_the_running_app_after_checking_it(lay, tmp_path, monkeypatch):
+    import sys
+    from rewii.core import update as U
+    app = tmp_path / "bin" / "rewii"
+    app.parent.mkdir()
+    app.write_bytes(b"old app")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(app))
+    name = U.asset_name()
+    new = b"new app"
+    good = f"{hashlib.sha256(new).hexdigest()}  {name}\n".encode()
+    info = U.UpdateInfo("0.1.0", "0.2.0", "u", assets={name: "https://x/app", U.SUMS: "https://x/sums"})
+    serve({"https://x/app": new, "https://x/sums": f"{'0' * 64}  {name}\n".encode()})
+    with pytest.raises(net.ChecksumMismatch):                            # tampered: refused
+        U.install_update(info)
+    assert app.read_bytes() == b"old app" and not app.with_name("rewii.new").exists()
+    serve({"https://x/app": new, "https://x/sums": good})
+    assert U.install_update(info) == app.resolve()
+    assert app.read_bytes() == b"new app"
+    U.remove_leftovers()
+    assert sorted(p.name for p in app.parent.iterdir()) == ["rewii"]
+    monkeypatch.setattr(sys, "frozen", False)
+    with pytest.raises(U.UpdateError):                                   # from source: can't
+        U.install_update(info)
