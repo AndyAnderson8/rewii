@@ -6,14 +6,14 @@ from datetime import datetime
 from typing import Any
 from collections.abc import Callable
 
-from textual import work
+from textual import on, work
 from textual.app import ComposeResult
 from textual.containers import Horizontal
-from textual.widgets import Button, DataTable, Label, Static
+from textual.widgets import Button, Static
 
 from ...core import saves as SV
 from ..base import FAILED, Pane
-from ..widgets import TitleBar, human_size
+from ..widgets import MarkTable, TitleBar, human_size, set_count_label
 
 APP_NAMES = {SV.APP_SGM: "SaveGame Manager GX", SV.APP_SGM_LEGACY: "SaveGame Manager (old)",
              SV.APP_DATA_MGMT: "Wii Data Management", SV.APP_NINTENDONT: "Nintendont",
@@ -21,36 +21,30 @@ APP_NAMES = {SV.APP_SGM: "SaveGame Manager GX", SV.APP_SGM_LEGACY: "SaveGame Man
 
 
 class SavesPane(Pane):
-    DEFAULT_CSS = """
-    SavesPane #drive { height: 1fr; }
-    SavesPane #pc { height: 1fr; }
-    """
-
     def __init__(self, **kw: Any) -> None:
         super().__init__(**kw)
         self.drive_saves: list[SV.DriveSave] = []
-        self.versions: list[SV.SaveVersion] = []
+
+    @property
+    def table(self) -> MarkTable:
+        return self.query_one("#drive", MarkTable)
 
     def compose(self) -> ComposeResult:
         yield TitleBar("Saves", "saves")
-        yield Static("Wii saves come from SaveGame Manager GX (extract them on the Wii first); GameCube saves "
-                     "from Nintendont's memory cards. Backups keep every version on this computer.", classes="hint")
+        yield Static("Game saves on the Wii's drive: Wii saves that SaveGame Manager GX put there, and "
+                     "Nintendont's GameCube memory cards. Tick saves to back them up into a folder you "
+                     "choose (each backup keeps the earlier versions). Restore puts saves from such a "
+                     "folder back on the drive.", classes="hint")
         with Horizontal(classes="toolbar"):
-            yield Button("Back up all", id="all", variant="primary")
-            yield Button("Back up selected", id="one")
-            yield Button("Export GameCube save (.gci)", id="gci")
-        yield Label("On the drive")
-        yield DataTable(id="drive", cursor_type="row", zebra_stripes=True)
-        with Horizontal(classes="toolbar"):
-            yield Button("Restore to drive", id="restore")
-            yield Button("Open backups folder", id="open")
-            yield Button("Delete version", id="del")
-        yield Label("Backups on this computer")
-        yield DataTable(id="pc", cursor_type="row", zebra_stripes=True)
+            yield Button("Back up", id="backup", variant="primary", disabled=True)
+            yield Button("Restore…", id="restore")
+            yield Button("Export .gci", id="gci", disabled=True,
+                         tooltip="Copy each GameCube save out of the ticked memory cards as a .gci file.")
+        yield MarkTable(id="drive")
+        yield Static("", id="summary", markup=False)
 
     def on_mount(self) -> None:
-        self.query_one("#drive", DataTable).add_columns("Game", "ID", "Type", "From", "Size", "Changed", "Backed up")
-        self.query_one("#pc", DataTable).add_columns("Game", "ID", "Type", "For", "Size", "Saved on")
+        self.table.set_columns("Game", "ID", "Type", "From", "Size", "Changed")
 
     def reload(self) -> None:
         self._scan()
@@ -60,79 +54,66 @@ class SavesPane(Pane):
         try:
             lay = self.layout_
             ds = SV.discover_saves(lay) if lay and lay.root.exists() else []
-            vs = SV.list_backups(self.settings)
         except Exception as e:  # noqa: BLE001 - an unreadable folder must not close the app
             self.scan_failed("Reading the saves", e)
             return
-        self.from_thread(self._fill, ds, vs)
+        self.from_thread(self._fill, ds)
 
-    def _fill(self, ds: list[SV.DriveSave], vs: list[SV.SaveVersion]) -> None:
-        self.drive_saves, self.versions = ds, vs
-        backed: dict[str, str] = {}
-        for v in vs:
-            backed[v.game_id] = max(backed.get(v.game_id, ""), v.created)
-        t = self.query_one("#drive", DataTable)
-        t.clear()
+    def _fill(self, ds: list[SV.DriveSave]) -> None:
+        self.drive_saves = ds
+        rows = []
         for i, s in enumerate(ds):
             title = s.title + (f" ({len(s.games)} games)" if len(s.games) > 1 else "")
-            t.add_row(title, s.game_id, s.kind, APP_NAMES.get(s.app, s.app), human_size(s.size),
-                      datetime.fromtimestamp(s.mtime).strftime("%Y-%m-%d %H:%M"),
-                      backed.get(s.game_id, "-")[:16], key=str(i))
-        p = self.query_one("#pc", DataTable)
-        p.clear()
-        for i, v in enumerate(vs):
-            p.add_row(v.title, v.game_id, v.kind, APP_NAMES.get(v.app, v.app), human_size(v.size),
-                      v.created[:16], key=str(i))
+            rows.append((str(i), [title, s.game_id, s.kind, APP_NAMES.get(s.app, s.app), human_size(s.size),
+                                  datetime.fromtimestamp(s.mtime).strftime("%Y-%m-%d %H:%M")]))
+        self.table.fill(rows)
+        self.query_one("#summary", Static).update(
+            "No drive selected - choose one in the Drive section." if not self.layout_ else
+            f"{len(ds)} save(s) on the drive" if ds else
+            "No saves on the drive yet. On the Wii, use SaveGame Manager GX to copy saves to the drive "
+            "(Guides → Back up and restore game saves).")
+        self._marks()
 
-    def _drive_save(self) -> SV.DriveSave | None:
-        i = self.cursor_index("#drive")
-        return self.drive_saves[i] if i is not None and i < len(self.drive_saves) else None
+    def _ticked(self) -> list[SV.DriveSave]:
+        return [self.drive_saves[int(k)] for k in self.table.selected_keys() if int(k) < len(self.drive_saves)]
 
-    def _version(self) -> SV.SaveVersion | None:
-        i = self.cursor_index("#pc")
-        return self.versions[i] if i is not None and i < len(self.versions) else None
+    @on(MarkTable.MarksChanged)
+    def _marks(self) -> None:
+        ticked = self._ticked()
+        set_count_label(self.query_one("#backup", Button), "Back up", len(ticked))
+        set_count_label(self.query_one("#gci", Button), "Export .gci",
+                        sum(1 for s in ticked if s.kind == SV.KIND_MEMCARD))
 
     def button_actions(self) -> dict[str, Callable[[], Any]]:
-        return {"all": self.action_all, "one": self.action_one, "gci": self.action_gci,
-                "restore": self.action_restore, "open": self.action_open, "del": self.action_del}
+        return {"backup": self.action_backup, "gci": self.action_gci, "restore": self.action_restore}
 
-    async def _backup(self, saves: list[SV.DriveSave]) -> None:
-        if not await self.ensure_backups_folder():
+    @work(exclusive=True, group="sv")
+    async def action_backup(self) -> None:
+        saves = self._ticked()
+        if not saves:
+            self.app.notify("Tick the saves to back up", severity="warning")
             return
-        s = self.settings
+        picked = await self.pick("Folder to back the saves up into", folder=True)
+        if not picked:
+            return
+        into = picked[0]
 
         def run(progress: Any, cancel: Any) -> list[SV.BackupResult]:
-            return [SV.backup_save(x, s, progress=progress, cancel=cancel) for x in saves]
+            return [SV.backup_save(x, None, progress=progress, cancel=cancel, root=into) for x in saves]
 
         res = await self.job("Backing up saves", run, quiet=True)
         if res is not FAILED:
             new = sum(1 for r in res if r.created)
-            self.app.notify(f"{new} new save version(s) backed up" + ("" if new else " - nothing changed"))
-            self.reload()
-
-    @work(exclusive=True, group="sv")
-    async def action_all(self) -> None:
-        if self.need_drive() is None:
-            return
-        if not self.drive_saves:
-            await self.message("No saves found", "No saves on the drive yet. On the Wii, use SaveGame Manager GX "
-                               "to extract saves to the drive (Guides → Back up and restore game saves).")
-            return
-        await self._backup(self.drive_saves)
-
-    @work(exclusive=True, group="sv")
-    async def action_one(self) -> None:
-        sv = self._drive_save()
-        if sv is None:
-            self.app.notify("Highlight a save in the top list", severity="warning")
-            return
-        await self._backup([sv])
+            await self.message("Saves backed up", f"{new} new save version(s) in {into}"
+                               + ("" if new == len(res) else f"; {len(res) - new} were already there unchanged")
+                               + ".\n\nBack up into the same folder again to keep every version together.")
+            self.table.clear_marks()
 
     @work(exclusive=True, group="sv")
     async def action_gci(self) -> None:
-        sv = self._drive_save()
-        if sv is None or sv.kind != SV.KIND_MEMCARD:
-            self.app.notify("Select a Nintendont memory card (.raw)", severity="warning")
+        cards = [s for s in self._ticked() if s.kind == SV.KIND_MEMCARD]
+        if not cards:
+            self.app.notify("Tick Nintendont memory cards (.raw)", severity="warning")
             return
         picked = await self.pick("Where to save the .gci files", folder=True)
         if not picked:
@@ -140,15 +121,18 @@ class SavesPane(Pane):
         dest = picked[0]
 
         def run(progress: Any, cancel: Any) -> list[str]:
-            card = SV.parse_memcard(sv.path)
+            out = []
             dest.mkdir(parents=True, exist_ok=True)
-            return [SV.export_gci(sv.path, n, dest).name for n in range(len(card.saves))]
+            for sv in cards:
+                card = SV.parse_memcard(sv.path)
+                out += [SV.export_gci(sv.path, n, dest).name for n in range(len(card.saves))]
+            return out
 
         out = await self.job("Exporting GameCube saves", run, cancellable=False, quiet=True)
         if out is FAILED:
             return
         if not out:
-            await self.message("Nothing to export", "That memory card has no saves on it.")
+            await self.message("Nothing to export", "Those memory cards have no saves on them.")
             return
         await self.message("Exported", "\n".join(out) + f"\n\nin {dest}")
 
@@ -157,76 +141,68 @@ class SavesPane(Pane):
         layout = self.need_drive()
         if layout is None:
             return
-        v = self._version()
-        if v is None:
-            self.app.notify("Highlight a backup in the bottom list", severity="warning")
+        picked = await self.pick("Folder you backed the saves up into", folder=True)
+        if not picked:
             return
-        target = v.app
-        if v.app in (SV.APP_SGM, SV.APP_SGM_LEGACY, SV.APP_DATA_MGMT) and v.path.is_file():
+        where = picked[0]
+        versions = await self.bg("Reading the backups", lambda: SV.find_save_versions(where))
+        if versions is FAILED:
+            return
+        if not versions:
+            await self.message("No save backups there", f"ReWii found no save backups it made in {where}.",
+                               error=True)
+            return
+        newest: set[str] = set()
+        seen: set[str] = set()
+        for i, v in enumerate(versions):                  # newest first: tick each game's latest
+            if v.game_id not in seen:
+                seen.add(v.game_id)
+                newest.add(str(i))
+        ticked = await self.checklist(
+            "Restore saves", "Tick the saves to put back on the drive. Each game's newest backup is ticked.",
+            [(str(i), f"{v.title or v.game_id} [{v.game_id}] - {v.created[:16].replace('T', ' ')}",
+              f"{v.kind}, {human_size(v.size)}, from {APP_NAMES.get(v.app, v.app)}", str(i) in newest)
+             for i, v in enumerate(versions)], yes="Restore")
+        if not ticked:
+            return
+        chosen = [versions[int(k)] for k in ticked]
+        wii_files = [v for v in chosen if v.app in (SV.APP_SGM, SV.APP_SGM_LEGACY, SV.APP_DATA_MGMT)
+                     and v.path.is_file()]
+        sd_root = None
+        for_dm = False
+        if wii_files:
             ch = await self.choose("Restore for which app?",
-                                   "Restore this Wii save for SaveGame Manager GX (on the USB drive) or for "
+                                   "Restore the Wii saves for SaveGame Manager GX (on the USB drive) or for "
                                    "the Wii Menu's Data Management (needs an SD card)?",
                                    a="SaveGame Manager GX", b="Data Management (SD)")
             if ch is None:
                 return
-            target = SV.APP_SGM if ch == "a" else SV.APP_DATA_MGMT
-        root = layout.root
-        if target == SV.APP_DATA_MGMT:
-            picked = await self.pick("Choose the SD card", folder=True)
-            if not picked:
-                return
-            root = picked[0]
-        try:
-            dest = SV.restore_destination(v, root, target)
-        except Exception as e:  # noqa: BLE001 - shown to the user
-            await self.message("Can't restore this save", str(e) or type(e).__name__, error=True)
-            return
-        if not await self.confirm("Restore save", f"Copy the {v.created[:16]} version of {v.title} to\n  {dest}\n\n"
-                                  "If a different save is there, it is backed up first.", yes="Restore"):
-            return
-        s = self.settings
-        res = await self.job("Restoring", lambda p, c: SV.restore_save(v, root, target, s, progress=p, cancel=c),
-                             quiet=True)
+            for_dm = ch == "b"
+            if for_dm:
+                sd = await self.pick("Choose the SD card", folder=True)
+                if not sd:
+                    return
+                sd_root = sd[0]
+        root_drive = layout.root
+
+        def run(progress: Any, cancel: Any) -> list[str]:
+            lines = []
+            for v in chosen:
+                target, root = v.app, root_drive
+                if v in wii_files:
+                    target = SV.APP_DATA_MGMT if for_dm else SV.APP_SGM
+                    root = sd_root if for_dm and sd_root is not None else root_drive
+                try:
+                    # a different save already there is first backed up into the same folder
+                    r = SV.restore_save(v, root, target, None, progress=progress, cancel=cancel, root=where)
+                    lines.append(f"{v.title or v.game_id}: {'restored' if r.copied else 'already there'}")
+                except Exception as e:  # noqa: BLE001 - reported per save
+                    lines.append(f"{v.title or v.game_id}: not restored - {self.explain(e)}")
+            return lines
+
+        res = await self.job("Restoring saves", run, quiet=True)
         if res is not FAILED:
-            msg = "Restored." if res.copied else "That save was already on the drive."
-            if target in (SV.APP_SGM, SV.APP_SGM_LEGACY):
-                msg += "\n\nOn the Wii: SaveGame Manager GX → select the save → Install."
-            elif target == SV.APP_DATA_MGMT:
-                msg += "\n\nOn the Wii: Wii Options → Data Management → Save Data → SD Card → copy it to the Wii."
-            await self.message("Restore", msg)
+            hint = ("\n\nOn the Wii: Wii Options → Data Management → Save Data → SD Card → copy them to "
+                    "the Wii." if for_dm else "\n\nOn the Wii: SaveGame Manager GX → select a save → Install.")
+            await self.message("Restore", "\n".join(res) + (hint if wii_files else ""))
             self.reload()
-
-    def action_open(self) -> None:
-        import subprocess
-        import sys
-        p = self.settings.saves_dir
-        try:
-            if sys.platform == "win32":
-                import os
-                os.startfile(p)  # type: ignore[attr-defined]
-            elif sys.platform == "darwin":
-                subprocess.Popen(["open", str(p)])
-            else:
-                subprocess.Popen(["xdg-open", str(p)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except Exception:
-            self.app.notify(str(p))
-
-    @work(exclusive=True, group="sv")
-    async def action_del(self) -> None:
-        v = self._version()
-        if v is None:
-            self.app.notify("Highlight a backup in the bottom list", severity="warning")
-            return
-        if not await self.confirm("Delete backup", f"Delete the {v.created[:16]} backup of {v.title} "
-                                  f"[{v.game_id}] from this computer?", danger=True, yes="Delete"):
-            return
-        base = self.settings.saves_dir
-
-        def run(progress: Any, cancel: Any) -> None:
-            import shutil
-            if base.resolve() not in v.dir.resolve().parents:
-                raise OSError(f"{v.dir} is not inside the saves folder; nothing was deleted")
-            shutil.rmtree(v.dir)
-
-        await self.job("Deleting backup", run, cancellable=False, quiet=True)
-        self.reload()

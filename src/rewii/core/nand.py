@@ -359,9 +359,13 @@ def _read_archive(d: Path) -> Optional[ArchivedNand]:
         return None
 
 
-def list_archives(settings: Settings, console_id: str | None = None) -> list[ArchivedNand]:
-    """All archived NAND backups (oldest first), optionally for one console."""
-    root = settings.nand_backups_dir
+def list_archives(settings: Settings | None, console_id: str | None = None, *,
+                  root: Path | None = None) -> list[ArchivedNand]:
+    """All archived NAND backups in ``root`` (default: the backups folder's NAND folder),
+    oldest first, optionally for one console."""
+    if root is None:
+        assert settings is not None
+        root = settings.nand_backups_dir
     out: list[ArchivedNand] = []
     if not root.is_dir():
         return out
@@ -375,6 +379,22 @@ def list_archives(settings: Settings, console_id: str | None = None) -> list[Arc
     return out
 
 
+def find_archives(folder: Path) -> list[ArchivedNand]:
+    """NAND backups ReWii saved, found from any folder level the user picks: a backup
+    itself, a console's folder, or the folder holding those. Newest first."""
+    folder = Path(folder)
+    own = _read_archive(folder) if folder.is_dir() else None
+    found = [own] if own else []
+    if not found:
+        found = list_archives(None, root=folder)
+    if not found:
+        try:
+            found = [a for a in (_read_archive(d) for d in sorted(folder.iterdir()) if d.is_dir()) if a]
+        except OSError:
+            found = []
+    return sorted(found, key=lambda a: a.created, reverse=True)
+
+
 def _new_dir(parent: Path, now: datetime | None) -> Path:
     d = parent / _timestamp(now)
     i = 2
@@ -384,9 +404,9 @@ def _new_dir(parent: Path, now: datetime | None) -> Path:
     return d
 
 
-def archive_dump(dump: NandDump, settings: Settings, *, include_bootmii: bool = True,
+def archive_dump(dump: NandDump, settings: Settings | None, *, include_bootmii: bool = True,
                  now: datetime | None = None, progress: ProgressFn | None = None,
-                 cancel: CancelToken | None = None) -> tuple[ArchivedNand, bool]:
+                 cancel: CancelToken | None = None, root: Path | None = None) -> tuple[ArchivedNand, bool]:
     """Copy a validated dump into ``nand_backups_dir/<console-id>/<timestamp>/``.
 
     Stores ``nand.bin``, ``keys.bin`` (from the separate file, or extracted from
@@ -395,14 +415,17 @@ def archive_dump(dump: NandDump, settings: Settings, *, include_bootmii: bool = 
     ``created`` is False when an identical nand.bin is already archived.
     Raises :class:`NandError` if the dump fails validation.
     """
+    if root is None:
+        assert settings is not None
+        root = settings.nand_backups_dir
     v = validate_dump(dump, check_hash=True, progress=progress, cancel=cancel)
     if not v.ok:
         raise NandError("; ".join(v.errors))
     label = v.console_label
-    for a in list_archives(settings, label):
+    for a in list_archives(None, label, root=root):
         if a.files.get("nand.bin") == v.sha1:
             return a, False
-    cdir = settings.nand_backups_dir / label
+    cdir = root / label
     cdir.mkdir(parents=True, exist_ok=True)
     final = _new_dir(cdir, now)
     tmp = final.with_name(final.name + PARTIAL_DIR_SUFFIX)
@@ -445,9 +468,9 @@ def archive_dump(dump: NandDump, settings: Settings, *, include_bootmii: bool = 
     return got, True
 
 
-def archive_vwii_dump(dump: VwiiDump, settings: Settings, *, now: datetime | None = None,
+def archive_vwii_dump(dump: VwiiDump, settings: Settings | None, *, now: datetime | None = None,
                       progress: ProgressFn | None = None,
-                      cancel: CancelToken | None = None) -> ArchivedNand:
+                      cancel: CancelToken | None = None, root: Path | None = None) -> ArchivedNand:
     """Collect + hash Wii U NAND dumper files into ``nand_backups_dir/wiiu-<id>/<ts>/``."""
     cid: Optional[int] = None
     otp = dump.files.get("otp.bin")
@@ -456,7 +479,10 @@ def archive_vwii_dump(dump: VwiiDump, settings: Settings, *, now: datetime | Non
             f.seek(0x24)              # Wii-compatible bank: NG id at 0x24
             cid = struct.unpack(">I", f.read(4))[0]
     label = f"wiiu-{console_id_label(cid)}"
-    cdir = settings.nand_backups_dir / label
+    if root is None:
+        assert settings is not None
+        root = settings.nand_backups_dir
+    cdir = root / label
     cdir.mkdir(parents=True, exist_ok=True)
     final = _new_dir(cdir, now)
     tmp = final.with_name(final.name + PARTIAL_DIR_SUFFIX)

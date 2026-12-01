@@ -45,8 +45,7 @@ class HomePane(Pane):
 
     def reload(self) -> None:
         d = self.layout_
-        lines = [f"Backups on this computer: {self.settings.library}" if self.settings.backups_chosen
-                 else "Backups on this computer: not set up yet (asked the first time you back up)"]
+        lines: list[str] = []
         if d:
             lines.append(f"Wii drive: {d.root}" + ("" if d.root.exists() else "  (not connected!)"))
         else:
