@@ -75,7 +75,7 @@ class CheatsPane(Pane):
         yield Static("", id="summary", markup=False)
 
     def on_mount(self) -> None:
-        self.query_one("#cheatlist", MarkTable).set_columns("Game", "ID", "Cheats", checkboxes=False)
+        self.query_one("#cheatlist", MarkTable).set_columns("Game", "ID", "Cheats", checkboxes=False, sort=0)
 
     def reload(self) -> None:
         self._scan()
@@ -129,7 +129,7 @@ class ModsPane(Pane):
         yield Static("", id="summary", markup=False)
 
     def on_mount(self) -> None:
-        self.query_one("#modlist", MarkTable).set_columns("Mod", "For games", "Added by")
+        self.query_one("#modlist", MarkTable).set_columns("Mod", "For games", "Added by", sort=0)
 
     def button_actions(self) -> dict[str, Callable[[], Any]]:
         return {"addmod": self.action_addmod, "rmmod": self.action_rmmod}

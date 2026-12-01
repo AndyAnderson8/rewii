@@ -345,17 +345,10 @@ def _brand_window() -> None:
     if sys.platform != "win32" or not getattr(sys, "frozen", False):
         return
     try:
-        import ctypes
-        k32, u32, shell = ctypes.windll.kernel32, ctypes.windll.user32, ctypes.windll.shell32  # type: ignore[attr-defined]
-        k32.SetConsoleTitleW("ReWii")
-        hwnd = k32.GetConsoleWindow()
-        hicon = shell.ExtractIconW(None, sys.executable, 0)
-        if hwnd and hicon:
-            wm_seticon = 0x0080
-            u32.SendMessageW(hwnd, wm_seticon, 0, hicon)      # small (title bar)
-            u32.SendMessageW(hwnd, wm_seticon, 1, hicon)      # big (Alt+Tab, taskbar)
-    except Exception:  # noqa: BLE001 - only cosmetic
-        pass
+        from .winconsole import set_console_icon
+        log.info("window icon: %s", set_console_icon())
+    except Exception as e:  # noqa: BLE001 - only cosmetic
+        log.info("window icon: failed (%s)", e)
 
 
 def run(drive: Path | None = None) -> None:

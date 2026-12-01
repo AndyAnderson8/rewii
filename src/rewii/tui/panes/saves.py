@@ -55,7 +55,7 @@ class SavesPane(Pane):
         yield Static("", id="summary", markup=False)
 
     def on_mount(self) -> None:
-        self.table.set_columns("Game", "ID", "Type", "From", "Size", "Changed")
+        self.table.set_columns("Game", "ID", "Type", "From", "Size", "Changed", sort=0)
 
     def reload(self) -> None:
         self._scan()

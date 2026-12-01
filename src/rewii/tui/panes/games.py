@@ -31,6 +31,10 @@ CH_MADE = "made before"            # ReWii made one (probably installed on the W
 CH_MOVED = "needs rebuild"         # GameCube channel whose game was renamed or moved
 CH_NONE = "none"
 CH_NOT_POSSIBLE = "not possible"
+#: The headings the list is grouped under, in this order. The last four are channel WADs
+#: waiting in the drive's wad/ folder for YAWMME.
+GROUPS = ("Wii games", "GameCube games", "WiiWare", "Virtual Console",
+          "Channels for games not on the drive", "Other channels")
 INSTALL_HINT = ("On the Wii: open YAWMME from the Homebrew Channel, pick the WAD(s) and choose "
                 "Install. See Guides → Install channels and WADs.")
 
@@ -149,7 +153,7 @@ class GamesPane(Pane):
 
     def compose(self) -> ComposeResult:
         yield Label("Games", classes="title")
-        yield Static("Games on the drive. Tick to act on them, double-click for details. Damaged games show in yellow.", classes="hint")
+        yield Static("Games on the drive. Tick to act on them, double-click for details.", classes="hint")
         with Horizontal(classes="toolbar"):
             yield Button("Add games…", id="add", variant="primary")
             yield Button("Create channels", id="channel", disabled=True)
@@ -160,7 +164,7 @@ class GamesPane(Pane):
         yield Static("", id="summary", markup=False)
 
     def on_mount(self) -> None:
-        self.table.set_columns("Title", "ID", "Type", "Region", "Size", "Cover", "Channel", "Status")
+        self.table.set_columns("Title", "ID", "Region", "Size", "Cover", "Channel", "Status", sort=0)
 
     def button_actions(self) -> dict[str, Callable[[], Any]]:
         return {"add": self.action_add, "remove": self.action_remove, "channel": self.action_channel}
@@ -234,12 +238,23 @@ class GamesPane(Pane):
             parts.append("duplicate")
         return " ".join(parts)
 
+    @staticmethod
+    def _group(r: Row) -> str:
+        """The heading a row is listed under (see GROUPS)."""
+        if r.game is not None:
+            return GROUPS[0] if r.game.is_wii else GROUPS[1]
+        assert r.wad is not None
+        if r.wad_game_id:
+            return GROUPS[4]
+        return {W.T_WIIWARE: GROUPS[2], W.T_VC: GROUPS[3]}.get(r.wad.title_type, GROUPS[5])
+
     def _render_rows(self) -> None:
         out = []
-        for r in self.rows.values():
+        rows = sorted(self.rows.values(), key=lambda r: GROUPS.index(self._group(r)))   # headings in this order
+        for r in rows:
             if r.game is not None:
                 g = r.game
-                cells: list[Any] = [r.title, g.game_id, "Wii" if g.is_wii else "GameCube", g.region,
+                cells: list[Any] = [r.title, g.game_id, g.region,
                                     human_size(g.size), r.cover, r.channel, self._status(r)]
                 if r.damaged:
                     cells = [Text(str(c), style="bold yellow") for c in cells]
@@ -247,14 +262,13 @@ class GamesPane(Pane):
             else:
                 w = r.wad
                 assert w is not None
-                kind = "Game channel" if r.wad_game_id else (w.title_type or "Channel")
-                cells = [r.title, w.title_ascii, kind, w.region, human_size(w.file_size), "",
+                cells = [r.title, w.title_ascii, w.region, human_size(w.file_size), "",
                          r.channel, self._status(r)]
                 ident = w.title_ascii
             if self.filter and self.filter not in f"{r.title} {ident}".lower():
                 continue
             out.append((r.key, cells))
-        self.table.fill(out)
+        self.table.fill(out, groups={r.key: self._group(r) for r in rows})
         rows = list(self.rows.values())
         n_games = sum(1 for r in rows if r.game is not None)
         ready = sum(1 for r in rows if r.channel == CH_READY)

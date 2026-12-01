@@ -74,6 +74,13 @@ to be simpler. Everything below is compared with 0.1.0.
 - Home shows your setup (drive and console, each with Change…) and the one thing to do next.
 - Settings' Save button is under the settings; the version reads "Current version: v0.2.0".
 - Guides has a Credits page naming the projects ReWii is built on.
+- Every list starts sorted by its first column (drive, title, game, mod, app), with the arrow
+  showing; ties keep a sensible order. Games are grouped under headings - Wii games, GameCube
+  games, WiiWare, Virtual Console and other channels waiting in wad/ - instead of a Type
+  column, and Homebrew lists the core apps first under their own heading. Sorting sorts
+  within each group.
+- On Windows the console window really gets ReWii's icon now (the handles were cut to 32 bits
+  and the console could ignore the request); ReWii's log says what happened.
 - On Windows, a double-clicked ReWii that opens in Windows Terminal re-opens itself in its
   own console window, so its icon shows on the window and taskbar (Terminal's tab and taskbar
   button can't show another program's icon). Started from a terminal, it stays there.
@@ -98,12 +105,14 @@ to be simpler. Everything below is compared with 0.1.0.
 
 ### Fixed
 - The "cover art" launch screen crushed covers to a few washed-out colours. It is now a
-  proper loading screen - the cover on the left, the game's title, publisher and year on the
-  right, "Loading…" underneath - and keeps the cover's real colours.
+  loading screen: the cover on the left at one standard size, the game's title, publisher and
+  year beside it from the cover's top edge, and "Loading…" on a line level with its bottom
+  edge. The cover keeps its real colours, and the background and text are always exact.
 - Homebrew offered updates for apps that were already the newest version (the shop repacks
   its zips without a new release, and writes versions its own way).
 - Clicking a column header sorted the list but clicking it again didn't reverse it (every
   click was handled twice), and some columns, like Cheats' On/Off, seemed not to sort at all.
+  Narrow columns (Format) had no room to show the sort arrow.
 - The drive check was always about the drive in use, even with another drive highlighted,
   without saying which drive it meant. It now checks the drive you highlight, names it, and
   says whether it is the drive in use; fixing something on another drive asks to use it first.

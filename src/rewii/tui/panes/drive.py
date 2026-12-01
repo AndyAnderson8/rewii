@@ -92,7 +92,7 @@ class DrivePane(Pane):
         yield ListView(id="findings")
 
     def on_mount(self) -> None:
-        self.query_one("#drives", MarkTable).set_columns("Drive", "Name", "Format", "Free / Size", checkboxes=False)
+        self.query_one("#drives", MarkTable).set_columns("Drive", "Name", "Format", "Free / Size", checkboxes=False, sort=0)
         self.set_interval(4, self._watch)      # notice drives being plugged in or out
 
     def _watch(self) -> None:

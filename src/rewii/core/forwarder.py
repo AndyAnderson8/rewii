@@ -207,8 +207,10 @@ def blank_backgrounds(dol: bytearray, splash: int) -> int:
 
 
 SPLASH_BG = (16, 20, 26)            # the screen's background: near-black, a little blue
+SPLASH_COVER_HEIGHT = 360           # the cover's height on the loading screen (of 480)
 SPLASH_TEXT = (236, 238, 242)
 SPLASH_DIM = (140, 148, 160)
+SPLASH_LINE = (60, 68, 80)
 
 
 def _font(size: int):
@@ -237,6 +239,26 @@ def _wrap(draw, text: str, font, width: int, max_lines: int) -> list[str]:
     return lines
 
 
+def _quantize(canvas, cover_area, colors: int, bg: tuple[int, int, int]):
+    """``canvas`` with a palette of the cover's own ``colors`` colours ("max coverage" keeps
+    its real colours) plus exact shades for the background and the text, so neither ever
+    picks up a tint from the cover."""
+    from PIL import Image
+    fixed: list[tuple[int, int, int]] = [bg]
+    for ink in (SPLASH_TEXT, SPLASH_DIM, SPLASH_LINE):     # the text's anti-aliased edges too
+        fixed += [tuple(round(b + (i - b) * k / 7) for b, i in zip(bg, ink)) for k in range(1, 8)]  # type: ignore[misc]
+    pal: list[int] = []
+    if cover_area is not None:
+        cover = canvas.crop(cover_area).quantize(colors=min(colors, 256 - len(fixed)),
+                                                 method=Image.Quantize.MAXCOVERAGE, dither=Image.Dither.NONE)
+        pal = (cover.getpalette() or [])[:3 * len(cover.getcolors(256) or [])]
+    for c in fixed:
+        pal += list(c)
+    pal_img = Image.new("P", (1, 1))
+    pal_img.putpalette(pal + [0] * (768 - len(pal)))
+    return canvas.quantize(palette=pal_img, dither=Image.Dither.NONE)
+
+
 def splash_png(cover_png: bytes | None, budget: int = _SPLASH_LEN, *, title: str = "",
                details: str = "") -> bytes:
     """The "cover" launch screen: a 640x480 PNG that fits in ``budget`` bytes - the fixed
@@ -247,10 +269,9 @@ def splash_png(cover_png: bytes | None, budget: int = _SPLASH_LEN, *, title: str
     the loader shows it while it starts the game - so it has no progress bar that could
     only ever look stuck. Without a title, the cover is shown on its own, centred.
 
-    Colours matter more than size: a cover cut down to a few dozen colours looks washed
-    out on the TV, so the cover keeps 128 colours if it can stay nearly full size, else 64,
-    and only a very detailed cover gets fewer. "Max coverage" palettes keep the cover's
-    real colours."""
+    Every cover gets the same size, so all channels look alike; only a very busy cover, which
+    can't fit the slot at that size, is shown a little smaller. "Max coverage" palettes keep the cover's real colours
+    (the old median-cut palette crushed covers to a few washed-out shades)."""
     from PIL import Image, ImageDraw
 
     cover = Image.open(io.BytesIO(cover_png)).convert("RGBA") if cover_png else None
@@ -258,7 +279,8 @@ def splash_png(cover_png: bytes | None, budget: int = _SPLASH_LEN, *, title: str
 
     def render(height: int, colors: int) -> bytes:
         canvas = Image.new("RGB", (640, 480), SPLASH_BG if title else (0, 0, 0))
-        text_x = 48
+        text_x, top, bottom = 48, 480 // 2 - 160, 480 // 2 + 160     # the text's band without a cover
+        cover_area: tuple[int, int, int, int] | None = None
         if cover is not None:
             img = cover.resize((max(1, int(cover.width * height / cover.height)), height), Image.Resampling.LANCZOS)
             back = SPLASH_BG if title else (0, 0, 0)
@@ -267,40 +289,41 @@ def splash_png(cover_png: bytes | None, budget: int = _SPLASH_LEN, *, title: str
             x = 48 if title else (640 - img.width) // 2
             canvas.paste(img, (x, (480 - img.height) // 2))
             text_x = x + img.width + 36
+            top, bottom = (480 - img.height) // 2, (480 - img.height) // 2 + img.height
+            cover_area = (x, top, x + img.width, bottom)
         if title:
             draw = ImageDraw.Draw(canvas)
             width = 640 - 40 - text_x
             big, small = _font(30), _font(18)
             lines = _wrap(draw, title, big, width, 4)
-            y = 480 // 2 - (len(lines) * 38 + (28 if details else 0)) // 2 - 20
+            y = top - 4                     # the title starts level with the top of the cover
             for line in lines:
                 draw.text((text_x, y), line, font=big, fill=SPLASH_TEXT)
                 y += 38
             if details:
                 draw.text((text_x, y + 4), _wrap(draw, details, small, width, 1)[0], font=small, fill=SPLASH_DIM)
-            draw.text((text_x, 480 - 48 - 22), "Loading…", font=small, fill=SPLASH_DIM)
-            draw.line([(text_x, 480 - 48), (640 - 40, 480 - 48)], fill=(60, 68, 80), width=2)
-        q = canvas.quantize(colors=colors, method=Image.Quantize.MAXCOVERAGE, dither=Image.Dither.NONE)
-        # the reduced palette's nearest colour to the background can be tinted (purple, green):
-        # put the exact background colour back in the palette slot the background uses
-        pal = q.getpalette() or []
-        i = q.getpixel((0, 0))
-        if isinstance(i, int) and len(pal) >= 3 * i + 3:
-            pal[3 * i:3 * i + 3] = list(SPLASH_BG if title else (0, 0, 0))
-            q.putpalette(pal)
+            # "Loading…" on the line that ends level with the bottom of the cover
+            draw.text((text_x, bottom - 26), "Loading…", font=small, fill=SPLASH_DIM)
+            draw.line([(text_x, bottom - 1), (640 - 40, bottom - 1)], fill=SPLASH_LINE, width=2)
+        q = _quantize(canvas, cover_area, colors, SPLASH_BG if title else (0, 0, 0))
         buf = io.BytesIO()
         q.save(buf, "PNG", optimize=True)
         return buf.getvalue()
 
-    # (fewest colours accepted, smallest cover height for that): a busy cover would have to
-    # shrink a lot to keep 128 colours, so it keeps 64 at a size you can still see
-    tall = 384 if title else 440                      # beside the title the cover is a bit smaller
-    for fewest, lowest in ((128, tall - 40), (64, tall - 80), (32, 240), (16, 200)):
-        for height in (h for h in (tall, tall - 40, tall - 80, 320, 280, 240, 200) if h >= lowest):
-            for colors in (c for c in (256, 128, 64, 32, 16) if c >= fewest):
-                data = render(height, colors)
-                if len(data) <= budget:
-                    return data
+    # one size for every game (a standard box art height), so all channels look alike. A
+    # very busy cover can't fit the slot at that size with enough colours to look right; it
+    # is shown a little smaller instead (smoothing it to fit smears it - tried, it's worse)
+    size = SPLASH_COVER_HEIGHT if title else 440
+    for height in (size, size - 40, size - 80):
+        for colors in (234, 128, 64, 32):            # 234 + the text's 22 shades = a full palette
+            data = render(height, colors)
+            if len(data) <= budget:
+                return data
+    for height in (size - 120, size - 160, 200, 160, 120):     # noise-like art: whatever still fits
+        for colors in (16, 8, 4):
+            data = render(height, colors)
+            if len(data) <= budget:
+                return data
     raise ForwarderError("cover image too detailed to embed")
 
 
