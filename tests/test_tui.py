@@ -282,6 +282,9 @@ async def test_setup_asks_the_console_then_installs_the_ticked_apps(tmp_path, mo
         return osc.StarterKitReport(installed=list(which))
     monkeypatch.setattr(osc, "install_starter_kit", fake_kit)
     monkeypatch.setattr(online, "set_loader_private_server", lambda *a, **k: None)
+    from rewii.core import setup
+    cios = []
+    monkeypatch.setattr(setup, "prepare_cios", lambda lay, s, *a: cios.append(s.console_type))
     app = make_app(tmp_path)
     async with app.run_test(size=SIZE) as pilot:
         app.action_section("drive")
@@ -296,14 +299,14 @@ async def test_setup_asks_the_console_then_installs_the_ticked_apps(tmp_path, mo
         assert set(lst.selected_keys()) == essential and "d2x-cios-installer" in essential
         assert "d2x-cios-installer-vwii" not in [k for k, *_ in box.items]   # not for a Wii
         lst.toggle("CleanRip")                                       # an optional extra
-        lst.toggle("wiixplorer")
+        lst.toggle("yawmME")                                         # leave an essential one out
         box.query_one("#ok", Button).press()
         await until(pilot, lambda: calls, "set-up")
         await dialog(pilot, Wd.Message)
     assert app.settings.console_type == "wii"
     platform, which = calls[0]
     assert platform == "wii" and "d2x-cios-installer" in which and "CleanRip" in which
-    assert "wiixplorer" not in which
+    assert "yawmME" not in which and cios == ["wii"]            # the cIOS files came along
 
 
 async def test_leaving_out_a_required_app_asks_first(tmp_path, monkeypatch):
@@ -414,8 +417,8 @@ async def test_settings_save_keeps_a_profile_set_elsewhere(tmp_path):
     async with app.run_test(size=SIZE) as pilot:
         app.action_section("settings")
         await settle(pilot)
-        # what "Read SysCheck report" and "Send to Wii" do while Settings is not showing
-        app.action_section("system")
+        # what the first-start question and "Send to Wii" do while Settings is not showing
+        app.action_section("home")
         app.settings.console_type, app.settings.console_region = "wii", "PAL"
         app.settings.wii_ip = "192.168.1.50"
         app.action_section("settings")
@@ -431,42 +434,16 @@ async def test_settings_save_keeps_a_profile_set_elsewhere(tmp_path):
         assert (saved.console_type, saved.console_region, saved.cover_lang) == ("wii", "PAL", "FR")
 
 
-async def test_first_start_asks_the_console_and_region(tmp_path):
+async def test_first_start_asks_only_the_console(tmp_path):
     app = make_app(tmp_path, first_run_done=False)
     async with app.run_test(size=SIZE) as pilot:
         (await dialog(pilot, Wd.Message)).query_one("#ok", Button).press()
         await until(pilot, lambda: isinstance(app.screen, Wd.Options), "the console question")
         await settle(pilot, 2)
         app.screen.query_one("#opt1", Button).press()                    # Wii U
-        await until(pilot, lambda: isinstance(app.screen, Wd.Options) and "region" in app.screen.t,
-                    "the region question")
-        await settle(pilot, 2)
-        regions = [o[0] for o in app.screen.options]
-        app.screen.query_one(f"#opt{regions.index('PAL')}", Button).press()
         await until(pilot, lambda: app.settings.first_run_done, "the first start to finish")
     s = Settings.load()
-    assert (s.console_type, s.console_region, s.first_run_done) == ("vwii", "PAL", True)
-
-
-async def test_korean_question_only_before_the_update_and_only_once(tmp_path, monkeypatch):
-    from rewii.core import nus
-    calls = []
-    monkeypatch.setattr(nus, "update_43_entries", lambda s: calls.append(s.korean_region_changed) or [])
-    app = make_app(tmp_path, console_type="wii", console_region="NTSC-U")
-    async with app.run_test(size=SIZE) as pilot:
-        app.action_section("system")
-        await settle(pilot)
-        pane = app.pane("system")
-        pane.query_one("#update", Button).press()
-        ask = await dialog(pilot, Wd.Options)
-        assert "Korea" in ask.t
-        ask.query_one("#opt0", Button).press()                             # no
-        await until(pilot, lambda: calls, "the update to be prepared")
-        await _dismiss_all(app)
-        pane.query_one("#update", Button).press()
-        await until(pilot, lambda: len(calls) == 2, "asked only once")
-        await _dismiss_all(app)
-    assert calls == [False, False] and app.settings.korean_known
+    assert (s.console_type, s.console_region, s.first_run_done) == ("vwii", "", True)   # no region question
 
 
 @pytest.mark.parametrize("section,guide_id", [("saves", "saves")])
@@ -490,21 +467,19 @@ async def test_how_do_i_opens_the_matching_guide(tmp_path, section, guide_id):
         assert GD.get(guide_id).title in guides.query_one("#md", Markdown).source
 
 
-async def test_help_key_opens_guides_and_wii_system_has_only_actions(tmp_path):
-    from textual.widgets import ContentSwitcher, ListView
+async def test_help_key_opens_guides_and_there_is_no_wii_system_section(tmp_path):
+    from textual.widgets import ContentSwitcher
     app = make_app(tmp_path)
     async with app.run_test(size=SIZE) as pilot:
         await pilot.press("question_mark")
         await settle(pilot)
         assert app.query_one(ContentSwitcher).current == "guides"
-        assert not app.pane("system").query(ListView)          # no guide list among the tools
-        assert not app.pane("guides").query("#syscheck")       # no tools among the guides
+        assert "system" not in [k for k, _ in __import__("rewii.tui.app", fromlist=["SECTIONS"]).SECTIONS]
 
 
-async def test_themes_in_wii_system_and_mods_in_cheats_and_mods(tmp_path, monkeypatch):
+async def test_mods_are_listed_and_removed(tmp_path, monkeypatch):
     import zipfile
     from rewii.core import riivolution as RV
-    from rewii.core import themes as TH
     app = make_app(tmp_path)
     drive = tmp_path / "drive"
     z = tmp_path / "MyMod.zip"
@@ -513,23 +488,10 @@ async def test_themes_in_wii_system_and_mods_in_cheats_and_mods(tmp_path, monkey
         zf.writestr("MyMod/file.szs", b"data")
     RV.install_mod(z, drive, app.settings)
     assert [m.name for m in RV.list_installed_mods(drive)] == ["MyMod"]
-    (drive / "themes").mkdir()
-    (drive / "themes" / "dark.csm").write_bytes(b"x")
-    monkeypatch.setattr(TH, "list_staged_themes", lambda lay: [
-        TH.ThemeInfo(path=drive / "themes" / "dark.csm", is_u8=True, is_theme=True, regions=["U"], major=4, minor=3)])
     async with app.run_test(size=SIZE) as pilot:
-        app.action_section("system")
-        await settle(pilot)
-        pane = app.pane("system")
-        pane.query_one("#themes", Button).press()
-        dlg = await dialog(pilot, Wd.Choice)
-        assert "dark.csm" in dlg.body and "4.3U" in dlg.body and "NTSC-U" in dlg.body
-        dlg.query_one("#b", Button).press()                      # Done
-        await closed(pilot)
         app.action_section("mods")                                # mods have their own section
         mods = app.pane("mods")
         await until(pilot, lambda: mods.query_one("#modlist").row_count == 1, "the mod")
-        assert not app.pane("system").query("#riivo") and not app.pane("system").query("#hackmii")
         assert mods.query_one("#rmmod", Button).disabled
         mods.query_one("#modlist").toggle("MyMod")
         await settle(pilot)
@@ -654,7 +616,7 @@ async def test_every_button_survives_an_empty_drive(tmp_path, monkeypatch):
     monkeypatch.setattr("subprocess.Popen", lambda *a, **k: None)
     app = make_app(tmp_path)
     async with app.run_test(size=(90, 30)) as pilot:
-        for key in ("drive", "games", "saves", "cheats", "mods", "homebrew", "backups", "system", "guides", "settings"):
+        for key in ("drive", "games", "saves", "cheats", "mods", "homebrew", "backups", "guides", "settings"):
             app.action_section(key)
             await asyncio.sleep(0.02)
             for b in list(app.pane(key).query(Button)):
@@ -673,7 +635,7 @@ async def test_every_button_survives_having_no_drive(tmp_path, monkeypatch):
     monkeypatch.setattr("subprocess.Popen", lambda *a, **k: None)
     app = make_app(tmp_path, drive=False)
     async with app.run_test(size=(90, 30)) as pilot:
-        for key in ("drive", "games", "saves", "cheats", "mods", "homebrew", "backups", "system", "guides", "settings"):
+        for key in ("drive", "games", "saves", "cheats", "mods", "homebrew", "backups", "guides", "settings"):
             app.action_section(key)
             await asyncio.sleep(0.02)
             for b in list(app.pane(key).query(Button)):

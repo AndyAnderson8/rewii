@@ -7,13 +7,12 @@ import re
 from pathlib import Path
 
 import rewii.core.health as health
-import rewii.core.syscheck as syscheck
 from rewii.core import guides, osc
 from rewii.core.findings import FIX_SUMMARY, SAFE_FIXES, Finding, Fix, Severity
 from rewii.core.wad import Risk
 from rewii.tui.base import SEVERITY_ICON, severity_icon
 from rewii.tui.panes import drive as drive_pane
-from rewii.tui.panes import system as system_pane
+from rewii.tui.panes import _prepare as prepare
 
 
 def _fixes_used(module) -> set[Fix]:
@@ -43,25 +42,13 @@ def test_every_health_fix_is_automatic_or_has_a_ui_action():
     assert not set(drive_pane.ELSEWHERE_FIXES) & set(SAFE_FIXES)
 
 
-def test_every_syscheck_fix_leads_to_a_guide():
-    used = _fixes_used(syscheck)
-    assert used == set(system_pane.SYSCHECK_FIX_GUIDE)
-    known = {g.id for g in guides.GUIDES}
-    for fix, guide_id in system_pane.SYSCHECK_FIX_GUIDE.items():
-        assert guide_id in known, f"{fix} points at a guide that doesn't exist: {guide_id}"
-        assert guides.get(guide_id).id == guide_id
-
-
 def test_every_guide_prepare_action_exists_and_its_apps_are_in_the_starter_kit():
     kit = {i.slug for i in osc.STARTER_KIT}
     for g in guides.GUIDES:
-        if not g.prepare:
-            continue
-        assert g.prepare in system_pane.PREPARE_APPS or g.prepare in system_pane.PREPARE_ACTIONS, \
-            f"guide {g.id!r}: nothing prepares {g.prepare!r}"
-    for method in system_pane.PREPARE_ACTIONS.values():
-        assert callable(getattr(system_pane.SystemPane, method))
-    for action, slugs in system_pane.PREPARE_APPS.items():
+        if g.prepare:
+            assert g.prepare in prepare.PREPARE_APPS or g.prepare in prepare.PREPARE_SPECIAL, \
+                f"guide {g.id!r}: nothing prepares {g.prepare!r}"
+    for action, slugs in prepare.PREPARE_APPS.items():
         assert slugs and set(slugs) <= kit, f"{action}: {set(slugs) - kit} not in osc.STARTER_KIT"
     used = {g.prepare for g in guides.GUIDES if g.prepare}
-    assert set(system_pane.PREPARE_APPS) | set(system_pane.PREPARE_ACTIONS) == used    # nothing dead either
+    assert set(prepare.PREPARE_APPS) | prepare.PREPARE_SPECIAL == used    # nothing dead either

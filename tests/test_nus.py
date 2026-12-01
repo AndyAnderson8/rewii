@@ -147,22 +147,12 @@ def test_catalog_values():
         "IOS38-64-v4380.wad", "IOS56-64-v5918.wad", "IOS57-64-v6175.wad", "IOS58-64-v6432.wad"]
     assert all(e.title_id.startswith("00000007") and e.wii_common_key for e in nus.CIOS_BASE["vwii"])
     assert nus.CIOS_BASE["wii"][3].title_id == "000000010000003a"
-    assert nus.SYSTEM_MENU_43 == {"NTSC-U": 513, "PAL": 514, "NTSC-J": 512, "NTSC-K": 518}
 
 
-@pytest.mark.parametrize("settings", [
-    Settings(), Settings(console_type="wii"), Settings(console_type="mini", console_region="NTSC-U")])
+@pytest.mark.parametrize("settings", [Settings(), Settings(console_type="mini", console_region="NTSC-U")])
 def test_cios_refused(settings, tmp_path):
     with pytest.raises(Refused):
         nus.prepare_cios_files(DriveLayout(tmp_path), settings)
-
-
-@pytest.mark.parametrize("settings", [
-    Settings(), Settings(console_type="vwii", console_region="NTSC-U"),
-    Settings(console_type="mini", console_region="PAL"), Settings(console_type="wii")])
-def test_update_refused(settings, tmp_path):
-    with pytest.raises(Refused):
-        nus.prepare_update_43(DriveLayout(tmp_path), settings)
 
 
 def test_prepare_cios_wii(fake, tmp_path):
@@ -189,19 +179,6 @@ def test_prepare_cios_vwii_rekeys(fake, tmp_path):
     n = len(fake.requests)
     nus.prepare_cios_files(DriveLayout(tmp_path), VWII)      # already present -> no downloads
     assert len(fake.requests) == n
-
-
-def test_prepare_update_43(fake, tmp_path):
-    for e in nus.UPDATE_43_IOS:
-        fake.add(ios(int(e.title_id[8:], 16), e.version))
-    fake.add(make_title("0000000100000002", version=514, ios=80, region=2, name=None,
-                        contents=[b"menu" * 100], fakesign=False))
-    layout = DriveLayout(tmp_path)
-    pal = Settings(console_type="family", console_region="PAL")
-    files = nus.prepare_update_43(layout, pal)
-    assert all(f.parent == layout.wad for f in files)
-    names = [f.name for f in files]
-    assert names == ["IOS80-64-v6944.wad", "IOS58-64-v6176.wad", "SystemMenu-4.3E-v514.wad"]
 
 
 def test_wrong_region_menu_never_written(fake, tmp_path, monkeypatch):
