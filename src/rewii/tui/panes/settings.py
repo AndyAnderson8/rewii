@@ -5,7 +5,7 @@ from typing import Any
 from collections.abc import Callable
 
 from textual.app import ComposeResult
-from textual.containers import Horizontal, VerticalScroll
+from textual.containers import Grid, Horizontal, Vertical, VerticalScroll
 from textual.widgets import Button, Label, Select, Static, Switch
 
 from ...core.config import CONSOLE_TYPES, COVER_LANGS, FORWARDER_STYLES, REGIONS
@@ -19,47 +19,50 @@ REGION_LABELS = {"NTSC-U": "USA, Canada, Latin America (U)", "PAL": "Europe, Aus
 
 class SettingsPane(Pane):
     DEFAULT_CSS = """
-    SettingsPane .row { height: auto; margin-bottom: 1; }
-    SettingsPane .row Label { width: 30; padding-top: 1; }
-    SettingsPane .row Select { width: 60; }
-    SettingsPane .explain { color: $text-muted; margin: 0 0 1 30; }
+    SettingsPane .field { color: $text; margin-top: 1; }
+    SettingsPane .card .note { color: $text-muted; height: auto; }
+    SettingsPane .card Select { width: 100%; }
+    SettingsPane .switchrow { height: auto; }
+    SettingsPane .switchrow Static { width: 1fr; padding: 1 0 0 1; color: $text-muted; }
+    SettingsPane #savebar { height: auto; margin-top: 1; }
+    SettingsPane #savebar Button { width: 20; }
     """
 
     def compose(self) -> ComposeResult:
         s = self.settings
         with VerticalScroll():
             yield Label("Settings", classes="title")
-            with Horizontal(classes="row"):
-                yield Label("Channel launch screen")
-                yield Select([("Cover art while loading", "cover"), ("Black screen", "black")],
-                             value=s.forwarder_style if s.forwarder_style in FORWARDER_STYLES else "cover",
-                             allow_blank=False, id="style")
-            yield Static("What you see after opening a game's channel, until the game starts. "
-                         "Applies to channels made from now on.", classes="explain")
-            with Horizontal(classes="row"):
-                yield Label("Shrink Wii games")
-                yield Switch(s.scrub_games, id="scrub")
-            yield Static("Leaves out a game's unused space and its update data when adding it. Saves "
-                         "a lot of room; games play the same.", classes="explain")
-            with Horizontal(classes="row"):
-                yield Label("Cover art language")
-                yield Select([(x, x) for x in COVER_LANGS],
-                             value=s.cover_lang if s.cover_lang in COVER_LANGS else "EN",
-                             allow_blank=False, id="lang")
-            yield Label("Your Wii", classes="title")
-            yield Static("Used to pick the right system files (cIOS, updates, themes) and apps - wrong "
-                         "ones can brick a Wii. Asked when ReWii first starts.", classes="hint")
-            with Horizontal(classes="row"):
-                yield Label("Console type")
-                yield Select([(CONSOLE_LABELS[c], c) for c in CONSOLE_TYPES],
-                             value=s.console_type if s.console_type in CONSOLE_TYPES else Select.NULL,
-                             prompt="Not set", id="ctype")
-            with Horizontal(classes="row"):
-                yield Label("Region")
-                yield Select([(REGION_LABELS[r], r) for r in REGIONS],
-                             value=s.console_region if s.console_region in REGIONS else Select.NULL,
-                             prompt="Not set", id="region")
-            with Horizontal(classes="toolbar"):
+            with Grid(classes="cards"):
+                with Vertical(classes="card"):
+                    yield Label("Games and channels", classes="head")
+                    yield Label("Channel launch screen", classes="field")
+                    yield Select([("Cover art while loading", "cover"), ("Black screen", "black")],
+                                 value=s.forwarder_style if s.forwarder_style in FORWARDER_STYLES else "cover",
+                                 allow_blank=False, id="style")
+                    yield Static("What a game's channel shows until the game starts. For channels you "
+                                 "create from now on.", classes="note")
+                    yield Label("Cover art language", classes="field")
+                    yield Select([(x, x) for x in COVER_LANGS],
+                                 value=s.cover_lang if s.cover_lang in COVER_LANGS else "EN",
+                                 allow_blank=False, id="lang")
+                    yield Label("Shrink Wii games", classes="field")
+                    with Horizontal(classes="switchrow"):
+                        yield Switch(s.scrub_games, id="scrub")
+                        yield Static("Leaves out unused space and update data when adding a game. "
+                                     "Saves room; games play the same.")
+                with Vertical(classes="card -alt"):
+                    yield Label("Your Wii", classes="head")
+                    yield Static("Picks the right system files (cIOS, updates, themes) and apps - wrong "
+                                 "ones can brick a Wii. Asked when ReWii first starts.", classes="note")
+                    yield Label("Console type", classes="field")
+                    yield Select([(CONSOLE_LABELS[c], c) for c in CONSOLE_TYPES],
+                                 value=s.console_type if s.console_type in CONSOLE_TYPES else Select.NULL,
+                                 prompt="Not set", id="ctype")
+                    yield Label("Region", classes="field")
+                    yield Select([(REGION_LABELS[r], r) for r in REGIONS],
+                                 value=s.console_region if s.console_region in REGIONS else Select.NULL,
+                                 prompt="Not set", id="region")
+            with Horizontal(id="savebar"):
                 yield Button("Save", id="save", variant="primary")
 
     def button_actions(self) -> dict[str, Callable[[], Any]]:

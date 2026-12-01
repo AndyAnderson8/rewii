@@ -77,6 +77,14 @@ class Pane(Vertical):
     Pane .toolbar Input { height: 1; border: none; width: 30; margin-right: 1; }
     Pane DataTable { height: 1fr; }
     Pane .selcount { height: 1; color: $text-muted; }
+    /* cards: the look of the non-list sections (Drive backup, Wii System, Settings, Guides) */
+    Pane .cards { height: auto; grid-size: 2; grid-gutter: 1 2; grid-rows: auto; }
+    Pane .card { height: auto; border: round $primary; padding: 0 2 1 2; }
+    Pane .card.-alt { border: round $secondary; }
+    Pane .card .head { text-style: bold; color: $accent; margin: 1 0; }
+    Pane .card .body { color: $text-muted; height: auto; margin-bottom: 1; }
+    Pane .card Button { width: 100%; }
+    Pane Tabs { margin-bottom: 1; }
     """
 
     @property
