@@ -12,6 +12,16 @@ while the version is 0.x, releases are marked as pre-releases.
 - ReWii has an icon (shown on the Windows app and in the README).
 
 ### Changed
+- Lists: checkboxes look like checkboxes ([ ] / [✓]), the number ticked is shown once
+  above the list instead of in every button, and clicking a row no longer opens anything -
+  the buttons act on the ticked rows ("Details" for one ticked item).
+- Games: new games are checked for damage right after they're added (no "Check for damage"
+  button); a damaged game is shown in yellow. "Make channels" is "Create channels".
+- Cheats and Mods are two sections. "Choose cheats…" works on one ticked game.
+- Drive: the list shows the drive letter (or folder), its name, format and "free / size".
+  Each problem in the drive check has its own button saying what it does ("Delete them",
+  "Format…", "Install apps…") instead of "Fix this" and "Fix all".
+- Drive backup no longer claims there are no backups when it simply hasn't seen any.
 - Homebrew: "Install recommended apps…" is gone. Recommended apps have a ★ in the list
   and a "★ Recommended" category; "Update Homebrew Channel…" moved here from Wii System.
 - Wii System only has what's installed inside the Wii itself (NAND backup, cIOS, 4.3
