@@ -125,6 +125,7 @@ async def test_ticked_rows_hidden_by_the_filter_are_not_acted_on(tmp_path):
         assert "Alpha" not in dlg.body and "Beta" not in dlg.body
         dlg.query_one("#yes", Button).press()
         await until(pilot, lambda: not files["Gamma"].exists(), "Gamma to be deleted")
+        await until(pilot, lambda: not app.job_bar.busy, "the delete job to finish")
         await closed(pilot)
     assert files["Alpha"].exists() and files["Beta"].exists()
     assert app.return_code in (None, 0)
