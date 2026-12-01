@@ -36,6 +36,14 @@ def _isolated(tmp_path, monkeypatch):
     # working: on Windows the event loop needs a loopback socket pair)
 
 
+@pytest.fixture(autouse=True)
+def _no_real_drives(monkeypatch):
+    """The Drive section lists the computer's drives (and refreshes the list by itself);
+    tests never look at the real ones - on Windows that is slow, and a scan still running
+    when a test ends fails it. Tests that need drives patch ``list_drives`` themselves."""
+    monkeypatch.setattr(DR, "list_drives", lambda *a, **k: [])
+
+
 def make_app(tmp_path: Path, drive: bool = True, **settings) -> ReWiiApp:
     (tmp_path / "drive").mkdir(exist_ok=True)
     settings.setdefault("backups_chosen", True)
