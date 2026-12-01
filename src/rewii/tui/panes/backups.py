@@ -34,9 +34,9 @@ class BackupsPane(Pane):
         last = self.settings.last_backup_folder
         self.query_one("#summary", Static).update(f"Last backup folder: {last}" if last else "")
 
-    def _start(self) -> Path:
+    def _start(self) -> Path | None:
         last = Path(self.settings.last_backup_folder) if self.settings.last_backup_folder else None
-        return last if last is not None and last.is_dir() else Path.home()
+        return last if last is not None and last.is_dir() else None
 
     def _remember(self, folder: Path) -> None:
         self.settings.last_backup_folder = str(folder)

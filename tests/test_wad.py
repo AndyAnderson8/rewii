@@ -315,10 +315,13 @@ def test_channel_warnings(tmp_path):
     assert not W.is_blocked(W.classify_risk(W.inspect_wad(write_wad(tmp_path)), Settings()))
 
 
-def test_unsigned_warning(tmp_path):
+def test_channel_signatures_are_not_a_warning(tmp_path):
+    """WiiWare/VC WADs often have a Nintendo-signed TMD and a fakesigned ticket; YAWMME
+    installs any of them through the d2x cIOS, so ReWii doesn't warn about signatures."""
     info = W.inspect_wad(write_wad(tmp_path, fakesign=False))
     assert info.signature_status == "invalid"
-    assert any(r.code == "bad_signature" for r in W.classify_risk(info, WII_US))
+    assert W.classify_risk(info, WII_US) == []
+    assert "YAWMME" in W.signature_words(info)
 
 
 # --------------------------------------------------------------------------- library / staging

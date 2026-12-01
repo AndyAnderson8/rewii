@@ -101,6 +101,7 @@ class Settings:
     online_server: str = "wiimmfi"
     last_drive: str = ""
     last_backup_folder: str = ""    # where the last drive backup went (the next one starts there)
+    last_pick_dir: str = ""         # the folder the file picker last chose from (it starts there)
     wii_ip: str = ""                # last address used for "Send to Wii"
     first_run_done: bool = False
 
