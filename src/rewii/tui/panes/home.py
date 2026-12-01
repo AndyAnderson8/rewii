@@ -14,7 +14,7 @@ from ... import __version__
 from ...core.layout import DriveLayout
 from ..base import Pane, action
 
-TAGLINE = "Games, channels, homebrew and saves for your softmodded Wii's USB drive."
+TAGLINE = "Your all-in-one Wii USB drive manager"
 
 SECTIONS_GUIDE = """\
 - **Games** – Wii and GameCube games (with cover art), and channels for the Wii Menu

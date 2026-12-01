@@ -1,4 +1,4 @@
-"""ReWii - games, channels, homebrew and saves for your softmodded Wii's USB drive."""
+"""ReWii – your all-in-one Wii USB drive manager."""
 from __future__ import annotations
 
 
