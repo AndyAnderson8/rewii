@@ -999,10 +999,11 @@ async def test_double_click_opens_a_game_with_links_to_cheats_and_saves(tmp_path
         await settle(pilot)
         assert len(app.screen_stack) == 1
         await pilot.click(pane.table, offset=(20, 1), times=2)        # double-click: details
-        box = await dialog(pilot, Wd.Options)
-        assert "RAAE01" in box.body and [o[0] for o in box.options] == ["cheats", "saves"]
-        assert str(box.query_one("#cancel", Button).label) == "Close"
-        box.query_one("#opt1", Button).press()                        # Show its saves
+        box = await dialog(pilot, Wd.Details)
+        assert "RAAE01" in box.body and [a[0] for a in box.actions] == ["cheats", "saves"]
+        # one row of buttons for this game, Close last; no explanation lines between them
+        assert [str(b.label) for b in box.query(Button)] == ["Cheats…", "Saves (1)", "Close"]
+        box.query_one("#act1", Button).press()                        # Saves
         await closed(pilot)
         await settle(pilot)
         assert app.query_one(ContentSwitcher).current == "saves"
@@ -1075,7 +1076,7 @@ async def test_a_second_action_never_cancels_the_copy_that_is_running(tmp_path, 
         assert len(app.screen_stack) == 1 and app.job_bar.busy
         assert any("Wait until" in n.message for n in app._notifications)
         pane.action_details("RAAE01:0")                        # looking is fine meanwhile
-        (await dialog(pilot, Wd.Options)).dismiss(None)
+        (await dialog(pilot, Wd.Details)).dismiss(None)
         await closed(pilot)
         assert app.job_bar.busy and pane.working("games-act")  # ...and the add is still being waited for
         gate.set()
@@ -1257,3 +1258,86 @@ async def test_homebrew_stays_on_the_tab_you_are_on_and_f5_fetches_the_shop_agai
         assert tabs.active == "all"                              # the view doesn't jump away
         await pilot.press("f5")
         await until(pilot, lambda: True in asked, "a fresh fetch of the shop's list")
+
+
+# --------------------------------------------------------------------------- round 8
+async def test_clicking_a_header_sorts_and_clicking_again_reverses(tmp_path):
+    """Each header click used to be handled twice, so the order never reversed."""
+    drive_game(tmp_path, "RAAE01", "Alpha")
+    drive_game(tmp_path, "RBBE01", "Beta")
+    drive_game(tmp_path, "RCCE01", "Gamma")
+    app = make_app(tmp_path)
+    async with app.run_test(size=SIZE) as pilot:
+        pane = await open_games(pilot, tmp_path, 3)
+        t = pane.table
+        x = sum(c.get_render_width(t) for c in list(t.columns.values())[:2]) - 2   # inside "Title"
+        titles = lambda: [pane.rows[k].title for k in t.row_keys()]
+        await pilot.click(t, offset=(x, 0))
+        await settle(pilot)
+        assert titles() == ["Alpha", "Beta", "Gamma"] and "▲" in str(list(t.columns.values())[1].label)
+        await pilot.click(t, offset=(x, 0))
+        await settle(pilot)
+        assert titles() == ["Gamma", "Beta", "Alpha"] and "▼" in str(list(t.columns.values())[1].label)
+
+
+async def test_drive_check_is_about_the_highlighted_drive_and_says_which(tmp_path, monkeypatch):
+    other = tmp_path / "other"
+    (other / "apps").mkdir(parents=True)
+    mk = lambda i, mp, name: DR.Drive(id=f"d{i}", device=f"/dev/sd{i}", size=64 * 10**9, model=name, removable=True,
+                                      is_usb=True, partition_style="MBR",
+                                      volumes=[DR.Volume(f"/dev/sd{i}1", 64 * 10**9, "FAT32", mount_points=[str(mp)])])
+    drives = [mk("b", tmp_path / "drive", "In Use Stick"), mk("c", other, "Other Stick"),
+              DR.Drive(id="dd", device="/dev/sdd", size=8 * 10**9, model="Closed Stick", removable=True, is_usb=True,
+                       partition_style="MBR", volumes=[DR.Volume("/dev/sdd1", 8 * 10**9, "exFAT")])]
+    monkeypatch.setattr(DR, "list_drives", lambda *a, **k: drives)
+    app = make_app(tmp_path)
+    async with app.run_test(size=SIZE) as pilot:
+        app.action_section("drive")
+        pane = app.pane("drive")
+        t = pane.query_one("#drives", Wd.MarkTable)
+        await until(pilot, lambda: t.row_count == 3, "the drives")
+        checked = lambda: str(pane.query_one("#checked", Label).render())
+        await until(pilot, lambda: "In Use Stick" in checked(), "the check of the drive in use")
+        assert "the drive in use" in checked()
+        t.move_cursor(row=1)
+        await until(pilot, lambda: "Other Stick" in checked() and "not in use" in checked(), "the other drive's check")
+        assert pane.checked is drives[1]
+        t.move_cursor(row=2)                                   # can't be opened: only its format is judged
+        await until(pilot, lambda: "Closed Stick" in checked(), "the closed drive's check")
+        await settle(pilot)
+        assert {f.id for f in pane.findings} >= {"fs_exfat", "not_open"}
+
+
+async def test_set_up_shows_what_is_on_the_drive_and_marks_core_apps(tmp_path, monkeypatch):
+    from rich.text import Text
+    gx = tmp_path / "drive" / "apps" / "usbloader_gx"
+    gx.mkdir(parents=True)
+    (gx / "boot.dol").write_bytes(b"x")
+    app = make_app(tmp_path, console_type="wii")
+    async with app.run_test(size=SIZE) as pilot:
+        app.run_worker(app.pane("drive")._setup(), group="drv")
+        dlg = await dialog(pilot, Wd.Checklist)
+        t = dlg.query_one("#list", Wd.MarkTable)
+        row = lambda k: [c.plain if isinstance(c, Text) else str(c) for c in t.get_row(k)]
+        assert row("usbloader_gx")[3].startswith("on the drive") and "missing" in row("Nintendont")[3]
+        assert row("wiixplorer")[3] == "-"                                       # optional: no nagging
+        assert "usbloader_gx" not in t.marked and "Nintendont" in t.marked       # only what's missing
+        assert "wiixplorer" not in t.marked
+        name = t.get_row("Nintendont")[1]
+        assert isinstance(name, Text) and name.style == Wd.CORE_STYLE
+        assert "Core" in str(dlg.query_one("#legend", Static).render())
+        dlg.dismiss(None)
+        await closed(pilot)
+
+
+async def test_jobs_are_written_to_the_drive_history(tmp_path):
+    app = make_app(tmp_path)
+    async with app.run_test(size=SIZE) as pilot:
+        pane = app.pane("home")
+        await pane.job("Adding 1 game(s) to the drive", lambda p, c: None, quiet=True)
+        await settle(pilot)
+    hist = (tmp_path / "drive" / "rewii" / "history.log").read_text()
+    assert "ReWii " in hist and "Adding 1 game(s) to the drive: done" in hist
+    import json
+    assert json.loads((tmp_path / "drive" / "rewii" / "drive.json").read_text())["last_used_with"].startswith("ReWii ")
+    assert app.title.startswith("ReWii v") and app.sub_title.startswith("Drive ")

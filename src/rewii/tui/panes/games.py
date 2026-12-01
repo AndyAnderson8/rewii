@@ -115,12 +115,17 @@ def build_rows(games: list[G.Game], wads: list[W.WadInfo] | None = None,
     return rows + extra
 
 
-def _saves_of(layout: DriveLayout, g: G.Game) -> list[Any]:
-    """The saves on the drive that belong to this game (Wii: by its 4-letter ID)."""
+def _related(layout: DriveLayout, g: G.Game) -> tuple[list[Any], list[str]]:
+    """This game's saves on the drive (Wii: by its 4-letter ID) and the names of the
+    Riivolution mods made for it."""
+    from ...core import riivolution as RV
     from ...core import saves as SV
     ids = {g.game_id, g.game_id[:4]}
-    return [s for s in SV.discover_saves(layout)
-            if s.game_id in ids or any(x.game_id in ids for x in s.games)]
+    saves = [s for s in SV.discover_saves(layout)
+             if s.game_id in ids or any(x.game_id in ids for x in s.games)]
+    mods = [m.name for m in RV.list_installed_mods(layout)
+            if any(t != "*" and g.game_id.startswith(t) for t in m.games)]
+    return saves, mods
 
 
 class GamesPane(Pane):
@@ -530,11 +535,14 @@ class GamesPane(Pane):
             lines.append(f"Problem:   {g.problem}")
         if brick_risk(g.game_id):
             lines.append("\nThis game can't have a channel: its banner is known to crash the Wii Menu.")
-        saves = await self.bg("Looking for its saves", lambda: _saves_of(lay, g)) if lay is not None else []
-        opts = [("cheats", "Choose cheats…", "Cheat codes for this game (Ocarina / Gecko).")]
-        if saves and saves is not FAILED:
-            opts.append(("saves", f"Show its saves ({len(saves)})", "Opens Saves with just this game's saves."))
-        pick = await self.options(g.title, "\n".join(lines), opts, cancel="Close")
+        found = await self.bg("Looking at the drive", lambda: _related(lay, g)) if lay is not None else ([], [])
+        saves, mods = found if found is not FAILED else ([], [])
+        if mods:
+            lines.append(f"Mods:      {', '.join(mods)} (Riivolution - see Mods)")
+        actions = [("cheats", "Cheats…", "Choose this game's cheat codes (Ocarina / Gecko)")]
+        if saves:
+            actions.append(("saves", f"Saves ({len(saves)})", "Show this game's saves in the Saves section"))
+        pick = await self.details(r.title, "\n".join(lines), actions)
         if pick == "cheats":
             from .mods import choose_cheats
             await choose_cheats(self, g)
@@ -569,4 +577,4 @@ class GamesPane(Pane):
             lines.append("")
             lines += [f"{x.level.upper()}: {x.message}" for x in risks]
         lines += ["", INSTALL_HINT]
-        await self.message(w.name or "WAD", "\n".join(lines), error=W.is_blocked(risks))
+        await self.details(w.name or "WAD", "\n".join(lines), error=W.is_blocked(risks))

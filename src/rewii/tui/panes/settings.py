@@ -20,12 +20,13 @@ REGION_LABELS = {"NTSC-U": "USA, Canada, Latin America (U)", "PAL": "Europe, Aus
 
 class SettingsPane(Pane):
     DEFAULT_CSS = """
-    SettingsPane .row { height: 3; }
-    SettingsPane .row Label { width: 24; padding-top: 1; }
-    SettingsPane .row Select { width: 44; }
-    SettingsPane .row Switch { width: 10; }
-    SettingsPane .row .note { width: 1fr; padding: 1 0 0 2; color: $text-muted; }
-    SettingsPane .group { text-style: bold; color: $accent; margin-top: 1; }
+    /* one line per setting, like the rest of the app (compact dropdowns, a one-line switch) */
+    SettingsPane .row { height: auto; margin-bottom: 1; }
+    SettingsPane .row Label { width: 24; }
+    SettingsPane .row Select { width: 36; }
+    SettingsPane .row Switch { width: 6; height: 1; border: none; padding: 0; }
+    SettingsPane .row .note { width: 1fr; padding: 0 0 0 2; color: $text-muted; }
+    SettingsPane .group { text-style: bold; color: $accent; margin: 1 0; }
     SettingsPane #upd { width: 1fr; color: $text-muted; }
     """
 
@@ -40,13 +41,13 @@ class SettingsPane(Pane):
                 yield Label("Channel launch screen")
                 yield Select([("Cover art while loading", "cover"), ("Black screen", "black")],
                              value=s.forwarder_style if s.forwarder_style in FORWARDER_STYLES else "cover",
-                             allow_blank=False, id="style")
+                             allow_blank=False, compact=True, id="style")
                 yield Static("For channels you create from now on.", classes="note")
             with Horizontal(classes="row"):
                 yield Label("Cover art language")
                 yield Select([(x, x) for x in COVER_LANGS],
                              value=s.cover_lang if s.cover_lang in COVER_LANGS else "EN",
-                             allow_blank=False, id="lang")
+                             allow_blank=False, compact=True, id="lang")
             with Horizontal(classes="row"):
                 yield Label("Shrink Wii games")
                 yield Switch(s.scrub_games, id="scrub")
@@ -57,13 +58,13 @@ class SettingsPane(Pane):
                 yield Label("Console type")
                 yield Select([(CONSOLE_LABELS[c], c) for c in CONSOLE_TYPES],
                              value=s.console_type if s.console_type in CONSOLE_TYPES else Select.NULL,
-                             prompt="Not set", id="ctype")
+                             prompt="Not set", compact=True, id="ctype")
                 yield Static("Picks the right cIOS files and apps.", classes="note")
             with Horizontal(classes="row"):
                 yield Label("Region (optional)")
                 yield Select([(REGION_LABELS[r], r) for r in REGIONS],
                              value=s.console_region if s.console_region in REGIONS else Select.NULL,
-                             prompt="Not set", id="region")
+                             prompt="Not set", compact=True, id="region")
                 yield Static("Only used to warn about WADs from another region.", classes="note")
             yield Label("Updates", classes="group")
             with Horizontal(classes="toolbar"):

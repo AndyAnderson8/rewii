@@ -13,9 +13,11 @@ from ...core import osc
 from ...core.layout import DriveLayout
 from ...core.progress import UNIT_STEPS, Cancelled, Reporter
 from ..base import FAILED, Pane, action, titles
-from ..widgets import MarkTable, human_size
+from rich.text import Text
 
-REC = "__recommended__"      # the "★ Recommended" category: what ReWii suggests for every Wii
+from ..widgets import CORE_STYLE, MarkTable, core_legend, human_size
+
+CORE = "__core__"      # the "Core apps" category: the apps a ReWii drive uses (coloured in the list)
 
 
 class HomebrewPane(Pane):
@@ -45,13 +47,15 @@ class HomebrewPane(Pane):
         yield Tabs(Tab("Installed on the drive", id="inst"), Tab("Browse all apps", id="all"), id="show")
         with Horizontal(classes="toolbar"):
             yield Input(placeholder="Search apps…", id="q")
-            yield Select([("All categories", "")], value="", allow_blank=False, id="cat")
+            yield Select([("All categories", "")], value="", allow_blank=False, compact=True, id="cat")
             yield Static("", id="t-count", classes="selcount")
         yield MarkTable(id="t")
+        yield Static(core_legend("the apps a ReWii drive uses (the drive check says when one is missing)."),
+                     id="legend")
         yield Static("", id="summary", markup=False)
 
     def on_mount(self) -> None:
-        self.table.set_columns("App", "Recommended", "Category", "Latest", "Installed", "Size", "By")
+        self.table.set_columns("App", "Category", "Latest", "Installed", "Size", "By")
 
     def button_actions(self) -> dict[str, Callable[[], Any]]:
         return {"install": self.action_install, "update": self.action_update,
@@ -61,8 +65,8 @@ class HomebrewPane(Pane):
     def _open(self, ev: DataTable.RowSelected) -> None:
         self.action_details(str(ev.row_key.value))
 
-    def _recommended(self) -> set[str]:
-        return {i.slug for i in osc.starter_kit(self._platform(), "all")}
+    def _core(self) -> set[str]:
+        return {i.slug for i in osc.starter_kit(self._platform(), "essential")}
 
     def reload(self) -> None:
         self._load(False)
@@ -103,8 +107,8 @@ class HomebrewPane(Pane):
             self._cats = cats
             sel = self.query_one("#cat", Select)
             with sel.prevent(Select.Changed):
-                sel.set_options([("All categories", ""), ("Recommended apps", REC)] + [(c.title(), c) for c in cats])
-                if self.cat in cats or self.cat == REC:
+                sel.set_options([("All categories", ""), ("Core apps", CORE)] + [(c.title(), c) for c in cats])
+                if self.cat in cats or self.cat == CORE:
                     sel.value = self.cat
                 else:
                     self.cat = None
@@ -124,10 +128,10 @@ class HomebrewPane(Pane):
 
     def _fill(self) -> None:
         rows = []
-        rec = self._recommended()
-        cat = None if self.cat in (None, "", REC) else self.cat
+        core = self._core()
+        cat = None if self.cat in (None, "", CORE) else self.cat
         for a in osc.search(self.apps, self.text, cat, self._platform() or None):
-            if self.cat == REC and a.slug not in rec:
+            if self.cat == CORE and a.slug not in core:
                 continue
             inst = self.installed.get(a.slug)
             if self.only_installed and not inst:
@@ -135,13 +139,13 @@ class HomebrewPane(Pane):
             ver = inst.version if inst else ""
             if a.slug in self.updates:
                 ver += "  (update)"
-            rows.append((a.slug, [a.name, "★ Yes" if a.slug in rec else "", a.category, a.version, ver or "-",
+            rows.append((a.slug, [Text(a.name, style=CORE_STYLE if a.slug in core else ""), a.category, a.version, ver or "-",
                                   human_size(a.file_size), a.author[:20]]))
         if self.only_installed:
             words = self.text.casefold().split()
             for k, i in self.installed.items():
                 if k.startswith("dir:") and all(w in i.display_name.casefold() for w in words):
-                    rows.append((k, [i.display_name, "", "(not from the shop)" if not i.nested else "(misplaced copy)",
+                    rows.append((k, [i.display_name, "(not from the shop)" if not i.nested else "(misplaced copy)",
                                      "", i.version or "?", "", i.coder[:20]]))
         self.table.fill(rows)
         n_up = len(self.updates)
@@ -196,7 +200,7 @@ class HomebrewPane(Pane):
         if a is None:
             i = self.installed.get(key)        # an app on the drive that isn't from the shop
             if i is not None:
-                await self.message(i.display_name, (i.short_description + "\n\n" if i.short_description else "")
+                await self.details(i.display_name, (i.short_description + "\n\n" if i.short_description else "")
                                    + f"Version {i.version or '?'}" + (f" by {i.coder}" if i.coder else "")
                                    + f"\nFolder: {i.path.name}\n\n"
                                    + ("A misplaced copy - the Drive section's check can move it into place."
@@ -209,7 +213,7 @@ class HomebrewPane(Pane):
                 f"Installed: {inst.version if inst else 'no'}")
         if a.writes_to_nand:
             body += "\n\nNote: this app changes the Wii's system memory - use with care."
-        await self.message(a.name, body)
+        await self.details(a.name, body)
 
     async def _install(self, apps: list[osc.App]) -> None:
         layout = self.need_drive()

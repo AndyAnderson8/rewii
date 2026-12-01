@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -48,6 +49,8 @@ WBFS_DIR = "wbfs"                 # Wii games
 GC_GAMES_DIR = "games"            # GameCube games (Nintendont)
 WAD_DIR = "wad"
 REWII_DIR = "rewii"               # ReWii's own records
+HISTORY_NAME = "history.log"      # in REWII_DIR: what ReWii changed on the drive, one line each
+HISTORY_MAX_BYTES = 256 * 1024
 BOOTMII_DIR = "bootmii"
 RIIVOLUTION_DIR = "riivolution"
 #: The folders that hold games (what "back up without games" leaves out).
@@ -220,6 +223,30 @@ class DriveLayout:
             return self.root.is_dir()
         except OSError:
             return False
+
+    @property
+    def history(self) -> Path:
+        return self.rewii / HISTORY_NAME
+
+    def note_history(self, what: str) -> None:
+        """Add a line to the drive's change history (``rewii/history.log``): when, which
+        ReWii, what it did. Plain text, so it can be read on any computer when something
+        on the drive needs explaining; kept to about 256 KB. Never raises - a history that
+        can't be written must not fail the change it describes."""
+        from .. import __version__
+        line = f"{time.strftime('%Y-%m-%d %H:%M:%S')}  ReWii {__version__}  {' '.join(what.split())}\n"
+        try:
+            if not self.connected():
+                return
+            self.rewii.mkdir(exist_ok=True)
+            with open(self.history, "a", encoding="utf-8") as f:
+                f.write(line)
+            if self.history.stat().st_size > HISTORY_MAX_BYTES:
+                keep = self.history.read_bytes()[-HISTORY_MAX_BYTES // 2:]
+                write_atomic(self.history, keep[keep.find(b"\n") + 1:])
+            self.write_manifest({"last_used_with": f"ReWii {__version__}", "last_used": time.strftime("%Y-%m-%d %H:%M")})
+        except OSError:
+            pass
 
     def write_manifest(self, data: dict) -> None:
         self.require_root()

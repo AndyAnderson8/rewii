@@ -76,10 +76,13 @@ class DrivePane(Pane):
         super().__init__(**kw)
         self.drives: list[DR.Drive] = []
         self.findings: list[H.Finding] = []
+        self.checked: DR.Drive | None = None        # the drive the findings below are about
+        self._checked_key: tuple[Any, ...] | None = None
 
     def compose(self) -> ComposeResult:
         yield Label("Drive", classes="title")
-        yield Static("Pick the Wii's USB drive and press Use drive. ReWii sets it up and checks it for problems.", classes="hint")
+        yield Static("Pick the Wii's USB drive and press Use drive. Highlight any drive to see what's on it and "
+                     "what would need fixing.", classes="hint")
         with Horizontal(classes="toolbar"):
             yield Button("Use drive", id="use", variant="primary")
             yield Button("Rescan", id="rescan")
@@ -134,9 +137,27 @@ class DrivePane(Pane):
             t.move_cursor(row=ids.index(want))
         cur = self.layout_
         self.query_one("#current", Label).update(
-            f"Current drive: [b]{cur.root}[/b]" if cur else
-            "No drive selected. Plug in the Wii's USB drive and pick it above"
+            f"Drive in use: [b]{cur.root}[/b]" if cur else
+            "No drive in use yet. Plug in the Wii's USB drive, highlight it above and press Use drive"
             + ("" if ds else " (none found yet - plug it in; it shows up by itself)") + ".")
+        self._check_if_changed()
+
+    @on(MarkTable.RowHighlighted, "#drives")
+    def _highlighted(self) -> None:
+        self._check_if_changed()
+
+    def _target(self) -> DR.Drive | None:
+        """The drive the check is about: the highlighted one, else the drive in use."""
+        return self._cur_drive() or self._current_listed()
+
+    def _check_if_changed(self) -> None:
+        """Check again when another drive is highlighted, or the highlighted one changed
+        (plugged out, mounted, reformatted) - not on every 4-second rescan."""
+        d = self._target()
+        key = (d.id, d.mount_point, d.filesystem, d.partition_style) if d else None
+        if key != self._checked_key:
+            self._checked_key = key
+            self._check()
 
     def _cur_drive(self) -> DR.Drive | None:
         """The drive highlighted in the list."""
@@ -223,17 +244,33 @@ class DrivePane(Pane):
             await self._setup()
 
     # ------------------------------------------------------------------ health
-    @work(thread=True, exclusive=True, group="drv-check")
     def _check(self) -> None:
-        self.scan("Checking the drive", self._read_findings, self._fill_findings)
+        self.checked = target = self._target()
+        self._run_check(target)
 
-    def _read_findings(self, lay: DriveLayout | None) -> list[H.Finding]:
-        if self.layout_ is None:
-            return []
-        if lay is None:
-            return [H.Finding("gone", H.ERROR, "The drive isn't connected.", None)]
-        # looked up now, not remembered from when the drive was chosen: free space changes
-        return H.check(lay, DR.drive_for_path(lay.root))
+    @work(thread=True, exclusive=True, group="drv-check")
+    def _run_check(self, target: DR.Drive | None) -> None:
+        self.scan("Checking the drive", lambda _lay: self._read_findings(target), self._fill_findings)
+
+    def _read_findings(self, d: DR.Drive | None) -> list[H.Finding]:
+        """What's wrong with drive ``d`` (the highlighted one). Runs in the scan thread."""
+        if d is None:
+            lay = self.layout_                     # a drive in use that isn't in the list (a folder)
+            if lay is None:
+                return []
+            if not lay.connected():
+                return [H.Finding("gone", H.ERROR, "The drive in use isn't connected.", None)]
+            return H.check(lay, DR.drive_for_path(lay.root))
+        if not d.mount_point:
+            # nothing on it can be looked at: only what the drive itself says
+            return H.check_drive(d) + [H.Finding(
+                "not_open", H.INFO, "The computer hasn't opened this drive, so only its format was checked. "
+                "Use drive opens it (or offers to format it if the Wii can't use it).", None)]
+        return H.check(DriveLayout(Path(d.mount_point)), d)
+
+    def _in_use(self, d: DR.Drive | None) -> bool:
+        lay = self.layout_
+        return d is not None and lay is not None and d.mount_point is not None and Path(d.mount_point) == lay.root
 
     def _fill_findings(self, fs: list[H.Finding]) -> None:
         self.findings = fs = sorted(fs, key=lambda f: Severity(f.severity).rank)
@@ -246,9 +283,15 @@ class DrivePane(Pane):
         parts = [f"{n[Severity.ERROR]} problem" + ("s" if n[Severity.ERROR] != 1 else "")] if n[Severity.ERROR] else []
         parts += [f"{n[Severity.WARNING]} warning" + ("s" if n[Severity.WARNING] != 1 else "")] if n[Severity.WARNING] else []
         parts += [f"{n[Severity.INFO]} note" + ("s" if n[Severity.INFO] != 1 else "")] if n[Severity.INFO] else []
+        d = self.checked
+        if d is None and not self.layout_:
+            self.query_one("#checked", Label).update("")
+            return
+        which = (d.display_name if d is not None else str(self.layout_.root if self.layout_ else ""))
+        which += " - the drive in use" if (d is None or self._in_use(d)) else " - not in use"
         self.query_one("#checked", Label).update(
-            "" if not self.layout_ else
-            "[b]Drive check:[/b] " + (", ".join(parts) if parts else "[green]✔ everything looks good.[/green]"))
+            Text.assemble(("Drive check for ", "bold"), (which, "bold"), ": ")
+            + Text.from_markup(", ".join(parts) if parts else "[green]✔ everything looks good.[/green]"))
 
     @on(Button.Pressed, ".fixbtn")
     def _fix_pressed(self, ev: Button.Pressed) -> None:
@@ -259,16 +302,27 @@ class DrivePane(Pane):
 
     @action("drv")
     async def action_fix(self, f: H.Finding) -> None:
+        # the findings are about the drive they were checked on (named above them) - never
+        # whatever happens to be highlighted now, nor the drive in use
+        d = self.checked
         if f.fix_id == Fix.FORMAT_DRIVE:
-            # the finding is about the drive in use - never about whatever row is highlighted
-            d = self._current_listed()
             if d is None:
                 await self.message("Can't tell which drive this is",
                                    "ReWii can't match the folder in use to a drive in the list. Highlight the "
-                                   "drive in the list above and press 'Use drive'.")
+                                   "drive in the list above and press Use drive.")
                 return
             await self._format(d)
             return
+        if d is not None and not self._in_use(d):
+            # every other fix works on the drive in use: offer to make this one it first
+            if not d.mount_point or not await self.confirm(
+                    "Use this drive?", f"{d.display_name} isn't the drive in use. Use it for the Wii, then "
+                    "fix this?", yes="Use it and fix", no="Cancel"):
+                if not d.mount_point:
+                    self.app.notify("Press Use drive first", severity="warning")
+                return
+            self.rapp.set_drive(Path(d.mount_point))
+            self.reload()
         if f.fix_id == Fix.INSTALL_STARTER_APPS:
             await self._setup()
             return
@@ -407,9 +461,9 @@ class DrivePane(Pane):
         from ._kit import choose_apps
         s = self.settings
         picked = await choose_apps(
-            self, "Set up the drive",
+            self, lay, "Set up the drive",
             f"Creates the ReWii folders on {lay.root}, sets up USB Loader GX for them "
-            "and installs the apps you tick. The essential ones are ticked already.", yes="Set up")
+            "and installs (or updates) the apps you tick.", yes="Set up")
         if picked is None:
             return
         res = await self.job("Setting up the drive",

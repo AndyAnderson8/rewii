@@ -47,7 +47,7 @@ def _make_pane(key: str) -> Pane:
 
 
 class ReWiiApp(App):
-    TITLE = "ReWii"
+    TITLE = f"ReWii v{__version__}"      # the bar at the top; the window itself is named just "ReWii"
     SUB_TITLE = ""
     CSS = """
     #sidebar { width: 22; border-right: solid $primary-background; }
@@ -152,8 +152,8 @@ class ReWiiApp(App):
 
     def _update_subtitle(self) -> None:
         d = self.drive_layout
-        # the header reads "ReWii — drive E:\"; the version is on Home and in Settings
-        self.sub_title = f"drive {d.root}" if d else "no drive"
+        # the header reads "ReWii v0.2.0 — Drive E:\"
+        self.sub_title = f"Drive {d.root}" if d else "No drive"
 
     @on(ListView.Selected, "#sidebar")
     def _nav(self, ev: ListView.Selected) -> None:
@@ -285,9 +285,14 @@ class ReWiiApp(App):
 
 
 def setup_logging() -> Path:
+    """ReWii's log, in the settings folder: what it did and every error with its details.
+    Kept small: 1 MB, and the 3 before it (``rewii.log.1``...)."""
+    from logging.handlers import RotatingFileHandler
     p = config.config_dir() / "rewii.log"
-    logging.basicConfig(filename=p, level=logging.INFO,
+    handler = RotatingFileHandler(p, maxBytes=1024 * 1024, backupCount=3, encoding="utf-8")
+    logging.basicConfig(handlers=[handler], level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.getLogger("rewii").info("ReWii %s started", __version__)
     return p
 
 

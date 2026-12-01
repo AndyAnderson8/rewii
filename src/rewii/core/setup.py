@@ -53,7 +53,9 @@ def setup_drive(layout: DriveLayout, settings: Settings, progress: ProgressFn | 
     """Set the drive up (see the module docstring). Raises ``DriveNotConnected`` if the
     drive isn't there; a failing app or loader setting is reported, not raised."""
     layout.ensure_dirs()
-    layout.write_manifest({"created_by": "ReWii", "updated": time.strftime("%Y-%m-%d %H:%M")})
+    from .. import __version__
+    layout.write_manifest({"created_by": "ReWii", "set_up_with": f"ReWii {__version__}",
+                           "updated": time.strftime("%Y-%m-%d %H:%M")})
     kit = osc.install_starter_kit(layout, settings.console_type, which, progress, cancel)
     note = ""
     try:

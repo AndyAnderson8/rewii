@@ -224,7 +224,8 @@ class MarkTable(DataTable):
                 self.post_message(DataTable.RowSelected(
                     self, self.cursor_row, self.coordinate_to_cell_key(self.cursor_coordinate).row_key))
             return
-        await super()._on_click(event)
+        # anything else (a header click): the table's own click handler runs next by itself -
+        # calling it here as well handled every header click twice (sorting flipped back)
 
 
 T = TypeVar("T")
@@ -359,25 +360,75 @@ class Options(Dialog[str]):
         self.dismiss(self.options[int(bid[3:])][0] if bid.startswith("opt") else None)
 
 
+class Details(Dialog[str]):
+    """What ReWii knows about one item (a game, an app, a WAD), with buttons for what can be
+    done to *that* item in one row at the bottom - the way a file's Properties window works.
+    Returns the key of the button pressed, or None (Close/Escape)."""
+
+    DEFAULT_CSS = """
+    Details { align: center middle; }
+    Details > Vertical { width: 84; max-width: 95%; height: auto; max-height: 90%; border: thick $primary; background: $surface; padding: 1 2; }
+    Details.error > Vertical { border: thick $error; }
+    Details VerticalScroll { height: auto; max-height: 30; }
+    Details Horizontal { height: auto; align-horizontal: right; margin-top: 1; }
+    Details Horizontal Button { margin-left: 1; }
+    """
+
+    def __init__(self, title: str, body: str, actions: Sequence[tuple[str, str, str]] = (),
+                 error: bool = False) -> None:
+        """``actions``: ``(key, button text, tooltip)`` each."""
+        super().__init__(classes="error" if error else "")
+        self.t, self.body, self.actions = title, body, list(actions)
+
+    def compose(self) -> ComposeResult:
+        with Vertical():
+            yield Label(f"[b]{self.t}[/b]", markup=True)
+            with VerticalScroll():
+                yield Static(self.body, markup=False)
+            with Horizontal():
+                for i, (_key, text, tip) in enumerate(self.actions):
+                    yield Button(text, id=f"act{i}", tooltip=tip or None)
+                yield Button("Close", id="close", variant="primary")
+
+    @on(Button.Pressed)
+    def _pressed(self, ev: Button.Pressed) -> None:
+        bid = ev.button.id or ""
+        self.dismiss(self.actions[int(bid[3:])][0] if bid.startswith("act") else None)
+
+
+#: How a "core" item looks wherever ReWii marks one (the apps a ReWii drive uses), with the
+#: legend that says what the colour means.
+CORE_STYLE = "bold cyan"
+
+
+def core_legend(text: str) -> Text:
+    return Text.assemble(("■ Core", CORE_STYLE), f" - {text}")
+
+
 class Checklist(Dialog[list[str]]):
     """Tick any of a list of items; the highlighted one's explanation shows below.
-    Returns the ticked keys (in list order), or None for Cancel/Escape."""
+    Returns the ticked keys (in list order), or None for Cancel/Escape.
+
+    An item's label is one cell or several (with ``columns`` naming them); a ``legend``
+    under the list explains any colours the cells use."""
 
     DEFAULT_CSS = """
     Checklist { align: center middle; }
     Checklist > Vertical { width: 90; max-width: 98%; height: auto; max-height: 95%; border: thick $primary; background: $surface; padding: 1 2; }
     Checklist #body { margin-bottom: 1; }
     Checklist MarkTable { height: auto; max-height: 20; }
+    Checklist #legend { height: auto; margin-top: 1; }
     Checklist #why { height: 3; color: $text-muted; margin-top: 1; }
     Checklist Horizontal { height: auto; align-horizontal: right; }
     Checklist Horizontal Button { margin-left: 1; }
     """
 
-    def __init__(self, title: str, body: str, items: Sequence[tuple[str, str, str, bool]],
-                 yes: str = "Continue") -> None:
-        """``items``: ``(key, label, explanation, ticked at the start)`` each."""
+    def __init__(self, title: str, body: str, items: Sequence[tuple[str, Any, str, bool]],
+                 yes: str = "Continue", columns: Sequence[str] = ("Item",), legend: Any = None) -> None:
+        """``items``: ``(key, label or list of cells, explanation, ticked at the start)`` each."""
         super().__init__()
         self.t, self.body, self.items, self.yes = title, body, list(items), yes
+        self.columns, self.legend = list(columns), legend
         self.why = {k: w for k, _label, w, _on in self.items}
 
     def compose(self) -> ComposeResult:
@@ -386,6 +437,8 @@ class Checklist(Dialog[list[str]]):
             if self.body:
                 yield Static(self.body, id="body", markup=False)
             yield MarkTable(id="list")
+            if self.legend:
+                yield Static(self.legend, id="legend")
             yield Static("", id="why", markup=False)
             with Horizontal():
                 yield Button("Cancel", id="cancel")
@@ -393,8 +446,9 @@ class Checklist(Dialog[list[str]]):
 
     def on_mount(self) -> None:
         t = self.query_one("#list", MarkTable)
-        t.set_columns("Item")
-        t.fill([(k, [label]) for k, label, _w, _on in self.items])
+        t.set_columns(*self.columns)
+        t.fill([(k, list(label) if isinstance(label, (list, tuple)) else [label])
+                for k, label, _w, _on in self.items])
         t.set_marks([k for k, _label, _w, on_ in self.items if on_])
         t.focus()
 
