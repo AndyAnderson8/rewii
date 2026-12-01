@@ -338,7 +338,7 @@ class DrivePane(Pane):
             await self.message("Formatting failed", self.explain(e), error=True)
             return FAILED
         if rc != 0:
-            await self.message("Formatting failed", why or "Formatting was cancelled.", error=True)
+            await self.message("Formatting failed", why, error=True)
             return FAILED
         return True
 
@@ -373,8 +373,7 @@ class DrivePane(Pane):
             Reporter(progress, cancel).note("Formatting (approve the administrator prompt)…")
             rc, why = FM.run_format_helper(d.id)
             if rc != 0:
-                raise FM.FormatFailed(why or "Formatting was cancelled (the administrator prompt was "
-                                             "closed), so nothing was changed.")
+                raise FM.FormatFailed(why)
             return True
 
         direct = plan.is_image or not plan.requires_admin or FM.is_admin()

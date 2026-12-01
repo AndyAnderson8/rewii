@@ -76,9 +76,12 @@ def _host(url: str) -> str:
         return url
 
 
-def _unreachable(url: str, e: BaseException) -> Unreachable:
+def _unreachable(url: str, e: BaseException) -> NetError:
+    """The error for a request that got no (whole) answer. Only a failure to connect at all
+    is :class:`Unreachable`; a timeout or a dropped connection half-way may be a one-off."""
     detail = re.sub(r"^\[(Errno|WinError) -?\d+\]\s*", "", str(e)) or type(e).__name__
-    return Unreachable("Couldn't connect \u2014 check your internet connection "
+    kind = Unreachable if isinstance(e, (httpx.ConnectError, httpx.ConnectTimeout)) else NetError
+    return kind("Couldn't connect \u2014 check your internet connection "
                     f"({_host(url)}: {detail}).")
 
 

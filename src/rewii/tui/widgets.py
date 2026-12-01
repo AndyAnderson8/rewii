@@ -703,6 +703,7 @@ class PickPath(Dialog[list[Path]]):
                 size, when = "?", ""
             rows.append((key, [p.name, size, when]))
         t = self.query_one("#list", MarkTable)
+        t.marked.clear()       # another folder: a file of the same name there is a different file
         t.fill(rows, boxless=[k for k in self._entries if k.startswith("d:")])
         if t.row_count:
             t.move_cursor(row=0)

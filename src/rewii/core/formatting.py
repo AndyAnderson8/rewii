@@ -123,12 +123,21 @@ def helper_args(drive_id: str, label: str = DEFAULT_LABEL, cluster_size: int = D
     return args + (["--result-file", result_file] if result_file else [])
 
 
+#: What the helper writes into its result file just before it starts on the drive. If that
+#: is still all the file says when the helper has ended badly, it died part-way.
+HELPER_STARTED = "started"
+
+
 def write_result(result_file: str | None, message: str) -> None:
     """The helper's side of ``result_file``: write into the file the app made - never
     create one, never follow a link (the helper runs as administrator)."""
     if not result_file:
         return
     try:
+        # lstat: a link is refused on every OS (O_NOFOLLOW, where it exists, also covers a
+        # link swapped in between the check and the open)
+        if not stat.S_ISREG(os.lstat(result_file).st_mode):
+            return
         fd = os.open(result_file, os.O_WRONLY | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0))
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(message)
@@ -176,8 +185,9 @@ def helper_needs_terminal() -> bool:
 
 def run_format_helper(drive_id: str, *, in_terminal: bool = False) -> tuple[int, str]:
     """Format ``drive_id`` with administrator rights, by running ``rewii format-drive``
-    elevated (the OS asks for the password). Returns ``(exit code, what the helper
-    reported)``; a cancelled password prompt gives a non-zero code and no report.
+    elevated (the OS asks for the password). Returns ``(exit code, why it failed)`` - the
+    helper's own reason, or that the prompt was cancelled (nothing changed), or that the
+    helper was stopped part-way (the drive may need formatting again).
 
     Unless ``in_terminal`` (the caller has handed the terminal over, for ``sudo``), the
     helper is kept off the terminal - the app is drawing there.
@@ -195,7 +205,13 @@ def run_format_helper(drive_id: str, *, in_terminal: bool = False) -> tuple[int,
             message = Path(result).read_text("utf-8", errors="replace").strip()
         except OSError:
             message = ""
-        return code, message
+        if code != 0 and message == HELPER_STARTED:
+            # it was stopped while working on the drive (its window closed, the process killed)
+            message = (f"Formatting was interrupted before it finished (code {code}). The drive may not be "
+                       "usable until it is formatted again.")
+        elif code != 0 and not message:
+            message = "Formatting was cancelled (the administrator prompt was closed), so nothing was changed."
+        return code, "" if code == 0 else message
     finally:
         with contextlib.suppress(OSError):
             os.unlink(result)

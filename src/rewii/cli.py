@@ -410,11 +410,19 @@ def cmd_format_drive(a: Any) -> int:
     bar = _Bar()
     try:
         plan = formatting.plan_format(drive, a.label, a.cluster_size, force=a.force)
+        # from here on the drive is being worked on: if this process is stopped, the app must
+        # not conclude that nothing was changed
+        formatting.write_result(a.result_file, formatting.HELPER_STARTED)
         res = formatting.execute_plan(plan, a.confirm, progress=bar)
     except (formatting.FormatRefused, formatting.FormatFailed, OSError) as e:
         bar.done()
         return refuse(f"format failed: {e}", 1)
+    except BaseException as e:      # anything else, Ctrl+C included: say so, then let it show
+        formatting.write_result(a.result_file, f"format failed unexpectedly ({e or type(e).__name__}). The "
+                                "drive may not be usable until it is formatted again.")
+        raise
     bar.done()
+    formatting.write_result(a.result_file, "")
     print(f"formatted {drive.display_name}: FAT32, {res.cluster_size // 1024} KB clusters, label {res.label}")
     return 0
 

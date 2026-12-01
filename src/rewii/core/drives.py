@@ -489,7 +489,7 @@ $ErrorActionPreference = 'SilentlyContinue'
 $d = @(Get-Disk | Select-Object Number,FriendlyName,Model,SerialNumber,UniqueId,Size,LogicalSectorSize,
     @{n='PartitionStyle';e={[string]$_.PartitionStyle}},@{n='BusType';e={[string]$_.BusType}},
     IsBoot,IsSystem)
-$p = @(Get-Partition | Select-Object DiskNumber,
+$p = @(Get-Partition | Select-Object DiskNumber,PartitionNumber,
     @{n='DriveLetter';e={[string]$_.DriveLetter}},Size,
     IsBoot,IsSystem,AccessPaths,@{n='Type';e={[string]$_.Type}})
 $v = @(Get-Volume | Select-Object @{n='DriveLetter';e={[string]$_.DriveLetter}},
@@ -761,8 +761,11 @@ def _drive_from_psutil(target: str) -> Optional[Drive]:
     best = None
     for p in parts:
         m = _norm(p.mountpoint)
+        if p.fstype == "autofs":
+            continue           # the automount placeholder, not the filesystem mounted on it
+        # ">=": of two mounts at one place the later one is on top - it is what is seen there
         if (target == m or target.startswith(m.rstrip(os.sep) + os.sep)) and (
-                best is None or len(m) > len(_norm(best.mountpoint))):
+                best is None or len(m) >= len(_norm(best.mountpoint))):
             best = p
     if best is None:
         return None

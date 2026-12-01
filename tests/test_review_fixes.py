@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import plistlib
+import re
 import struct
 from pathlib import Path
 
@@ -101,9 +102,19 @@ def test_run_format_helper_keeps_the_helper_off_the_terminal(monkeypatch):
 
         def wait(self):
             return 1
+    real_init = Proc.__init__
     monkeypatch.setattr(FM, "relaunch_elevated_command", lambda args=(), platform=None: ("pkexec", ["pkexec", *args]))
     monkeypatch.setattr(FM.subprocess, "Popen", Proc)
     assert FM.run_format_helper("sdb:X:1") == (1, "format failed: the drive is in use")
+    # stopped part-way (its window closed, the process killed): never "nothing was changed"
+    monkeypatch.setattr(Proc, "__init__", lambda self, argv, **kw: Path(
+        argv[argv.index("--result-file") + 1]).write_text(FM.HELPER_STARTED) and None)
+    code, why = FM.run_format_helper("sdb:X:1")
+    assert code == 1 and "interrupted" in why and "formatted again" in why
+    # the password prompt was closed: the helper never ran, so nothing was written
+    monkeypatch.setattr(Proc, "__init__", lambda self, argv, **kw: None)
+    assert "nothing was changed" in FM.run_format_helper("sdb:X:1")[1]
+    monkeypatch.setattr(Proc, "__init__", real_init)
     assert seen["stdout"] == seen["stderr"] == seen["stdin"] == FM.subprocess.DEVNULL
     assert not Path(seen["argv"][seen["argv"].index("--result-file") + 1]).exists()      # cleaned up
     FM.run_format_helper("sdb:X:1", in_terminal=True)
@@ -235,3 +246,60 @@ def test_unknown_home_folder_in_a_path_is_just_a_missing_path(tmp_path, monkeypa
     monkeypatch.setenv("REWII_CONFIG_DIR", str(tmp_path / "cfg"))
     from rewii.core.config import config_dir
     assert config_dir() == tmp_path / "cfg"
+
+
+def test_the_windows_drive_query_asks_for_every_field_the_parser_reads():
+    """A field dropped from the PowerShell query silently becomes None in the parser
+    (PartitionNumber went missing once: every letterless partition became "Partition0")."""
+    import inspect
+    read = set(re.findall(r'\.get\("([A-Za-z]+)"\)', inspect.getsource(DR.parse_windows)))
+    read -= {"disks", "partitions", "volumes", "systemdrive"}
+    missing = sorted(k for k in read if not re.search(rf"\b{k}\b", DR.WINDOWS_PS))
+    assert read and not missing, missing
+    doc = {"disks": [{"Number": 3, "Size": 10**10, "BusType": "USB", "PartitionStyle": "MBR"}],
+           "partitions": [{"DiskNumber": 3, "PartitionNumber": 2, "Size": 10**9, "Type": "Unknown"}],
+           "volumes": [], "systemdrive": "C:"}
+    (d,) = DR.parse_windows(doc)
+    assert [v.device for v in d.volumes] == ["\\\\.\\Harddisk3Partition2"]
+
+
+def test_one_timeout_is_not_being_offline(tmp_path, monkeypatch):
+    """Only a failure to connect at all stops a cover run; a single timed-out request doesn't."""
+    import httpx
+    from rewii.core import config, covers, net
+    from rewii.core.config import Settings
+    monkeypatch.setattr(config, "cache_dir", lambda: tmp_path / "cache")
+    png = b"\x89PNG\r\n\x1a\n" + b"\0" * 5000
+    n = []
+
+    def handler(req):
+        n.append(1)
+        if len(n) == 1:
+            raise httpx.ReadTimeout("timed out")
+        return httpx.Response(200, content=png)
+    net.set_client(httpx.Client(transport=httpx.MockTransport(handler)))
+    try:
+        lay = DriveLayout(tmp_path / "usb")
+        lay.root.mkdir()
+        rep = covers.fetch_covers(lay, [f"R{i:02d}E01" for i in range(6)], ["cover"], Settings(),
+                                  wiiflow=False, workers=1)
+        assert rep.count("ok") == 6 and not rep.errors          # the timed-out one got its next region
+    finally:
+        net.set_client(None)
+
+
+def test_bracketed_words_next_to_the_id():
+    from rewii.core import ids
+    assert ids.id_in_brackets("Mario Kart [RMCP01] [Europe]") == "RMCP01"
+    assert ids.id_in_brackets("Mario Kart [Europe] [RMCP01]") == "RMCP01"
+    assert ids.id_in_brackets("Homebrew [Rabc01]") == "Rabc01" and ids.id_in_brackets("x [RMCP01] [RMCE01]") == "RMCE01"
+
+
+def test_a_path_under_an_automount_is_described_by_the_real_filesystem(monkeypatch, tmp_path):
+    from collections import namedtuple
+    Part = namedtuple("Part", "device mountpoint fstype opts")
+    here = str(tmp_path)
+    monkeypatch.setattr(DR.psutil, "disk_partitions", lambda all=False: [
+        Part("/dev/root", "/", "ext4", ""), Part("systemd-1", here, "autofs", ""), Part("//nas/share", here, "cifs", "")])
+    d = DR.drive_for_path(tmp_path, drives=[])
+    assert d is not None and d.device == "//nas/share"

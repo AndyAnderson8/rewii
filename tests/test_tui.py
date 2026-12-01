@@ -1199,6 +1199,24 @@ async def test_picker_select_means_the_open_folder_not_the_first_file(tmp_path):
     assert got == [[mod], None]
 
 
+async def test_picker_ticks_do_not_follow_into_another_folder(tmp_path):
+    """Game folders all hold a "game.iso": ticking one must not tick the next folder's."""
+    for name in ("Mario", "Zelda"):
+        (tmp_path / "g" / name).mkdir(parents=True)
+        (tmp_path / "g" / name / "game.iso").write_bytes(b"x")
+    app = make_app(tmp_path)
+    async with app.run_test(size=SIZE) as pilot:
+        app.push_screen(Wd.PickPath("Add games", start=tmp_path / "g" / "Mario", exts={".iso"}, multiple=True))
+        dlg = await dialog(pilot, Wd.PickPath)
+        t = dlg.query_one("#list", Wd.MarkTable)
+        t.toggle("f:game.iso")
+        dlg._show(tmp_path / "g" / "Zelda")
+        await settle(pilot)
+        assert t.selected_keys() == [] and "Ticked" not in str(dlg.query_one("#picked", Static).render())
+        dlg.dismiss(None)
+        await closed(pilot)
+
+
 async def test_settings_keep_an_unsaved_choice_and_still_show_changes_made_elsewhere(tmp_path):
     app = make_app(tmp_path)
     async with app.run_test(size=SIZE) as pilot:
