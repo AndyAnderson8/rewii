@@ -9,7 +9,7 @@ from collections.abc import Callable
 from textual import on, work
 from textual.app import ComposeResult
 from textual.containers import Horizontal
-from textual.widgets import Button, Static
+from textual.widgets import Button, Input, Static
 
 from ...core import saves as SV
 from ..base import FAILED, Pane
@@ -21,9 +21,25 @@ APP_NAMES = {SV.APP_SGM: "SaveGame Manager GX", SV.APP_SGM_LEGACY: "SaveGame Man
 
 
 class SavesPane(Pane):
+    DEFAULT_CSS = """
+    SavesPane #filter { width: 30; }
+    """
+
     def __init__(self, **kw: Any) -> None:
         super().__init__(**kw)
         self.drive_saves: list[SV.DriveSave] = []
+        self.filter = ""
+
+    def show_game(self, game_id: str) -> None:
+        """Show only this game's saves (a game's details in Games links here)."""
+        self.query_one("#filter", Input).value = game_id[:4]
+
+    @on(Input.Changed, "#filter")
+    def _filtered(self, ev: Input.Changed) -> None:
+        if ev.value != self.filter:
+            self.filter = ev.value
+            self.table.clear_marks()
+            self._render_saves()
 
     @property
     def table(self) -> MarkTable:
@@ -40,6 +56,7 @@ class SavesPane(Pane):
             yield Button("Restore…", id="restore")
             yield Button("Export .gci", id="gci", disabled=True,
                          tooltip="Copy each GameCube save out of the ticked memory cards as a .gci file.")
+            yield Input(placeholder="Filter…", id="filter")
         yield Static("", id="drive-count", classes="selcount")
         yield MarkTable(id="drive")
         yield Static("", id="summary", markup=False)
@@ -62,8 +79,16 @@ class SavesPane(Pane):
 
     def _fill(self, ds: list[SV.DriveSave]) -> None:
         self.drive_saves = ds
+        self._render_saves()
+
+    def _render_saves(self) -> None:
+        ds = self.drive_saves
+        words = self.filter.casefold().split()
         rows = []
         for i, s in enumerate(ds):
+            hay = f"{s.title} {s.game_id} {' '.join(g.game_id + ' ' + g.title for g in s.games)}".casefold()
+            if not all(w in hay for w in words):
+                continue
             title = s.title + (f" ({len(s.games)} games)" if len(s.games) > 1 else "")
             rows.append((str(i), [title, s.game_id, s.kind, APP_NAMES.get(s.app, s.app), human_size(s.size),
                                   datetime.fromtimestamp(s.mtime).strftime("%Y-%m-%d %H:%M")]))

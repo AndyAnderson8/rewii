@@ -54,8 +54,9 @@ class MarkTable(DataTable):
     ``selected_keys()`` - what the buttons act on - is the ticked rows that are
     *currently shown*, in the order shown; rows hidden by a filter are never part of it.
     A :class:`MarkTable.MarksChanged` message is posted whenever the ticks change.
-    With ``open_on_click`` a click on a row opens it (``RowSelected``), as in the file
-    picker; otherwise a click only highlights it - the buttons do the work.
+    A double-click on a row (or Enter) opens it (``RowSelected``) - the panes show its
+    details; a single click only highlights it. With ``open_on_click`` a single click
+    opens it too, as in the file picker.
     """
 
     BINDINGS = [Binding("space", "toggle_mark", "Tick")]
@@ -182,7 +183,7 @@ class MarkTable(DataTable):
             event.stop()
             event.prevent_default()
             self.move_cursor(row=row)
-            if self.open_on_click:
+            if self.open_on_click or event.chain >= 2:          # a double-click opens it
                 self.post_message(DataTable.RowSelected(
                     self, self.cursor_row, self.coordinate_to_cell_key(self.cursor_coordinate).row_key))
             return
@@ -283,10 +284,11 @@ class Options(ModalScreen[Optional[str]]):
     Options Horizontal { height: auto; align-horizontal: right; }
     """
 
-    def __init__(self, title: str, body: str, options: Sequence[tuple[str, str, str]]) -> None:
+    def __init__(self, title: str, body: str, options: Sequence[tuple[str, str, str]],
+                 cancel: str = "Cancel") -> None:
         """``options``: ``(key, button text, one-line explanation)`` each."""
         super().__init__()
-        self.t, self.body, self.options = title, body, list(options)
+        self.t, self.body, self.options, self.cancel = title, body, list(options), cancel
 
     def compose(self) -> ComposeResult:
         with Vertical():
@@ -298,7 +300,7 @@ class Options(ModalScreen[Optional[str]]):
                 if why:
                     yield Static(why, classes="why", markup=False)
             with Horizontal():
-                yield Button("Cancel", id="cancel")
+                yield Button(self.cancel, id="cancel")
 
     @on(Button.Pressed)
     def _pressed(self, ev: Button.Pressed) -> None:
@@ -437,8 +439,9 @@ class JobBar(Horizontal):
     JobBar.-running { display: block; }
     JobBar #jtitle { width: auto; max-width: 40; text-style: bold; padding: 0 2 0 0; height: 1; }
     JobBar #jmsg { width: 1fr; color: $text-muted; padding: 0 1 0 0; height: 1; }
-    JobBar ProgressBar { width: 44; height: 1; }
-    JobBar Button { height: 1; min-width: 10; border: none; margin-left: 1; }
+    JobBar ProgressBar { width: auto; height: 1; margin-right: 2; }
+    JobBar #jcancel { height: 1; width: 16; border: none; background: $error; color: $text; text-style: bold; }
+    JobBar #jcancel:disabled { background: $panel; color: $text-muted; }
     """
 
     def __init__(self, **kw: Any) -> None:
@@ -455,7 +458,7 @@ class JobBar(Horizontal):
         yield Label("", id="jtitle", markup=False)
         yield Static("", id="jmsg", markup=False)
         yield ProgressBar(id="jbar", show_eta=True)
-        yield Button("Cancel", id="jcancel", variant="warning")
+        yield Button("Cancel", id="jcancel")
 
     def run(self, title: str, fn: Callable[[Callable[[ProgressEvent], None], CancelToken], Any],
             cancellable: bool = True) -> "asyncio.Future[Any]":
@@ -466,6 +469,7 @@ class JobBar(Horizontal):
         self.query_one("#jmsg", Static).update("Starting…")
         self.query_one("#jbar", ProgressBar).update(total=None, progress=0)
         cancel = self.query_one("#jcancel", Button)
+        cancel.label = "Cancel"
         cancel.disabled, cancel.display = False, cancellable
         self.add_class("-running")
         token = self.token
@@ -520,8 +524,9 @@ class JobBar(Horizontal):
     def _cancel(self) -> None:
         if self.token is not None:
             self.token.cancel()
-        self.query_one("#jmsg", Static).update("Cancelling…")
-        self.query_one("#jcancel", Button).disabled = True
+        self.query_one("#jmsg", Static).update("Stopping after the current step - what's finished is kept")
+        b = self.query_one("#jcancel", Button)
+        b.label, b.disabled = "Cancelling…", True
 
 
 class JobFailed:
@@ -579,8 +584,8 @@ class PickPath(ModalScreen[Optional[list[Path]]]):
     PickPath #path { margin: 1 0 0 0; }
     PickPath MarkTable { height: 1fr; margin-top: 1; }
     PickPath #picked { height: auto; max-height: 3; color: $text-muted; }
-    PickPath Horizontal#btns { height: auto; align-horizontal: right; margin-bottom: 1; }
-    PickPath #btns Button { margin-left: 1; }
+    PickPath Horizontal#btns { height: 1; align-horizontal: right; margin: 1 0; }
+    PickPath #btns Button { margin-left: 1; height: 1; border: none; min-width: 10; }
     """
 
     BINDINGS = [("escape", "cancel", "Cancel"), ("backspace", "up", "Up")]

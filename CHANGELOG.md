@@ -12,6 +12,16 @@ while the version is 0.x, releases are marked as pre-releases.
 - ReWii has an icon (shown on the Windows app and in the README).
 
 ### Changed
+- Double-click a row (or press Enter) to open it: a game's details (with "Choose cheats…"
+  and, when it has saves on the drive, "Show its saves"), an app's details, a game's
+  cheats. The Details buttons are gone; a single click still only highlights.
+- Cheats has no checkboxes or buttons: a column shows whether each game's cheats are On.
+- Adding games shows "2 of 5" as it goes. Cancel says "Cancelling…", stops after the game
+  being copied (nothing of it is left) and keeps the ones already added - then says what
+  was added and what wasn't started. A game already on the drive is skipped before any
+  conversion, and the message says so.
+- Saves has a filter. The drive list shows free space as a percentage too. The file
+  picker's buttons are normal size.
 - ReWii is now about the USB drive only. Setting up a drive also puts the files the d2x
   cIOS installer needs on it (from Nintendo's servers; the d2xl installer on a Wii mini),
   so the Wii is ready for the cIOS step with nothing else to click.
