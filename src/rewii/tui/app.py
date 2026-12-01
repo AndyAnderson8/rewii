@@ -56,6 +56,9 @@ class ReWiiApp(App):
     #sidebar ListItem { padding: 0 1; }
     #content { width: 1fr; }
     #main { height: 1fr; }
+    /* one button look everywhere, dialogs included: one line, no 3-row border */
+    Button { height: 1; min-width: 8; border: none; padding: 0 1; }
+    Button:focus { text-style: bold reverse; }
     """
     BINDINGS = [
         Binding("q", "quit", "Quit"),
@@ -265,6 +268,34 @@ def setup_logging() -> Path:
     return p
 
 
+def _brand_window() -> None:
+    """Name the terminal window "ReWii", and on Windows give the console window ReWii's
+    icon. (Windows Terminal keeps its own icon for the tab and taskbar - an app inside it
+    can't change that; the classic console window does take it.)"""
+    import sys
+    try:
+        if sys.stdout.isatty():
+            sys.stdout.write("\x1b]0;ReWii\x07")
+            sys.stdout.flush()
+    except (OSError, ValueError):
+        pass
+    if sys.platform != "win32" or not getattr(sys, "frozen", False):
+        return
+    try:
+        import ctypes
+        k32, u32, shell = ctypes.windll.kernel32, ctypes.windll.user32, ctypes.windll.shell32  # type: ignore[attr-defined]
+        k32.SetConsoleTitleW("ReWii")
+        hwnd = k32.GetConsoleWindow()
+        hicon = shell.ExtractIconW(None, sys.executable, 0)
+        if hwnd and hicon:
+            wm_seticon = 0x0080
+            u32.SendMessageW(hwnd, wm_seticon, 0, hicon)      # small (title bar)
+            u32.SendMessageW(hwnd, wm_seticon, 1, hicon)      # big (Alt+Tab, taskbar)
+    except Exception:  # noqa: BLE001 - only cosmetic
+        pass
+
+
 def run(drive: Path | None = None) -> None:
     setup_logging()
+    _brand_window()
     ReWiiApp(drive=drive).run()

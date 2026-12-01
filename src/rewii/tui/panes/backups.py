@@ -17,6 +17,9 @@ from ..widgets import human_size
 
 class BackupsPane(Pane):
     DEFAULT_CSS = """
+    BackupsPane .cards { grid-rows: 13; }
+    BackupsPane .card { height: 100%; }
+    BackupsPane .card .body { height: 1fr; }
     BackupsPane #last { margin-top: 1; padding: 1 2; border: round $panel-lighten-2; height: auto; }
     """
 

@@ -5,7 +5,7 @@ import httpx
 import pytest
 
 from rewii.core import cheats, config, net
-from rewii.core.cheats import CheatError, build_gct, parse_txtcodes
+from rewii.core.cheats import Cheat, CheatError, build_gct, parse_txtcodes
 from rewii.core.layout import DriveLayout
 
 TXT = (
@@ -182,3 +182,17 @@ def test_two_cheats_with_the_same_name_keep_their_own_values():
     assert bytes.fromhex("0410000000000011") in data and bytes.fromhex("0420000000000022") in data
     # older callers keyed by name still work
     assert bytes.fromhex("0410000000000033") in gct_bytes([a], {"Moon jump": {"X": "33"}})
+
+
+def test_cheats_with_values_are_read_back_from_the_saved_file():
+    """Reopening the cheat list used to show cheats that need a value unticked, so saving
+    again dropped them. They're found again, with the values they were saved with."""
+    from rewii.core.cheats import CheatFile, gct_bytes, selected_in_gct, values_in_gct
+    plain = Cheat("Plain", [("04123470", "00000001")])
+    lives = Cheat("Lives", [("04123456", "000000XX")])
+    speed = Cheat("Speed", [("04123460", "0000YYYY"), ("04123464", "0000YYYY")])
+    other = Cheat("Other", [("04999999", "000000XX")])
+    cf = CheatFile("RAAE01", "Alpha", [plain, lives, speed, other])
+    data = gct_bytes([plain, lives, speed], {1: {"X": "63"}, 2: {"Y": "01F4"}})
+    assert selected_in_gct(cf, data) == [0]
+    assert values_in_gct(cf, data) == {1: {"X": "63"}, 2: {"Y": "01F4"}}

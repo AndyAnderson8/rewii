@@ -335,3 +335,36 @@ def selected_in_gct(cf: CheatFile, gct: bytes) -> list[int]:
             out.append(i)
     return out
 
+
+def values_in_gct(cf: CheatFile, gct: bytes) -> dict[int, dict[str, str]]:
+    """The cheats that need typed-in values (``✎``) that are in ``gct``, with the values
+    they were saved with: cheat index -> {placeholder letter: hex digits}. So reopening
+    the cheat list shows them ticked and filled in, instead of dropping them on save."""
+    body = gct[len(GCT_HEADER):] if gct.startswith(GCT_HEADER) else b""
+    if body.endswith(GCT_FOOTER) and len(body) % 8 == 0:
+        body = body[:-len(GCT_FOOTER)]
+    text = body.hex().upper()
+    out: dict[int, dict[str, str]] = {}
+    for i, c in enumerate(cf.cheats):
+        if not c.needs_values:
+            continue
+        pattern, seen = "", dict[str, int]()
+        for a, b in c.codes:
+            for m in re.finditer(r"([0-9A-Fa-f]+)|(.)\2*", (a + b).replace(" ", "")):
+                if m.group(1):
+                    pattern += m.group(1).upper()
+                    continue
+                ch, n = m.group(2), len(m.group(0))
+                name = f"p{ord(ch)}"
+                if ch in seen and seen[ch] == n:
+                    pattern += f"(?P={name})"
+                elif ch in seen:
+                    pattern += f"[0-9A-F]{{{n}}}"
+                else:
+                    seen[ch] = n
+                    pattern += f"(?P<{name}>[0-9A-F]{{{n}}})"
+        for m in re.finditer(pattern, text):
+            if m.start() % 16 == 0:                      # whole code lines only
+                out[i] = {ch: m.group(f"p{ord(ch)}") for ch in seen}
+                break
+    return out
