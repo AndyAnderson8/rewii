@@ -424,7 +424,7 @@ class DrivePane(Pane):
         s = self.settings
         picked = await choose_apps(
             self, "Set up the drive",
-            f"Creates the ReWii folders on {lay.root}, sets USB Loader GX's online server "
+            f"Creates the ReWii folders on {lay.root}, sets up USB Loader GX for them "
             "and installs the apps you tick. The essential ones are ticked already.", yes="Set up")
         if picked is None:
             return

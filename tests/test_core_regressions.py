@@ -728,24 +728,6 @@ def test_channel_registry_only_reads_wad_headers_for_known_channels(tmp_path, mo
     assert len(decrypted) == 3                    # with no registry, each WAD on disk is read once
 
 
-def test_backups_folder_is_only_asked_for_when_it_holds_nothing_yet(tmp_path):
-    """Settings from before ReWii asked where backups go: a folder that already holds
-    backups keeps being used without asking; an empty or missing one is asked for."""
-    import json
-    from rewii.core.config import Settings
-    f = tmp_path / "settings.json"
-    lib = tmp_path / "ReWii"
-    f.write_text(json.dumps({"library_dir": str(lib)}))
-    assert not Settings.load(f).backups_chosen                        # nothing there yet
-    (lib / "Saves" / "RMCE01 - Mario Kart").mkdir(parents=True)
-    s = Settings.load(f)
-    assert s.backups_chosen and s.library == lib
-    s.backups_chosen = False
-    s.save(f)
-    assert not Settings.load(f).backups_chosen                        # an explicit answer is kept
-    assert not Settings().backups_chosen
-
-
 def test_drive_check_offers_missing_covers(tmp_path):
     from rewii.core import health as H
     from rewii.core.covers import gx_cover_path

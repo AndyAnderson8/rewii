@@ -60,7 +60,7 @@ The version number is written in one place, `pyproject.toml`; a release tag `vX.
 ## Where things are kept
 
 - **Games, channels and apps**: on the Wii's USB drive only (channels wait in `wad/` for YAWMME). ReWii notes which channel ID each game's channel got in `rewii/channel-ids.json` on the drive.
-- **Saves and backups**: a folder you choose the first time you back something up (Settings → Backups folder).
+- **Backups** (drive, saves, NAND): wherever you choose each time you back something up.
 - **Settings and log**: the per-OS config folder (`%APPDATA%\ReWii`, `~/Library/Application Support/ReWii`, `~/.config/ReWii`).
 - **Downloads cache** (covers, app zips, title database, tools): the per-OS cache folder.
 - Set `REWII_CONFIG_DIR` / `REWII_CACHE_DIR` to keep settings or the cache somewhere else (a portable copy on a USB stick, for example).

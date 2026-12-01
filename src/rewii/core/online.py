@@ -175,3 +175,15 @@ def set_loader_private_server(layout: DriveLayout, server: str, custom_address: 
     write_gx_config(layout, updates)
     return PRIVATE_SERVERS[s]
 
+
+#: USB Loader GX settings ReWii's drive layout needs: GameCube games through Nintendont,
+#: from the drive's games/ folder.
+LOADER_DEFAULTS: dict[str, Value] = {"GameCubeMode": "2", "NINLoaderPath": "usb1:/apps/nintendont/",
+                                     "GameCubePath": "usb1:/games/"}
+
+
+def apply_loader_defaults(layout: DriveLayout, server: str = "wiimmfi") -> None:
+    """Point USB Loader GX at ReWii's layout (GameCube games in games/, through Nintendont)
+    and set its online-play server, keeping every other setting as it was."""
+    write_gx_config(layout, LOADER_DEFAULTS)
+    set_loader_private_server(layout, server)

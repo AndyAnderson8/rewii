@@ -79,14 +79,6 @@ class ReWiiApp(App):
                 self.startup_problems.append(f"The drive {drive} isn't there - choose a drive in the Drive section.")
         except OSError:
             pass
-        try:
-            if self.settings.backups_chosen:
-                self.settings.ensure_library()
-        except OSError as e:
-            # keep running so the user can pick another folder in Settings
-            self.startup_problems.append(
-                f"The backups folder {self.settings.library} can't be used ({e.strerror or e}). "
-                "Reconnect its disk, or choose another folder in Settings.")
 
     # ------------------------------------------------------------------ layout
     def compose(self) -> ComposeResult:

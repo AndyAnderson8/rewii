@@ -53,11 +53,11 @@ def setup_drive(layout: DriveLayout, settings: Settings, progress: ProgressFn | 
     kit = osc.install_starter_kit(layout, settings.console_type, which, progress, cancel)
     note = ""
     try:
-        from .online import set_loader_private_server
+        from .online import apply_loader_defaults
         if layout.gx_config.parent.exists():
-            set_loader_private_server(layout, settings.online_server)
+            apply_loader_defaults(layout, settings.online_server or "wiimmfi")
     except Cancelled:
         raise
     except Exception as e:  # noqa: BLE001 - reported; the apps are installed anyway
-        note = f"USB Loader GX's online server wasn't set: {explain_os_error(e, layout.root)}"
+        note = f"USB Loader GX's settings weren't set: {explain_os_error(e, layout.root)}"
     return SetupReport(kit, note)
