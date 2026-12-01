@@ -166,7 +166,12 @@ class ReWiiApp(App):
     def _browse(self, ev: ListView.Highlighted) -> None:
         """Arrowing through the sidebar shows each section; the keyboard stays in the
         sidebar so the next arrow key goes on to the next one."""
-        if ev.item is not None and ev.item.id:
+        lv = ev.list_view
+        # only the user's own arrowing: the sidebar has the keyboard, and the event is about
+        # the row highlighted now (a late one - from start-up, or from a section opened by a
+        # button since - must not switch back)
+        if (ev.item is not None and ev.item.id and lv.has_focus
+                and lv.highlighted_child is ev.item):
             self.action_section(ev.item.id[4:], focus=False)
 
     @on(ListView.Selected, "#sidebar")

@@ -1361,3 +1361,16 @@ async def test_arrow_keys_in_the_sidebar_switch_sections_and_stay_in_the_sidebar
         await pilot.press("enter")                       # Enter goes into the section
         await settle(pilot)
         assert app.focused is app.pane("games").table
+
+
+async def test_a_late_sidebar_highlight_never_switches_back(tmp_path):
+    """On a slow machine the sidebar's start-up "Home is highlighted" can arrive after a
+    section was opened; it must not switch the view back."""
+    from textual.widgets import ContentSwitcher, ListView
+    app = make_app(tmp_path)
+    async with app.run_test(size=SIZE) as pilot:
+        lv = app.query_one("#sidebar", ListView)
+        app.action_section("games")
+        lv.post_message(ListView.Highlighted(lv, lv.children[0]))      # the stale one
+        await settle(pilot)
+        assert app.query_one(ContentSwitcher).current == "games"
