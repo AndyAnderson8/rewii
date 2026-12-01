@@ -38,7 +38,6 @@ def _isolated(tmp_path, monkeypatch):
 
 def make_app(tmp_path: Path, drive: bool = True, **settings) -> ReWiiApp:
     (tmp_path / "drive").mkdir(exist_ok=True)
-    settings.setdefault("backups_chosen", True)
     settings.setdefault("library_dir", str(tmp_path / "lib"))
     settings.setdefault("first_run_done", True)
     s = Settings(**settings)
@@ -220,20 +219,6 @@ async def test_games_are_read_again_when_titles_arrive(tmp_path):
         await until(pilot, lambda: pane.rows["RAAE01:0"].any.title == "Official Alpha", "rescan with titles")
 
 
-async def test_unusable_library_does_not_stop_the_app_from_starting(tmp_path):
-    blocker = tmp_path / "file"
-    blocker.write_text("x")
-    app = ReWiiApp(settings=Settings(library_dir=str(blocker / "lib"), first_run_done=True, backups_chosen=True))
-    assert app.startup_problems
-    async with app.run_test(size=SIZE, notifications=True) as pilot:
-        for key in ("games", "saves", "backups", "settings"):
-            app.action_section(key)
-            await settle(pilot, 6)
-        assert app.is_running
-    assert app.return_code in (None, 0)
-
-
-# --------------------------------------------------------------------------- dialogs
 async def test_confirm_returns_none_on_escape_and_choice_has_cancel(tmp_path):
     app = make_app(tmp_path)
     got = []
@@ -432,27 +417,6 @@ async def test_settings_save_keeps_a_profile_set_elsewhere(tmp_path):
         assert (s.console_type, s.console_region, s.cover_lang, s.wii_ip) == ("wii", "PAL", "FR", "192.168.1.50")
         saved = Settings.load()
         assert (saved.console_type, saved.console_region, saved.cover_lang) == ("wii", "PAL", "FR")
-
-
-async def test_settings_rejects_empty_and_relative_library(tmp_path):
-    app = make_app(tmp_path)
-    async with app.run_test(size=SIZE) as pilot:
-        app.action_section("settings")
-        await settle(pilot)
-        pane = app.pane("settings")
-        before = app.settings.library_dir
-        for bad in ("", "   ", "games/here", "."):
-            pane.query_one("#library", Input).value = bad
-            pane.query_one("#lang", Select).value = "DE"
-            pane.query_one("#save", Button).press()
-            await settle(pilot)
-            assert app.settings.library_dir == before
-            assert app.settings.cover_lang == "EN"       # nothing is applied when a value is invalid
-        new = tmp_path / "newlib"
-        pane.query_one("#library", Input).value = str(new)
-        pane.query_one("#save", Button).press()
-        await settle(pilot)
-        assert app.settings.library_dir == str(new) and (new / "Saves").is_dir()
 
 
 async def test_first_start_asks_the_console_and_region(tmp_path):
@@ -737,7 +701,7 @@ async def test_a_vanished_drive_is_never_recreated_by_the_app(tmp_path, monkeypa
 
 
 async def test_drive_backup_goes_to_a_chosen_folder_and_comes_back(tmp_path):
-    app = make_app(tmp_path, backups_chosen=False)
+    app = make_app(tmp_path)
     drive = tmp_path / "drive"
     (drive / "apps" / "hb").mkdir(parents=True)
     (drive / "apps" / "hb" / "boot.dol").write_bytes(b"app")
@@ -762,7 +726,6 @@ async def test_drive_backup_goes_to_a_chosen_folder_and_comes_back(tmp_path):
         (await dialog(pilot, Wd.Confirm)).query_one("#yes", Button).press()
         await dialog(pilot, Wd.Message)
     assert (drive / "apps" / "hb" / "boot.dol").read_bytes() == b"app"
-    assert not app.settings.backups_chosen                                  # no backups folder needed
 
 
 async def test_sudo_password_prompt_gets_the_terminal(tmp_path, monkeypatch):
@@ -872,27 +835,42 @@ async def test_drive_check_runs_by_itself_and_explains_each_fix(tmp_path, monkey
     assert sorted(fixed) == ["mac_junk", "nested_apps"]
 
 
-async def test_backups_folder_is_asked_for_once_when_first_backing_up(tmp_path, monkeypatch):
-    from rewii.core import nand as NA
-    monkeypatch.setattr(NA, "find_nand_dumps", lambda root: [])
-    monkeypatch.setattr(NA, "find_vwii_dumps", lambda root: [])
-    app = make_app(tmp_path, backups_chosen=False, library_dir=str(tmp_path / "unused"))
-    chosen = tmp_path / "MyBackups"
-    chosen.mkdir()
+async def test_saves_are_backed_up_to_a_chosen_folder_and_restored_from_it(tmp_path, monkeypatch):
+    """No backups folder: ticked saves go into a folder picked each time, and Restore
+    finds them there again (each game's newest version is ticked)."""
+    from rewii.core import saves as SV
+    drive = tmp_path / "drive"
+    raw = drive / "saves" / "ninmem.raw"
+    raw.parent.mkdir(parents=True)
+    raw.write_bytes(b"card v1")
+    save = SV.DriveSave(raw, SV.KIND_MEMCARD, SV.APP_NINTENDONT, "ninmem", "Memory card", 7, raw.stat().st_mtime)
+    monkeypatch.setattr(SV, "discover_saves", lambda lay, *a, **k: [save])
+    monkeypatch.setattr(SV, "restore_destination", lambda v, root, app: raw)
+    app = make_app(tmp_path)
+    keep = tmp_path / "MySaves"
+    keep.mkdir()
     async with app.run_test(size=SIZE) as pilot:
-        assert not (tmp_path / "unused").exists()                 # nothing made before it's needed
-        app.action_section("system")
+        app.action_section("saves")
+        pane = app.pane("saves")
+        await until(pilot, lambda: pane.table.row_count == 1, "the save")
+        assert not pane.query("#all") and not pane.query("#pc") and pane.query_one("#backup", Button).disabled
+        pane.table.toggle("0")
         await settle(pilot)
-        app.pane("system").query_one("#nandsave", Button).press()
-        (await dialog(pilot, Wd.Options)).query_one("#opt0", Button).press()   # from the drive
-        ask = await dialog(pilot, Wd.Confirm)
-        assert "Where should backups go" in ask.t
-        ask.query_one("#yes", Button).press()
-        (await dialog(pilot, Wd.PickPath)).dismiss([chosen])
-        msg = await dialog(pilot, Wd.Message)
-        assert "No NAND backup found" in msg.t
-    assert app.settings.backups_chosen and app.settings.library == chosen
-    assert (chosen / "Saves").is_dir()
+        pane.query_one("#backup", Button).press()
+        (await dialog(pilot, Wd.PickPath)).dismiss([keep])
+        (await dialog(pilot, Wd.Message)).query_one("#ok", Button).press()
+        await closed(pilot)
+        assert [v.title for v in SV.find_save_versions(keep)] == ["Memory card"]
+        raw.write_bytes(b"card v2 broken")
+        pane.query_one("#restore", Button).press()
+        (await dialog(pilot, Wd.PickPath)).dismiss([keep])
+        box = await dialog(pilot, Wd.Checklist)
+        assert box.query_one(Wd.MarkTable).selected_keys() == ["0"]
+        box.query_one("#ok", Button).press()
+        await dialog(pilot, Wd.Message)
+    assert raw.read_bytes() == b"card v1"
+    assert len(SV.find_save_versions(keep)) == 2          # what was replaced was kept there too
+    assert not (tmp_path / "lib").exists()                 # no backups folder involved
 
 
 async def test_use_drive_offers_formatting_and_set_up(tmp_path, monkeypatch):

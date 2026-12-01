@@ -266,32 +266,6 @@ class Pane(Vertical):
             self.rapp.save_settings()
         return True                     # a Korean-changed Wii: the core refuses, explaining why
 
-    async def ensure_backups_folder(self) -> bool:
-        """The first time something is backed up, ask where backups should be kept (and
-        remember it). False when the user cancelled or the folder can't be used."""
-        s = self.settings
-        if not s.backups_chosen:
-            if not await self.confirm(
-                    "Where should backups go?",
-                    "ReWii keeps your save versions, drive backups and NAND backups in one folder on "
-                    f"this computer. Next, choose that folder (for example {s.library}). It's "
-                    "remembered; you can change it later in Settings.", yes="Choose folder"):
-                return False
-            picked = await self.pick("Folder for ReWii's backups", folder=True, start=Path.home())
-            if not picked:
-                return False
-            s.library_dir = str(picked[0])
-        try:
-            s.ensure_library()
-        except OSError as e:
-            await self.message("Can't use that folder", f"{s.library}: {explain_os_error(e)}\n\n"
-                               "Reconnect its disk, or choose another folder in Settings.", error=True)
-            return False
-        if not s.backups_chosen:
-            s.backups_chosen = True
-            self.rapp.save_settings()
-        return True
-
     async def message(self, title: str, body: str, error: bool = False) -> None:
         await self.app.push_screen_wait(Message(title, body, error))
 

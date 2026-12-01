@@ -39,7 +39,7 @@ ACTIONS: list[tuple[str, list[tuple[str, str, str]]]] = [
     ]),
     ("NAND backup (unbrick insurance)", [
         ("nandsave", "Save NAND backup…", "Keep the backup of the Wii's internal memory that "
-         "nanddumper made, checked, in your backups folder. Do this before changing anything."),
+         "nanddumper made, checked, in a folder you choose. Do this before changing anything."),
         ("nandkit", "Make SD rescue kit…", "Put a saved NAND backup and BootMii on an SD card, so "
          "BootMii can restore a bricked Wii."),
     ]),
@@ -324,8 +324,8 @@ class SystemPane(Pane):
         if not res or not res.get("mod"):
             return
         name = res["mod"]
-        if not await self.confirm("Remove mod", f"Remove {name} from the drive?\n\nThe copy in your backups folder "
-                                  "(Mods) is kept.", danger=True, yes="Remove"):
+        if not await self.confirm("Remove mod", f"Remove {name} from the drive?", danger=True,
+                                  yes="Remove"):
             return
         removed = await self.bg("Removing the mod", lambda: RV.remove_mod(lay, name))
         if removed is not FAILED:
@@ -389,8 +389,7 @@ class SystemPane(Pane):
         if not picked:
             return
         src = picked[0]
-        s = self.settings if self.settings.backups_chosen else None   # keeps a copy with the backups
-        res = await self.job("Installing mod", lambda p, c: RV.install_mod(src, lay, settings=s),
+        res = await self.job("Installing mod", lambda p, c: RV.install_mod(src, lay, settings=None),
                              cancellable=False, quiet=True)
         if res is FAILED:
             return
