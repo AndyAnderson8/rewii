@@ -97,27 +97,6 @@ CIOS_BASE: dict[str, list[CatalogEntry]] = {
     ],
 }
 
-#: Wii Menu 4.3 per region (wii.hacks.guide docs/update.md; versions from NUSGet's database).
-#: ``{region: title version}`` for the original Wii - a view of :data:`console.SYSMENU_43`.
-SYSTEM_MENU_43 = {m.region: m.version for m in console.SYSMENU_43.values()
-                  if m.platform == console.PLATFORM_WII}
-
-#: Latest IOS80 / IOS58 on NUS (NUSGet wii-database.json: IOS80 6943/6944, IOS58 6175/6176).
-UPDATE_43_IOS = [
-    _ios(80, 6944, "wii", "Wii Menu 4.3 IOS"),
-    _ios(58, 6176, "wii", "IOS58 (USB 2.0, used by the Homebrew Channel)"),
-]
-
-
-def system_menu_43(region: str) -> CatalogEntry:
-    """The Wii Menu 4.3 entry for a region."""
-    m = console.SYSMENU_43[(console.PLATFORM_WII, region)]
-    return CatalogEntry(key=f"wii-sm43{m.letter}", title_id=m.nus_title_id,
-                        version=m.version, platform=m.platform, region=region,
-                        filename=f"SystemMenu-4.3{m.letter}-v{m.version}.wad",
-                        description=f"Wii Menu 4.3{m.letter}")
-
-
 # --------------------------------------------------------------------------- guards
 def require_profile(settings: Settings, allowed: tuple[str, ...], what: str) -> str:
     """Raise :class:`Refused` unless the console profile is set and its type is in ``allowed``.
@@ -125,8 +104,8 @@ def require_profile(settings: Settings, allowed: tuple[str, ...], what: str) -> 
     Returns the platform ("wii" or "vwii").
     """
     profile = settings.profile
-    if not profile.is_set:
-        raise Refused(f"Before ReWii can prepare {what}, tell it your console type and region "
+    if not settings.console_type:
+        raise Refused(f"Before ReWii can prepare {what}, tell it which console you have "
                       "(Settings). Downloading the wrong system files can brick a console.")
     if settings.console_type not in allowed:
         raise Refused(f"{what[:1].upper()}{what[1:]} isn't available for the {profile.label}.")
@@ -453,26 +432,4 @@ def prepare_cios_files(layout: DriveLayout, settings: Settings, progress: Progre
     layout.require_root()
     return _fetch_entries(entries, layout.root, settings, progress, cancel)
 
-
-def update_43_entries(settings: Settings) -> list[CatalogEntry]:
-    """System Menu 4.3 for the console's region + IOS80 + IOS58 (original Wii only)."""
-    require_profile(settings, ("wii", "family"), "the Wii Menu 4.3 update")
-    if settings.korean_region_changed:
-        raise Refused("This Wii was made for Korea and later changed to another region. Updating its "
-                      "Wii Menu to 4.2 or newer bricks it (Error 003), so ReWii won't prepare this update.")
-    if settings.console_region not in SYSTEM_MENU_43:
-        raise Refused(f"Unknown console region {settings.console_region!r}.")
-    return [*UPDATE_43_IOS, system_menu_43(settings.console_region)]
-
-
-def prepare_update_43(layout: DriveLayout, settings: Settings, progress: ProgressFn | None = None,
-                      cancel: CancelToken | None = None) -> list[Path]:
-    """Stage the Wii Menu 4.3 update WADs in ``wad/`` for YAWMME.
-
-    Refused for vWii and Wii mini, and when the console region isn't set.
-    Install order (guide): IOS80 and IOS58 first, then the System Menu.
-    """
-    entries = update_43_entries(settings)
-    layout.require_root()
-    return _fetch_entries(entries, layout.wad, settings, progress, cancel)
 

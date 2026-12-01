@@ -15,12 +15,13 @@ WELCOME = """\
 **ReWii** manages everything on the computer side of a softmodded Wii
 (one with the Homebrew Channel). Everything lives on **one USB drive**:
 
-- **Games** – Wii and GameCube games, covers, cheats
-- **Channels** – put any Wii game on the Wii Menu, with a cover or black launch screen
+- **Games** – Wii and GameCube games (with cover art), and channels for the Wii Menu
+- **Saves, Cheats, Mods** – back up saves, pick cheat codes, add Riivolution mods
 - **Homebrew** – install and update apps from the Open Shop Channel
-- **Saves, backups** – back up saves, the whole drive, and your Wii's NAND
-- **Wii System** – SysCheck, cIOS, Homebrew Channel and BootMii updates, Priiloader hacks, themes, mods
+- **Drive backup** – keep a copy of the whole drive on another disk
 - **Guides** – step-by-step help for the things done on the Wii itself
+
+Softmodding the Wii itself is out of scope: see https://wii.hacks.guide.
 
 **Typical first time:** Drive → highlight your USB drive → *Use drive* (ReWii formats it and
 installs USB Loader GX, Nintendont, YAWMME… if needed) → Games → *Add games*.
@@ -50,9 +51,9 @@ class HomePane(Pane):
             lines.append(f"Wii drive: {d.root}" + ("" if d.root.exists() else "  (not connected!)"))
         else:
             lines.append("Wii drive: none selected yet")
+        from ...core.console import console_label
         prof = self.settings.console_type
-        lines.append("Console: " + (f"{prof} {self.settings.console_region}" if prof else
-                                    "not set (only needed for system features - see Settings)"))
+        lines.append("Console: " + (console_label(prof) if prof else "not set yet (see Settings)"))
         self.query_one("#status", Label).update("\n".join(lines))
 
     def button_actions(self) -> dict[str, Callable[[], Any]]:
@@ -66,10 +67,10 @@ class HomePane(Pane):
         await self.message(
             "Welcome!",
             "ReWii puts your games, channels and apps straight onto the Wii's USB drive.\n\n"
-            "First, two questions about your Wii (you can change the answers in Settings). Then "
+            "First, one question about your Wii (you can change the answer in Settings). Then "
             "pick its USB drive.\n\nNothing is ever written to a drive without asking you first.")
         why = "ReWii uses this to pick the right apps and system files for it."
-        await self.ensure_console(why) and await self.ensure_region(why)
+        await self.ensure_console(why)
         s.first_run_done = True
         self.rapp.save_settings()
         self.rapp.action_section("drive")

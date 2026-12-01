@@ -1,7 +1,7 @@
 """The console tables are defined once (core/console.py); other modules only hold views."""
 from __future__ import annotations
 
-from rewii.core import console, nus, osc, syscheck, themes, wad
+from rewii.core import console, osc, wad
 from rewii.core.config import CONSOLE_TYPES, REGIONS, Settings
 
 
@@ -28,8 +28,4 @@ def test_other_modules_hold_views_of_the_one_table():
     for (plat, region), m in console.SYSMENU_43.items():
         assert wad.SYSTEM_MENU_43[(plat, region)] == m.version
         assert wad.system_menu_region(m.version) == region
-        assert themes.MENU_43_CONTENT[m.content_id] == (plat, m.letter, m.version)
-        assert syscheck.sysmenu_name(m.version) == f"4.3{m.letter}"
-    assert nus.SYSTEM_MENU_43 == {"NTSC-J": 512, "NTSC-U": 513, "PAL": 514, "NTSC-K": 518}
-    assert nus.system_menu_43("PAL").filename == "SystemMenu-4.3E-v514.wad"
     assert osc.PLATFORM_BY_CONSOLE["mini"] == "wii_mini" and osc.PLATFORM_BY_CONSOLE["family"] == "wii"

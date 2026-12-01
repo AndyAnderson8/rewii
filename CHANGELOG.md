@@ -12,6 +12,14 @@ while the version is 0.x, releases are marked as pre-releases.
 - ReWii has an icon (shown on the Windows app and in the README).
 
 ### Changed
+- ReWii is now about the USB drive only. Setting up a drive also puts the files the d2x
+  cIOS installer needs on it (from Nintendo's servers; the d2xl installer on a Wii mini),
+  so the Wii is ready for the cIOS step with nothing else to click.
+- First start asks only which console you have. The region is optional (it's only used to
+  warn about WADs from another region); the Korean question is gone.
+- The guides start after the softmod and point to wii.hacks.guide for the softmod and its
+  NAND backup. Set-up's essential apps are USB Loader GX, Nintendont, YAWMME, SaveGame
+  Manager GX and the cIOS installer; Priiloader, WiiXplorer and CleanRip are optional.
 - Wii System has tabs, most important first: "Check & protect" (SysCheck, NAND backup,
   SD rescue kit), "System software" (cIOS, 4.3 update, Priiloader patches) and "Wii Menu
   themes". Each is a card that says what it is. After adding a theme ReWii offers to
@@ -89,6 +97,10 @@ while the version is 0.x, releases are marked as pre-releases.
   (.gci) asks where to put them each time.
 
 ### Removed
+- The Wii System section: SysCheck reports, NAND backups and the SD rescue kit, the 4.3
+  update files, Priiloader patches, themes, BootMii settings and updating the Homebrew
+  Channel. The softmod guide (wii.hacks.guide) covers these, and its BootMii NAND backup
+  is what undoes a brick; ReWii only keeps your drive in order.
 - "BootMii settings (SD)": it edited BootMii's start-up options on an SD card, which ReWii
   otherwise doesn't use. The SD rescue kit (needed to undo a brick) stays.
 - The "Classic loader screen" channel style. Channels show the cover art or a black

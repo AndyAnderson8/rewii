@@ -27,7 +27,6 @@ from rewii.core import games as G
 from rewii.core import health as H
 from rewii.core import net, osc
 from rewii.core import riivolution as R
-from rewii.core import sysfiles as S
 from rewii.core import wbfs as W
 from rewii.core.config import Settings
 from rewii.core.drives import FAT32, Drive, Volume
@@ -156,7 +155,7 @@ def test_nothing_recreates_a_vanished_drive(tmp_path, settings, monkeypatch):
     (snap_src / "apps").mkdir(parents=True)
     (snap_src / "apps" / "a.txt").write_text("a")
     snap = B.create_snapshot(snap_src, settings, "t")
-    from rewii.core import cheats, covers, online, saves, themes, wad as WD
+    from rewii.core import cheats, covers, online, saves, wad as WD
     calls = [
         lambda: gone.ensure_dirs(),
         lambda: gone.write_manifest({"a": 1}),
@@ -167,16 +166,12 @@ def test_nothing_recreates_a_vanished_drive(tmp_path, settings, monkeypatch):
         lambda: WD.stage_wads(gone, [wad], settings=settings),
         lambda: osc.install_starter_kit(gone, "wii", apps=[]),
         lambda: R.install_mod(tmp_path / "nomod.zip", gone.root),
-        lambda: S.stage_hackmii(gone),
         lambda: online.write_gx_config(gone, {"a": "b"}),
         lambda: B.restore_snapshot(snap, gone.root),
         lambda: B.clone_drive(snap_src, gone.root),
-        lambda: themes.stage_theme(tmp_path / "t.csm", gone.root, console_type="wii", region="NTSC-U"),
         lambda: saves.restore_save(None, gone.root, "sgm_gx", settings),     # type: ignore[arg-type]
         lambda: H.fix(gone, H.Finding("mac_junk", H.INFO, "", "delete_mac_junk", gone.root)),
     ]
-    monkeypatch.setattr(themes, "identify_theme", lambda p: themes.ThemeInfo(path=p, is_u8=True, is_theme=True))
-    monkeypatch.setattr(themes, "check_theme", lambda *a, **k: [])
     for i, call in enumerate(calls):
         try:
             call()
@@ -496,30 +491,6 @@ def test_health_fix_reports_failures_and_exits_non_zero(capsys, lay, tmp_path, m
     assert "write-protected" in out.err and "Errno" not in out.err
     assert "2 fix(es) failed" in out.out and junk.exists()
     assert entry.main(["health", "--drive", str(lay.root), "--fix"]) == 0     # writable again: fixed
-
-
-def test_config_backups_are_atomic_only_on_change_and_only_the_newest_is_kept(lay, monkeypatch):
-    p = lay.apps / "priiloader" / "hacks_hash.ini"
-    p.parent.mkdir(parents=True)
-    p.write_bytes(b"old\n")
-
-    def baks():
-        return sorted(x.name for x in p.parent.iterdir() if ".bak-" in x.name)
-    assert S._save_with_backup(p, b"old\n") is None and baks() == []           # unchanged: no backup
-    stamps = iter(["20260101-000001", "20260101-000002"])
-    monkeypatch.setattr(S.time, "strftime", lambda fmt: next(stamps))
-    S._save_with_backup(p, b"new\n")
-    assert baks() == ["hacks_hash.ini.bak-20260101-000001"]
-    S._save_with_backup(p, b"newer\n")
-    assert baks() == ["hacks_hash.ini.bak-20260101-000002"]                      # only the newest
-    assert (p.parent / baks()[0]).read_bytes() == b"new\n" and p.read_bytes() == b"newer\n"
-    # a full drive: the old file stays, and no empty backup or temp file appears
-    monkeypatch.setattr(S.time, "strftime", lambda fmt: "20260101-000003")
-    monkeypatch.setattr(S, "copy_atomic", lambda *a, **k: (_ for _ in ()).throw(oserr(errno.ENOSPC)))
-    with pytest.raises(OSError):
-        S._save_with_backup(p, b"newest\n")
-    assert p.read_bytes() == b"newer\n" and baks() == ["hacks_hash.ini.bak-20260101-000002"]
-    assert sorted(x.name for x in p.parent.iterdir()) == ["hacks_hash.ini", baks()[0]]
 
 
 def test_failed_app_install_leaves_no_empty_app_folder(lay, local_patch):

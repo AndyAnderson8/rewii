@@ -33,18 +33,17 @@ SECTIONS = [
     ("mods", "Mods"),
     ("homebrew", "Homebrew"),
     ("backups", "Drive backup"),
-    ("system", "Wii System"),
     ("guides", "Guides"),
     ("settings", "Settings"),
 ]
 
 
 def _make_pane(key: str) -> Pane:
-    from .panes import backups, drive, games, guides, home, homebrew, mods, saves, settings, system
+    from .panes import backups, drive, games, guides, home, homebrew, mods, saves, settings
     return {
         "home": home.HomePane, "drive": drive.DrivePane, "games": games.GamesPane, "cheats": mods.CheatsPane, "mods": mods.ModsPane,
         "homebrew": homebrew.HomebrewPane,
-        "saves": saves.SavesPane, "backups": backups.BackupsPane, "system": system.SystemPane,
+        "saves": saves.SavesPane, "backups": backups.BackupsPane,
         "guides": guides.GuidesPane, "settings": settings.SettingsPane,
     }[key](id=key)
 

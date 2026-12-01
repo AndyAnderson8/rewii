@@ -1,11 +1,8 @@
 """Guides: step-by-step walkthroughs for the things done on the Wii itself.
-
-Only walkthroughs live here; the actions (SysCheck, cIOS files, themes…) are in Wii System.
-A guide's "Get the files" button puts what that guide needs on the drive.
-"""
+A guide's "Get the files" button puts what that guide needs on the drive."""
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any
 from collections.abc import Callable
 
 from textual import on, work
@@ -15,9 +12,6 @@ from textual.widgets import Button, Label, ListItem, ListView, Markdown, Static
 
 from ...core import guides as GD
 from ..base import Pane
-
-if TYPE_CHECKING:
-    from .system import SystemPane
 
 
 class GuidesPane(Pane):
@@ -82,6 +76,5 @@ class GuidesPane(Pane):
         g = self.current
         if not g.prepare or self.need_drive() is None:
             return
-        # the download/install steps are shared with the Wii System section's buttons
-        system = cast("SystemPane", self.rapp.pane("system"))
-        await system.prepare_for_guide(g)
+        from ._prepare import prepare_for_guide
+        await prepare_for_guide(self, g)
