@@ -21,6 +21,7 @@ from collections.abc import Callable, Iterable, Iterator
 
 from . import config as _config
 from .config import Settings
+from .ids import valid_game_id
 from .disc import (FAT32_SPLIT, GC_DRIVE_EXTS, INCOMPLETE, LIBRARY_EXTS, WII_DRIVE_EXTS, cleanrip_part, NEEDS_CONVERSION, NEEDS_CONVERSION_EXTS, WII_DL_SECTORS,
                    WII_SECTOR, DiscError, aes_cbc_decrypt, incomplete_reason,
                    open_disc, parse_header, region_of, sniff_format, split_parts, used_sectors,
@@ -53,6 +54,10 @@ TitleLookup = Callable[[str], Optional[str]]
 
 class GameError(ReWiiError):
     pass
+
+
+class AlreadyOnDrive(GameError):
+    """The game being added is on the drive already (nothing was copied)."""
 
 
 @dataclass
@@ -467,6 +472,18 @@ def _rmdir_if_empty(folder: Path, *keep: Path) -> None:
 
 
 # --------------------------------------------------------------------------- install
+def _quick_identify(src: Path, lookup: TitleLookup | None) -> Optional[Game]:
+    """The game a file holds, if its header can be read as it is (RVZ/WIA, NKit and
+    CleanRip part files may need converting or joining first: None for those)."""
+    try:
+        g = identify(src, lookup)
+    except Exception:  # noqa: BLE001 - only a shortcut; the real check comes later
+        return None
+    if g is None or g.needs_conversion or not valid_game_id(g.game_id):
+        return None
+    return g
+
+
 def install_game(layout: DriveLayout, src: Path, *, title: str | None = None, scrub: bool = True,
                  lookup: TitleLookup | None = None, progress: ProgressFn | None = None,
                  cancel: CancelToken | None = None, overwrite: bool = False,
@@ -480,19 +497,25 @@ def install_game(layout: DriveLayout, src: Path, *, title: str | None = None, sc
     layout.require_root()
     rep = Reporter(progress, cancel)
     staged: list[Path] = []
+    on_drive = games if games is not None else scan_drive(layout)
+    if not overwrite:
+        # a game that's already there is skipped before any (slow) conversion or join
+        quick = _quick_identify(src, lookup)
+        if quick is not None and find_on_drive(layout, quick.game_id, quick.disc_number, on_drive):
+            disc = f" (disc {quick.disc_number + 1})" if not quick.is_wii else ""
+            raise AlreadyOnDrive(f"{title or quick.title}{disc} is already on the drive")
     with _work_dir() as tdir:
         real = _prepare_source(src, tdir, rep)
         info = identify(real, lookup)
         if info is None or info.needs_conversion:
             raise GameError(f"{src.name} is not a Wii or GameCube game")
         t = title or info.title
-        on_drive = games if games is not None else scan_drive(layout)
         try:
             if info.is_wii:
                 dest = layout.wii_game_file(t, info.game_id)
                 existing = find_on_drive(layout, info.game_id, 0, on_drive)
                 if existing and not overwrite:
-                    raise GameError(f"{t} is already on the drive")
+                    raise AlreadyOnDrive(f"{t} is already on the drive")
                 need = estimate_install_size(real, scrub)
                 if free_space(layout.root) < need + 64 * 1024 * 1024:
                     raise GameError(f"Not enough free space on the drive (needs {need / 1e9:.1f} GB)")
@@ -507,7 +530,7 @@ def install_game(layout: DriveLayout, src: Path, *, title: str | None = None, sc
                                            ".ciso" if info.fmt == "CISO" else ".iso")
                 existing = find_on_drive(layout, info.game_id, info.disc_number, on_drive)
                 if existing and not overwrite:
-                    raise GameError(f"{t} (disc {info.disc_number + 1}) is already on the drive")
+                    raise AlreadyOnDrive(f"{t} (disc {info.disc_number + 1}) is already on the drive")
                 with open_disc(real) as d:
                     why = incomplete_reason(d)
                 if why:

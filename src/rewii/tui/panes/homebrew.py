@@ -7,7 +7,7 @@ from collections.abc import Callable
 from textual import on, work
 from textual.app import ComposeResult
 from textual.containers import Horizontal
-from textual.widgets import Button, Input, Label, Select, Static, Tab, Tabs
+from textual.widgets import Button, DataTable, Input, Label, Select, Static, Tab, Tabs
 
 from ...core import osc
 from ...core.progress import UNIT_STEPS, Cancelled, Reporter
@@ -45,13 +45,12 @@ class HomebrewPane(Pane):
         yield Static("Apps from the Open Shop Channel, installed into apps/ on the drive. They show up "
                      "in the Homebrew Channel. ★ marks the apps ReWii recommends for every Wii (pick the "
                      "'★ Recommended' category to see just those). Tick apps with the boxes, then use the "
-                     "buttons. Nothing changes until you confirm.",
+                     "buttons; double-click an app for its details. Nothing changes until you confirm.",
                      classes="hint")
         with Horizontal(classes="toolbar"):
             yield Button("Install", id="install", variant="primary", disabled=True)
             yield Button("Update", id="update", disabled=True)
             yield Button("Uninstall", id="remove", disabled=True)
-            yield Button("Details", id="details", disabled=True)
             yield Button("Update all", id="updall", disabled=True)
         yield Tabs(Tab("Installed on the drive", id="inst"), Tab("Browse all apps", id="all"), id="show")
         with Horizontal(classes="toolbar"):
@@ -66,8 +65,11 @@ class HomebrewPane(Pane):
 
     def button_actions(self) -> dict[str, Callable[[], Any]]:
         return {"install": self.action_install, "update": self.action_update,
-                "updall": self.action_updall, "remove": self.action_remove,
-                "details": self.action_details}
+                "updall": self.action_updall, "remove": self.action_remove}
+
+    @on(DataTable.RowSelected, "#t")
+    def _open(self, ev: DataTable.RowSelected) -> None:
+        self.action_details(str(ev.row_key.value))
 
     def _recommended(self) -> set[str]:
         return {i.slug for i in osc.starter_kit(self._platform(), "all")}
@@ -205,7 +207,6 @@ class HomebrewPane(Pane):
                              ("remove", "Uninstall", len(self._to_remove())),
                              ("updall", "Update all", len(self.updates))):
             set_count_label(self.query_one(f"#{bid}", Button), word, n)
-        self.query_one("#details", Button).disabled = len(self.table.selected_keys()) != 1
 
     def _sel_apps(self) -> list[osc.App]:
         return [a for a in (osc.find_app(self.apps, k) for k in self.table.selected_keys()) if a]
@@ -216,12 +217,10 @@ class HomebrewPane(Pane):
 
 
     @work(exclusive=True, group="hb")
-    async def action_details(self) -> None:
-        apps = self._sel_apps()
-        if len(apps) != 1:
-            self.app.notify("Tick one app to see its details", severity="warning")
+    async def action_details(self, key: str) -> None:
+        a = osc.find_app(self.apps, key)
+        if a is None:
             return
-        a = apps[0]
         inst = self.installed.get(a.slug)
         body = (f"{a.description_short}\n\n{a.description_long[:1500]}\n\n"
                 f"Version {a.version} by {a.author} · {a.category} · {human_size(a.file_size)}\n"

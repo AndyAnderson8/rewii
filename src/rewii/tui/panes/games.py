@@ -10,7 +10,7 @@ from rich.text import Text
 from textual import on, work
 from textual.app import ComposeResult
 from textual.containers import Horizontal
-from textual.widgets import Button, Input, Label, Static
+from textual.widgets import Button, DataTable, Input, Label, Static
 
 from ...core import channels as CH
 from ...core import games as G
@@ -115,6 +115,14 @@ def build_rows(games: list[G.Game], wads: list[W.WadInfo] | None = None,
     return rows + extra
 
 
+def _saves_of(layout: DriveLayout, g: G.Game) -> list[Any]:
+    """The saves on the drive that belong to this game (Wii: by its 4-letter ID)."""
+    from ...core import saves as SV
+    ids = {g.game_id, g.game_id[:4]}
+    return [s for s in SV.discover_saves(layout)
+            if s.game_id in ids or any(x.game_id in ids for x in s.games)]
+
+
 class GamesPane(Pane):
     BINDINGS = [
         ("a", "add", "Add games"),
@@ -136,13 +144,12 @@ class GamesPane(Pane):
     def compose(self) -> ComposeResult:
         yield Label("Games", classes="title")
         yield Static("The games on the Wii's drive, and their channels for the Wii Menu. Tick games with "
-                     "the boxes, then use the buttons. New games are checked for damage after they're "
-                     "added; a damaged one is shown in yellow.", classes="hint")
+                     "the boxes, then use the buttons; double-click a game for its details, cheats and saves. "
+                     "New games are checked for damage after they're added; a damaged one is shown in yellow.", classes="hint")
         with Horizontal(classes="toolbar"):
             yield Button("Add games…", id="add", variant="primary")
             yield Button("Create channels", id="channel", disabled=True)
             yield Button("Delete", id="remove", disabled=True)
-            yield Button("Details", id="details", disabled=True)
             yield Input(placeholder="Filter…", id="filter")
         yield Static("", id="table-count", classes="selcount")
         yield MarkTable(id="table")
@@ -152,8 +159,11 @@ class GamesPane(Pane):
         self.table.set_columns("Title", "ID", "Type", "Region", "Size", "Cover", "Channel", "Status")
 
     def button_actions(self) -> dict[str, Callable[[], Any]]:
-        return {"add": self.action_add, "remove": self.action_remove, "channel": self.action_channel,
-                "details": self.action_details}
+        return {"add": self.action_add, "remove": self.action_remove, "channel": self.action_channel}
+
+    @on(DataTable.RowSelected, "#table")
+    def _open(self, ev: DataTable.RowSelected) -> None:
+        self.action_details(str(ev.row_key.value))
 
     @on(MarkTable.MarksChanged)
     def _marks(self) -> None:
@@ -162,7 +172,6 @@ class GamesPane(Pane):
         chan = [r for r in games if r.channel != CH_NOT_POSSIBLE]
         for bid, n in (("channel", len(chan)), ("remove", len(rows))):
             set_count_label(self.query_one(f"#{bid}", Button), "", n)
-        self.query_one("#details", Button).disabled = len(rows) != 1
 
     def reload(self) -> None:
         self._scan()
@@ -303,35 +312,63 @@ class GamesPane(Pane):
             return
         s, look = self.settings, self.rapp.title_lookup
 
-        def run(progress: Any, cancel: Any) -> tuple[list[str], list[str]]:
-            ok, errs = [], []
-            for p in paths:
-                try:
-                    g = G.install_game(layout, p, scrub=s.scrub_games, lookup=look,
-                                       progress=progress, cancel=cancel)
-                    ok.append(g.game_id)
-                    # a bad copy, a damaged download or a failing drive shows now, not at the Wii
+        def run(progress: Any, cancel: Any) -> dict[str, Any]:
+            done: dict[str, Any] = {"ok": [], "titles": [], "errs": [], "dups": [], "stopped": "", "left": 0}
+            n = len(paths)
+            for i, p in enumerate(paths, 1):
+                def step(ev: ProgressEvent, i: int = i) -> None:   # "2 of 5 · Copying …"
                     if progress is not None:
-                        progress(ProgressEvent(0, 0, f"Checking {g.title} for damage"))
-                    verdict = G.verify_game(g.path, progress, cancel)
-                    G.record_check(layout, g, verdict)
-                    if not verdict.ok:
-                        errs.append(f"{g.title} was added, but it looks DAMAGED ({verdict.message}). "
-                                    "Get a fresh copy of the game if it doesn't work.")
+                        progress(ProgressEvent(ev.done, ev.total, f"{i} of {n} · {ev.message}", ev.unit))
+                try:
+                    g = G.install_game(layout, p, scrub=s.scrub_games, lookup=look, progress=step,
+                                       cancel=cancel)
                 except Cancelled:
-                    raise
+                    done["stopped"], done["left"] = p.name, n - i
+                    return done
+                except G.AlreadyOnDrive as e:
+                    done["dups"].append(str(e).replace(" is already on the drive", ""))
+                    continue
                 except Exception as e:  # noqa: BLE001 - one bad file doesn't stop the rest
-                    errs.append(f"{p.name}: {self.explain(e)}")
-            return ok, errs
+                    done["errs"].append(f"{p.name}: {self.explain(e)}")
+                    continue
+                done["ok"].append(g.game_id)
+                done["titles"].append(g.title)
+                try:
+                    # a bad copy, a damaged download or a failing drive shows now, not at the Wii
+                    step(ProgressEvent(0, 0, f"Checking {g.title} for damage"))
+                    verdict = G.verify_game(g.path, step, cancel)
+                except Cancelled:
+                    done["left"] = n - i
+                    done["stopped"] = "-"           # stopped while checking: the game itself is in place
+                    return done
+                G.record_check(layout, g, verdict)
+                if not verdict.ok:
+                    done["errs"].append(f"{g.title} was added, but it looks DAMAGED ({verdict.message}). "
+                                        "Get a fresh copy of the game if it doesn't work.")
+            return done
 
-        res = await self.job(f"Adding {len(paths)} game(s) to the drive", run)
+        res = await self.job(f"Adding {len(paths)} game(s) to the drive", run, quiet=True)
         if res is FAILED:
-            self.reload()        # some may have been copied before it stopped
+            self.reload()
             return
-        ok, errs = res
+        ok, errs = res["ok"], list(res["errs"])
         self._done()
+        if res["stopped"]:
+            lines = [f"Added {len(ok)} of {len(paths)}" + (": " + ", ".join(res["titles"]) if ok else "") + "."]
+            if res["stopped"] != "-":
+                lines.append(f"Stopped while copying {res['stopped']} - nothing of it was left on the drive.")
+            if res["left"]:
+                lines.append(f"{res['left']} more weren't started.")
+            await self.message("Cancelled", "\n".join(lines))
+        else:
+            self.app.notify(f"Added {len(ok)} game(s)" + (f"; {len(res['dups'])} already on the drive"
+                                                         if res["dups"] else ""))
+        if res["dups"]:
+            errs.append("Already on the drive, so skipped (nothing was copied): " + ", ".join(res["dups"]))
         if errs:
-            await self.message("Some games need a look", "\n\n".join(errs), error=True)
+            only_dups = len(errs) == 1 and res["dups"]
+            await self.message("Already on the drive" if only_dups else "Some games need a look",
+                               "\n\n".join(errs), error=not only_dups)
         if ok:
             await self._fetch_covers(layout, sorted(set(ok)))
 
@@ -478,12 +515,10 @@ class GamesPane(Pane):
 
     # ------------------------------------------------------------------ details
     @work(exclusive=True, group="games-act")
-    async def action_details(self) -> None:
-        rows = self._selected()
-        if len(rows) != 1:
-            self.app.notify("Tick one game to see its details", severity="warning")
+    async def action_details(self, key: str) -> None:
+        r = self.rows.get(key)
+        if r is None:
             return
-        r = rows[0]
         if r.wad is not None:
             await self._wad_details(r)
             return
@@ -502,7 +537,17 @@ class GamesPane(Pane):
             lines.append(f"Problem:   {g.problem}")
         if brick_risk(g.game_id):
             lines.append("\nThis game can't have a channel: its banner is known to crash the Wii Menu.")
-        await self.message(g.title, "\n".join(lines))
+        saves = await self.bg("Looking for its saves", lambda: _saves_of(lay, g)) if lay is not None else []
+        opts = [("cheats", "Choose cheats…", "Cheat codes for this game (Ocarina / Gecko).")]
+        if saves and saves is not FAILED:
+            opts.append(("saves", f"Show its saves ({len(saves)})", "Opens Saves with just this game's saves."))
+        pick = await self.options(g.title, "\n".join(lines), opts, cancel="Close")
+        if pick == "cheats":
+            from .mods import choose_cheats
+            await choose_cheats(self, g)
+        elif pick == "saves":
+            self.rapp.action_section("saves")
+            self.rapp.pane("saves").show_game(g.game_id)  # type: ignore[attr-defined]
 
     async def _wad_details(self, r: Row) -> None:
         w = r.wad
