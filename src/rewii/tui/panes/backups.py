@@ -7,7 +7,7 @@ from collections.abc import Callable
 
 from textual import work
 from textual.app import ComposeResult
-from textual.containers import Horizontal, Vertical
+from textual.containers import Grid, Vertical
 from textual.widgets import Button, Label, Static
 
 from ...core import backup as BK
@@ -17,12 +17,6 @@ from ..widgets import human_size
 
 class BackupsPane(Pane):
     DEFAULT_CSS = """
-    BackupsPane #cards { height: auto; margin-top: 1; }
-    BackupsPane .card { width: 1fr; height: auto; border: round $primary; padding: 1 2; margin-right: 2; }
-    BackupsPane .card.-restore { border: round $secondary; margin-right: 0; }
-    BackupsPane .card .head { text-style: bold; color: $accent; margin-bottom: 1; }
-    BackupsPane .card .body { color: $text-muted; margin-bottom: 1; height: auto; }
-    BackupsPane .card Button { width: 100%; }
     BackupsPane #last { margin-top: 1; padding: 1 2; border: round $panel-lighten-2; height: auto; }
     """
 
@@ -30,14 +24,14 @@ class BackupsPane(Pane):
         yield Label("Drive backup", classes="title")
         yield Static("Keep a copy of the Wii's drive on another disk, so nothing is lost if the drive "
                      "fails. Backups of the Wii itself (its NAND) are in Wii System.", classes="hint")
-        with Horizontal(id="cards"):
-            with Vertical(classes="card -backup"):
+        with Grid(classes="cards"):
+            with Vertical(classes="card"):
                 yield Label("⬇  Back up the drive", classes="head")
                 yield Static("Copies apps, saves, cover art, settings and channels - and games, if you "
                              "like - into a folder you choose. Backing up into the same folder again only "
                              "copies what changed.", classes="body")
                 yield Button("Back up drive…", id="snap", variant="primary")
-            with Vertical(classes="card -restore"):
+            with Vertical(classes="card -alt"):
                 yield Label("⬆  Restore a backup", classes="head")
                 yield Static("Puts a backup back onto the drive (or onto a new drive). Files that are the "
                              "same are skipped and nothing else on the drive is deleted.", classes="body")
