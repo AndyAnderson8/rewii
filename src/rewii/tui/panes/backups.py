@@ -23,7 +23,7 @@ class BackupsPane(Pane):
     def compose(self) -> ComposeResult:
         yield Label("Drive backup", classes="title")
         yield Static("Keep a copy of the Wii's drive on another disk, so nothing is lost if the drive "
-                     "fails. Backups of the Wii itself (its NAND) are in Wii System.", classes="hint")
+                     "fails.", classes="hint")
         with Grid(classes="cards"):
             with Vertical(classes="card"):
                 yield Label("⬇  Back up the drive", classes="head")

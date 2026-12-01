@@ -1,8 +1,7 @@
 """One shape for "ReWii looked at something and found this".
 
-The drive health check (``health``), the SysCheck report analysis (``syscheck``)
-and the WAD risk check (``wad.Risk``) all report a :class:`Severity`, a short
-machine-readable code and a plain-language message; health and SysCheck findings
+The drive health check (``health``) and the WAD risk check (``wad.Risk``) both report a :class:`Severity`, a short
+machine-readable code and a plain-language message; health findings
 may also name a fix (:class:`Fix`). The UI has one severity -> icon mapping.
 """
 from __future__ import annotations
@@ -45,14 +44,6 @@ class Fix(StrEnum):
     CONVERT_GAME = "convert_game"                   # convert or re-add the game (games)
     REBUILD_GC_CHANNELS = "rebuild_gc_channels"     # GameCube channels whose game moved (channels)
     DOWNLOAD_COVERS = "download_covers"             # games without cover art (covers; needs internet)
-    # SysCheck report - each leads to a guide
-    UPDATE_43 = "update_43"
-    INSTALL_PRIILOADER = "install_priiloader"
-    INSTALL_D2X_CIOS = "install_d2x_cios"
-    UPDATE_HBC = "update_hbc"
-    INSTALL_HBC = "install_hbc"
-    INSTALL_BOOTMII = "install_bootmii"
-    RESTORE_IOS = "restore_ios"
 
 
 #: Fixes ``health.fix`` applies by itself: renames/moves on the same drive, deleting

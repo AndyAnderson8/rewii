@@ -634,15 +634,13 @@ STARTER_KIT: tuple[StarterItem, ...] = (
     StarterItem("yawmME", True, "Installs WADs/channels from the wad/ folder", name="YAWMME"),
     StarterItem("SaveGame_Manager_GX", True, "Backs up and restores Wii saves on USB",
                 name="SaveGame Manager GX"),
-    StarterItem("wiixplorer", True, "File manager on the Wii", name="WiiXplorer"),
-    StarterItem("d2x-cios-installer", True, "Installs d2x cIOS needed by USB loaders",
+    StarterItem("d2x-cios-installer", True, "Installs the d2x cIOS that playing games from USB needs",
                 ("wii",), name="d2x cIOS Installer"),
-    StarterItem("d2x-cios-installer-vwii", True, "Installs d2x cIOS on a Wii U (vWii)",
+    StarterItem("d2x-cios-installer-vwii", True, "Installs the d2x cIOS on a Wii U (vWii)",
                 ("vwii",), name="d2x cIOS Installer (vWii)"),
-    StarterItem("priiloader", True, "Brick protection; also patches the System Menu", name="Priiloader"),
-    StarterItem("nanddumper_ios", True, "Backs up the console's NAND to USB", name="NAND Dumper"),
-    StarterItem("SysCheckME", True, "Reports installed IOS/cIOS for health checks", name="SysCheck ME"),
-    StarterItem("LoadPriiloader", False, "Opens Priiloader from the Homebrew Channel"),
+    StarterItem("priiloader", False, "Brick protection (the softmod guide usually installs it already)",
+                name="Priiloader"),
+    StarterItem("wiixplorer", False, "File manager on the Wii", name="WiiXplorer"),
     StarterItem("CleanRip", False, "Dumps your own Wii/GameCube discs to USB"),
     StarterItem("sntp", False, "Sets the Wii clock from the internet"),
     StarterItem("WiiLink-WFC-Patcher", False, "Patches WiiWare/channels for WiiLink WFC"),
@@ -651,8 +649,8 @@ STARTER_KIT: tuple[StarterItem, ...] = (
 )
 """Starter kit slugs (verified against the live OSC index, 2026-11).
 
-Not on OSC (handled elsewhere): the Homebrew Channel/BootMii (HackMii installer),
-the WiiLink patcher/installer (a PC app), d2xl cIOS for the Wii mini, ModMii.
+Not on OSC: the d2xl cIOS installer for the Wii mini (``sysfiles``). The softmod itself
+(Homebrew Channel, BootMii, NAND backup) is out of ReWii's scope.
 """
 
 
