@@ -7,7 +7,8 @@ from collections.abc import Callable
 from textual import on, work
 from textual.app import ComposeResult
 from textual.containers import Horizontal
-from textual.widgets import Button, Label, Static
+from rich.text import Text
+from textual.widgets import Button, DataTable, Label, Static
 
 from ...core import games as G
 from ..base import FAILED, Pane, titles
@@ -58,106 +59,78 @@ class _Common(Pane):
         return next((m for m in self.mods if m.name == name), None)
 
 
+async def choose_cheats(pane: Pane, g: G.Game) -> bool:
+    """Download a game's cheat list and let the user pick; saves them on the drive.
+    True when the cheats on the drive changed. Used by Cheats and by a game's details."""
+    lay = pane.need_drive()
+    if lay is None:
+        return False
+    from ...core import cheats
+    from ..widgets import CheatPicker
+    cf = await pane.job(f"Getting cheats for {g.title}", lambda p, c: cheats.fetch_cheats(lay, g.game_id),
+                        cancellable=False, quiet=True)
+    if cf is FAILED:
+        return False
+    if cf is None:
+        await pane.message("No cheats", f"No cheat codes are available for {g.title} [{g.game_id}].")
+        return False
+
+    def current() -> list[int]:
+        gct = cheats.gct_path(lay, g.game_id)
+        return cheats.selected_in_gct(cf, gct.read_bytes()) if gct.is_file() else []
+
+    pre = await pane.bg("Reading the saved cheats", current)
+    res = await pane.app.push_screen_wait(CheatPicker(g.title, cf.cheats, [] if pre is FAILED else pre))
+    if res is None:
+        return False
+    sel, values = res
+    saved = await pane.bg("Saving cheats", lambda: cheats.build_gct(
+        lay, g.game_id, [cf.cheats[i] for i in sel], values))
+    if saved is FAILED:
+        return False
+    if not sel:
+        pane.app.notify(f"Cheats turned off for {g.title}")
+    elif g.is_wii:
+        await pane.message("Cheats saved", f"{len(sel)} cheat(s) saved for {g.title}.\n\n"
+                           "In USB Loader GX, open the game's settings and set Ocarina to On.")
+    else:
+        await pane.message("Cheats saved", f"{len(sel)} cheat(s) saved for {g.title}.\n\n"
+                           "USB Loader GX: turn on Cheats in the game's Nintendont settings. A GameCube "
+                           "channel uses them if you create it again (Games → Create channels).")
+    return True
+
+
 class CheatsPane(_Common):
     def compose(self) -> ComposeResult:
         yield Label("Cheats", classes="title")
         yield Static("Cheat codes (Ocarina / Gecko) for the games on the drive: infinite lives, unlocked "
-                     "characters… Tick a game and press 'Choose cheats…'. USB Loader GX uses them when "
-                     "Ocarina is on in the game's settings; a GameCube channel uses them if you create "
-                     "it again.", classes="hint")
-        with Horizontal(classes="toolbar"):
-            yield Button("Choose cheats…", id="choose", variant="primary", disabled=True)
-            yield Button("Turn cheats off", id="off", disabled=True)
-        yield Static("", id="cheatlist-count", classes="selcount")
+                     "characters… Double-click a game to choose its cheats (or turn them off). USB Loader "
+                     "GX uses them when Ocarina is on in the game's settings; a GameCube channel uses "
+                     "them if you create it again.", classes="hint")
         yield MarkTable(id="cheatlist")
         yield Static("", id="summary", markup=False)
 
     def on_mount(self) -> None:
-        self.query_one("#cheatlist", MarkTable).set_columns("Game", "ID", "Cheats")
-
-    def button_actions(self) -> dict[str, Callable[[], Any]]:
-        return {"choose": self.action_choose, "off": self.action_off}
+        self.query_one("#cheatlist", MarkTable).set_columns("Game", "ID", "Cheats", checkboxes=False)
 
     def _show(self) -> None:
         self.query_one("#cheatlist", MarkTable).fill(
-            [(g.key, [g.title, g.game_id, "on" if g.game_id in self.cheats_on else "-"]) for g in self.games])
+            [(g.key, [g.title, g.game_id, Text("On", style="bold green") if g.game_id in self.cheats_on else "Off"])
+             for g in self.games])
         self.query_one("#summary", Static).update(
             "No drive selected - choose one in the Drive section." if not self.layout_ else
             f"{len(self.games)} games · cheats on for {len(self.cheats_on)}")
-        self._marks()
 
-    @on(MarkTable.MarksChanged)
-    def _marks(self) -> None:
-        t = self.query_one("#cheatlist", MarkTable)
-        ticked = [g for g in (self._game(k) for k in t.selected_keys()) if g is not None]
-        self.query_one("#choose", Button).disabled = len(ticked) != 1
-        set_count_label(self.query_one("#off", Button), "", sum(1 for g in ticked if g.game_id in self.cheats_on))
-
-    # ------------------------------------------------------------------ cheats
-    @work(exclusive=True, group="mods")
-    async def action_choose(self) -> None:
-        lay = self.need_drive()
-        if lay is None:
-            return
-        ticked = [g for g in (self._game(k) for k in self.query_one("#cheatlist", MarkTable).selected_keys()) if g]
-        if len(ticked) != 1:
-            self.app.notify("Tick one game to choose its cheats", severity="warning")
-            return
-        g = ticked[0]
-        from ...core import cheats
-        from ..widgets import CheatPicker
-        cf = await self.job(f"Getting cheats for {g.title}", lambda p, c: cheats.fetch_cheats(lay, g.game_id),
-                            cancellable=False, quiet=True)
-        if cf is FAILED:
-            return
-        if cf is None:
-            await self.message("No cheats", f"No cheat codes are available for {g.title} [{g.game_id}].")
-            return
-
-        def current() -> list[int]:
-            gct = cheats.gct_path(lay, g.game_id)
-            return cheats.selected_in_gct(cf, gct.read_bytes()) if gct.is_file() else []
-
-        pre = await self.bg("Reading the saved cheats", current)
-        res = await self.app.push_screen_wait(CheatPicker(g.title, cf.cheats, [] if pre is FAILED else pre))
-        if res is None:
-            return
-        sel, values = res
-        saved = await self.bg("Saving cheats", lambda: cheats.build_gct(
-            lay, g.game_id, [cf.cheats[i] for i in sel], values))
-        if saved is FAILED:
-            return
-        self.reload()
-        if not sel:
-            self.app.notify(f"Cheats turned off for {g.title}")
-        elif g.is_wii:
-            await self.message("Cheats saved", f"{len(sel)} cheat(s) saved for {g.title}.\n\n"
-                               "In USB Loader GX, open the game's settings and set Ocarina to On.")
-        else:
-            await self.message("Cheats saved", f"{len(sel)} cheat(s) saved for {g.title}.\n\n"
-                               "USB Loader GX: turn on Cheats in the game's Nintendont settings. A GameCube "
-                               "channel uses them if you create it again (Games → Create channels).")
+    @on(DataTable.RowSelected, "#cheatlist")
+    def _open(self, ev: DataTable.RowSelected) -> None:
+        g = self._game(str(ev.row_key.value))
+        if g is not None:
+            self.action_choose(g)
 
     @work(exclusive=True, group="mods")
-    async def action_off(self) -> None:
-        lay = self.need_drive()
-        if lay is None:
-            return
-        from ...core import cheats
-        t = self.query_one("#cheatlist", MarkTable)
-        games = [g for g in (self._game(k) for k in t.selected_keys()) if g and g.game_id in self.cheats_on]
-        if not games or not await self.confirm("Turn cheats off", "Turn cheats off for:\n" +
-                                               titles([g.title for g in games]), yes="Turn off"):
-            return
-
-        def run() -> None:
-            for g in games:
-                cheats.gct_path(lay, g.game_id).unlink(missing_ok=True)
-
-        if await self.bg("Turning cheats off", run) is not FAILED:
-            t.clear_marks()
+    async def action_choose(self, g: G.Game) -> None:
+        if await choose_cheats(self, g):
             self.reload()
-
 
 
 class ModsPane(_Common):
