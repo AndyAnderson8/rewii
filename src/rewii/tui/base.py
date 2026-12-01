@@ -76,14 +76,13 @@ class Pane(Vertical):
     Pane .toolbar Select > SelectCurrent { border: none; height: 1; padding: 0 1; }
     Pane .toolbar Input { height: 1; border: none; width: 30; margin-right: 1; }
     Pane DataTable { height: 1fr; }
-    Pane .selcount { height: 1; color: $text-muted; }
+    Pane .selcount { height: 1; width: 1fr; color: $text-muted; content-align: right middle; }
     /* cards: the look of the non-list sections (Drive backup, Settings, Guides) */
     Pane .cards { height: auto; grid-size: 2; grid-gutter: 1 2; grid-rows: auto; }
     Pane .card { height: auto; border: round $primary; padding: 0 2 1 2; }
     Pane .card.-alt { border: round $secondary; }
     Pane .card .head { text-style: bold; color: $accent; margin: 1 0; }
     Pane .card .body { color: $text-muted; height: auto; margin-bottom: 1; }
-    Pane .card Button { width: 100%; }
     Pane Tabs { margin-bottom: 1; }
     """
 
@@ -156,7 +155,7 @@ class Pane(Vertical):
         except NoMatches:
             return
         n = len(t.selected_keys())
-        line.update(f"{n} selected" if n else "Tick items with the boxes (the top box ticks all)")
+        line.update(f"{n} selected" if n else "")
 
     @on(Button.Pressed)
     def _button_pressed(self, ev: Button.Pressed) -> None:

@@ -57,7 +57,7 @@ class SavesPane(Pane):
             yield Button("Export .gci", id="gci", disabled=True,
                          tooltip="Copy each GameCube save out of the ticked memory cards as a .gci file.")
             yield Input(placeholder="Filter…", id="filter")
-        yield Static("", id="drive-count", classes="selcount")
+            yield Static("", id="drive-count", classes="selcount")
         yield MarkTable(id="drive")
         yield Static("", id="summary", markup=False)
 

@@ -67,14 +67,14 @@ def finding_item(f: H.Finding, i: int) -> ListItem:
 
 class DrivePane(Pane):
     DEFAULT_CSS = """
-    DrivePane #drives { height: 10; }
+    DrivePane #drives { height: 1fr; min-height: 6; }
     DrivePane #findings { height: 1fr; border: round $primary-darken-2; }
     DrivePane #findings > ListItem { padding: 0 1; margin-bottom: 1; height: auto; }
     DrivePane #findings Horizontal { height: auto; }
     DrivePane #findings .icon { width: 2; }
     DrivePane #findings .text { width: 1fr; height: auto; }
     DrivePane #findings .fixbtn { height: 1; border: none; min-width: 16; margin-left: 2; }
-    DrivePane #checked { width: 1fr; padding: 0 1 0 0; content-align: left middle; height: 100%; }
+    DrivePane #checked { width: 1fr; height: auto; margin-top: 1; }
     """
 
     def __init__(self, **kw: Any) -> None:

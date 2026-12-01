@@ -151,7 +151,7 @@ class GamesPane(Pane):
             yield Button("Create channels", id="channel", disabled=True)
             yield Button("Delete", id="remove", disabled=True)
             yield Input(placeholder="Filter…", id="filter")
-        yield Static("", id="table-count", classes="selcount")
+            yield Static("", id="table-count", classes="selcount")
         yield MarkTable(id="table")
         yield Static("", id="summary", markup=False)
 

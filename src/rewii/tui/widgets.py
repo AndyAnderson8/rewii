@@ -279,7 +279,7 @@ class Options(ModalScreen[Optional[str]]):
     Options { align: center middle; }
     Options > Vertical { width: 76; max-width: 95%; height: auto; max-height: 95%; border: thick $primary; background: $surface; padding: 1 2; }
     Options #body { margin-bottom: 1; }
-    Options .opt { width: 100%; margin-bottom: 0; }
+    Options .opt { width: auto; margin-bottom: 0; }
     Options .why { color: $text-muted; margin: 0 0 1 2; }
     Options Horizontal { height: auto; align-horizontal: right; }
     """
@@ -804,12 +804,14 @@ class CheatPicker(ModalScreen[Optional[tuple[list[int], dict[int, dict[str, str]
     CheatPicker #btns Button { margin-left: 1; }
     """
 
-    def __init__(self, title: str, cheats: list, preselected: list[int]) -> None:
+    def __init__(self, title: str, cheats: list, preselected: list[int],
+                 values: dict[int, dict[str, str]] | None = None) -> None:
         super().__init__()
         self.t = title
         self.cheats = cheats
-        self.pre = set(preselected)
-        self._typed: dict[tuple[int, str], str] = {}     # (cheat index, placeholder) -> text
+        self.pre = set(preselected) | set(values or {})
+        self._typed: dict[tuple[int, str], str] = {       # (cheat index, placeholder) -> text
+            (i, letter): v for i, vals in (values or {}).items() for letter, v in vals.items()}
         self._shown: list[tuple[int, str]] = []
 
     @staticmethod

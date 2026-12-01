@@ -43,9 +43,9 @@ class HomebrewPane(Pane):
     def compose(self) -> ComposeResult:
         yield Label("Homebrew", classes="title")
         yield Static("Apps from the Open Shop Channel, installed into apps/ on the drive. They show up "
-                     "in the Homebrew Channel. ★ marks the apps ReWii recommends for every Wii (pick the "
-                     "'★ Recommended' category to see just those). Tick apps with the boxes, then use the "
-                     "buttons; double-click an app for its details. Nothing changes until you confirm.",
+                     "in the Homebrew Channel. The Recommended column shows the apps ReWii suggests for every "
+                     "Wii. Tick apps with the boxes, then use the buttons; double-click an app for its "
+                     "details. Nothing changes until you confirm.",
                      classes="hint")
         with Horizontal(classes="toolbar"):
             yield Button("Install", id="install", variant="primary", disabled=True)
@@ -56,12 +56,12 @@ class HomebrewPane(Pane):
         with Horizontal(classes="toolbar"):
             yield Input(placeholder="Search apps…", id="q")
             yield Select([("All categories", "")], value="", allow_blank=False, id="cat")
-        yield Static("", id="t-count", classes="selcount")
+            yield Static("", id="t-count", classes="selcount")
         yield MarkTable(id="t")
         yield Static("", id="summary", markup=False)
 
     def on_mount(self) -> None:
-        self.table.set_columns("★", "App", "Category", "Latest", "Installed", "Size", "By")
+        self.table.set_columns("App", "Recommended", "Category", "Latest", "Installed", "Size", "By")
 
     def button_actions(self) -> dict[str, Callable[[], Any]]:
         return {"install": self.action_install, "update": self.action_update,
@@ -109,7 +109,7 @@ class HomebrewPane(Pane):
             self._cats = cats
             sel = self.query_one("#cat", Select)
             with sel.prevent(Select.Changed):
-                sel.set_options([("All categories", ""), ("★ Recommended", REC)] + [(c.title(), c) for c in cats])
+                sel.set_options([("All categories", ""), ("Recommended apps", REC)] + [(c.title(), c) for c in cats])
                 if self.cat in cats or self.cat == REC:
                     sel.value = self.cat
                 else:
@@ -143,13 +143,13 @@ class HomebrewPane(Pane):
             ver = inst.version if inst else ""
             if a.slug in self.updates:
                 ver += "  (update)"
-            rows.append((a.slug, ["★" if a.slug in rec else "", a.name, a.category, a.version, ver or "-",
+            rows.append((a.slug, [a.name, "★ Yes" if a.slug in rec else "", a.category, a.version, ver or "-",
                                   human_size(a.file_size), a.author[:20]]))
         if self.only_installed:
             words = self.text.casefold().split()
             for k, i in self.installed.items():
                 if k.startswith("dir:") and all(w in i.display_name.casefold() for w in words):
-                    rows.append((k, ["", i.display_name, "(not from the shop)" if not i.nested else "(misplaced copy)",
+                    rows.append((k, [i.display_name, "", "(not from the shop)" if not i.nested else "(misplaced copy)",
                                      "", i.version or "?", "", i.coder[:20]]))
         self.table.fill(rows)
         n_up = len(self.updates)
