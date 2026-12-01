@@ -56,7 +56,9 @@ def draw() -> Image.Image:
 def main() -> None:
     icon = draw()
     icon.save(OUT / "icon.png", optimize=True)
-    icon.save(OUT / "icon.ico", sizes=[(n, n) for n in (16, 24, 32, 48, 64, 128, 256)])
+    # classic bitmaps, not PNG: Windows Explorer and the taskbar often show nothing for
+    # small PNG-compressed icon entries
+    icon.save(OUT / "icon.ico", sizes=[(n, n) for n in (16, 24, 32, 48, 64, 128, 256)], bitmap_format="bmp")
     print("wrote", OUT / "icon.png", "and", OUT / "icon.ico")
 
 

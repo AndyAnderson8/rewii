@@ -75,12 +75,16 @@ async def choose_cheats(pane: Pane, g: G.Game) -> bool:
         await pane.message("No cheats", f"No cheat codes are available for {g.title} [{g.game_id}].")
         return False
 
-    def current() -> list[int]:
+    def current() -> tuple[list[int], dict[int, dict[str, str]]]:
         gct = cheats.gct_path(lay, g.game_id)
-        return cheats.selected_in_gct(cf, gct.read_bytes()) if gct.is_file() else []
+        if not gct.is_file():
+            return [], {}
+        data = gct.read_bytes()
+        return cheats.selected_in_gct(cf, data), cheats.values_in_gct(cf, data)
 
     pre = await pane.bg("Reading the saved cheats", current)
-    res = await pane.app.push_screen_wait(CheatPicker(g.title, cf.cheats, [] if pre is FAILED else pre))
+    sel0, vals0 = ([], {}) if pre is FAILED else pre
+    res = await pane.app.push_screen_wait(CheatPicker(g.title, cf.cheats, sel0, vals0))
     if res is None:
         return False
     sel, values = res
@@ -143,7 +147,7 @@ class ModsPane(_Common):
         with Horizontal(classes="toolbar"):
             yield Button("Add a mod…", id="addmod", variant="primary")
             yield Button("Remove", id="rmmod", disabled=True)
-        yield Static("", id="modlist-count", classes="selcount")
+            yield Static("", id="modlist-count", classes="selcount")
         yield MarkTable(id="modlist")
         yield Static("", id="summary", markup=False)
 

@@ -12,6 +12,13 @@ while the version is 0.x, releases are marked as pre-releases.
 - ReWii has an icon (shown on the Windows app and in the README).
 
 ### Changed
+- One button style everywhere, dialogs included: plain one-line buttons, no tall boxes.
+- Settings is back to plain rows, with Save at the top like the other sections' buttons.
+- Every list starts right under its buttons; the number ticked is shown at the end of the
+  button row.
+- Homebrew has a "Recommended" column instead of an unexplained star.
+- The drive list is as tall as the drive check below it. Drive backup's two cards are the
+  same height.
 - Double-click a row (or press Enter) to open it: a game's details (with "Choose cheats…"
   and, when it has saves on the drive, "Show its saves"), an app's details, a game's
   cheats. The Details buttons are gone; a single click still only highlights.
@@ -117,6 +124,11 @@ while the version is 0.x, releases are marked as pre-releases.
   screen; a setting of "classic" becomes "cover art".
 
 ### Fixed
+- The Windows app's icon: it's now stored the classic way, so Explorer shows it on the
+  .exe. ReWii also names its window "ReWii" and gives the classic console window its icon
+  (Windows Terminal keeps its own icon for its tab and taskbar button).
+- Cheats that need a value (✎) showed up unticked when the cheat list was opened again, so
+  saving dropped them. They're now ticked, with the values they were saved with.
 - "Set up" left out the cIOS installer, saying the console type wasn't set, without ever
   asking for it. It now asks which console you have first (and remembers it);
   `rewii setup` asks for `--console`.
