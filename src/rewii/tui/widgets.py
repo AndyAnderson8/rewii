@@ -486,6 +486,14 @@ class JobBar(Horizontal):
         threading.Thread(target=work, daemon=True).start()
         return fut
 
+    def on_unmount(self) -> None:
+        """The app is closing with a job still running: stop it, and let whoever waits for
+        it carry on (as if cancelled) instead of waiting forever."""
+        if self.token is not None:
+            self.token.cancel()
+        if self._future is not None and not self._future.done():
+            self._future.set_result(Cancelled())
+
     def _finish(self, fut: "asyncio.Future[Any]", result: Any) -> None:
         self.remove_class("-running")
         if not fut.done():
