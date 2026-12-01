@@ -15,12 +15,13 @@ from ...core.progress import UNIT_STEPS, Cancelled, Reporter
 from ..base import FAILED, Pane, action, titles
 from rich.text import Text
 
-from ..widgets import CORE_STYLE, MarkTable, core_legend, human_size
+from ..widgets import CORE_STYLE, MarkTable, human_size
 
 CORE = "__core__"      # the "Core apps" category: the apps a ReWii drive uses (coloured in the list)
 
 
 class HomebrewPane(Pane):
+    NEEDS_DRIVE = "Apps are installed onto the drive."
     def __init__(self, **kw: Any) -> None:
         super().__init__(**kw)
         self.apps: list[osc.App] = []
@@ -50,12 +51,10 @@ class HomebrewPane(Pane):
             yield Select([("All categories", "")], value="", allow_blank=False, compact=True, id="cat")
             yield Static("", id="t-count", classes="selcount")
         yield MarkTable(id="t")
-        yield Static(core_legend("the apps a ReWii drive uses (the drive check says when one is missing)."),
-                     id="legend")
         yield Static("", id="summary", markup=False)
 
     def on_mount(self) -> None:
-        self.table.set_columns("App", "Category", "Latest", "Installed", "Size", "By")
+        self.table.set_columns("App", "Category", "Latest", "Installed", "Size", "By", sort=0)
 
     def button_actions(self) -> dict[str, Callable[[], Any]]:
         return {"install": self.action_install, "update": self.action_update,
@@ -147,7 +146,12 @@ class HomebrewPane(Pane):
                 if k.startswith("dir:") and all(w in i.display_name.casefold() for w in words):
                     rows.append((k, [i.display_name, "(not from the shop)" if not i.nested else "(misplaced copy)",
                                      "", i.version or "?", "", i.coder[:20]]))
-        self.table.fill(rows)
+        # core apps first, under their own heading; then the rest (sorted within each)
+        groups = {k: ("Core apps (required for a ReWii drive)" if k in core else "Apps not from the shop" if k.startswith("dir:") else "Other apps")
+                  for k, _cells in rows}
+        order = {"Core apps (required for a ReWii drive)": 0, "Other apps": 1, "Apps not from the shop": 2}
+        rows.sort(key=lambda r: order[groups[r[0]]])
+        self.table.fill(rows, groups=groups)
         n_up = len(self.updates)
         empty = (" · nothing installed yet - see 'Browse all apps'"
                  if self.only_installed and not self.installed else "")

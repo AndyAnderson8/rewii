@@ -393,3 +393,19 @@ def test_cached_zip_name_cannot_leave_the_cache_and_old_versions_go(tmp_path, ca
     gx.archive_hash = hashlib.md5(newer).hexdigest()
     second = osc.download_archive(gx)
     assert second != first and not first.exists() and [x.name for x in second.parent.iterdir()] == [second.name]
+
+
+def test_the_same_version_is_never_an_update(tmp_path):
+    """The shop repacks zips without a new release, and writes versions its own way: neither
+    may show an installed app as needing an update."""
+    from rewii.core.osc import InstalledApp
+    inst = InstalledApp("usbloader_gx", tmp_path, version="4.0 r1283", boot_file="boot.dol",
+                        slug="usbloader_gx", archive_hash="a" * 32)
+    shop = App("usbloader_gx", "USB Loader GX", version="r1283", archive_hash="b" * 32)
+    assert osc.update_available([inst], [shop]) == {}                        # repacked, same release
+    assert osc.update_available([inst], [App(**{**shop.__dict__, "version": "v4.0 R1283"})]) == {}
+    assert list(osc.update_available([inst], [App(**{**shop.__dict__, "version": "r1290"})])) == ["usbloader_gx"]
+    # no version on one side: the recorded zip hash decides
+    bare = InstalledApp("usbloader_gx", tmp_path, boot_file="boot.dol", slug="usbloader_gx", archive_hash="a" * 32)
+    assert list(osc.update_available([bare], [shop])) == ["usbloader_gx"]
+    assert osc.update_available([bare], [App(**{**shop.__dict__, "archive_hash": "A" * 32})]) == {}

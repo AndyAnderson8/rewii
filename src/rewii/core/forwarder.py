@@ -5,8 +5,8 @@ The channel is self-contained: it carries its own copy of Configurable USB Loade
 When the channel is opened it boots straight into the game from the USB drive.
 It needs no loader installed on the drive, only a cIOS (d2x, slot 249).
 
-Launch screen styles (Settings.forwarder_style):
-  * ``cover``   - the game's cover art is shown while the game loads
+Loading screen styles (Settings.forwarder_style):
+  * ``cover``   - a loading screen with the cover art and the title (see splash_png)
                   (CFG's built-in splash image is replaced with the cover)
   * ``black``   - a plain black screen until the game starts
                   (``intro=0`` is passed to CFG through the DOL's argv area)
@@ -206,26 +206,120 @@ def blank_backgrounds(dol: bytearray, splash: int) -> int:
     return n
 
 
-def splash_png(cover_png: bytes | None, budget: int = _SPLASH_LEN) -> bytes:
-    """Compose a 640x480 PNG (cover centred on black) that fits in ``budget`` bytes."""
+SPLASH_BG = (16, 20, 26)            # the screen's background: near-black, a little blue
+#: The cover's height on the loading screen (of 480). The image must fit the loader's 32 KB
+#: slot: at this size every cover tried (busy ones like Super Smash Bros. Brawl too) fits
+#: with 64 or more colours, so all channels get the same size.
+SPLASH_COVER_HEIGHT = 300
+SPLASH_TEXT = (236, 238, 242)
+SPLASH_DIM = (140, 148, 160)
+SPLASH_LINE = (60, 68, 80)
+
+
+def _font(size: int):
+    """Pillow's built-in scalable font (no font file to ship); its tiny bitmap font if
+    FreeType isn't there."""
+    from PIL import ImageFont
+    try:
+        return ImageFont.load_default(size=size)
+    except (OSError, TypeError, AttributeError):
+        return ImageFont.load_default()
+
+
+def _wrap(draw, text: str, font, width: int, max_lines: int) -> list[str]:
+    """``text`` broken into lines no wider than ``width`` px; the last one cut with "…"."""
+    lines: list[str] = []
+    for word in text.split():
+        if lines and draw.textlength(f"{lines[-1]} {word}", font=font) <= width:
+            lines[-1] += f" {word}"
+        else:
+            lines.append(word)
+    if len(lines) > max_lines:
+        lines = lines[:max_lines]
+        while lines[-1] and draw.textlength(lines[-1] + "…", font=font) > width:
+            lines[-1] = lines[-1][:-1]
+        lines[-1] = lines[-1].rstrip() + "…"
+    return lines
+
+
+def _quantize(canvas, cover_area, colors: int, bg: tuple[int, int, int]):
+    """``canvas`` with a palette of the cover's own ``colors`` colours ("max coverage" keeps
+    its real colours) plus exact shades for the background and the text, so neither ever
+    picks up a tint from the cover."""
     from PIL import Image
+    fixed: list[tuple[int, int, int]] = [bg]
+    for ink in (SPLASH_TEXT, SPLASH_DIM, SPLASH_LINE):     # the text's anti-aliased edges too
+        fixed += [tuple(round(b + (i - b) * k / 7) for b, i in zip(bg, ink)) for k in range(1, 8)]  # type: ignore[misc]
+    pal: list[int] = []
+    if cover_area is not None:
+        cover = canvas.crop(cover_area).quantize(colors=min(colors, 256 - len(fixed)),
+                                                 method=Image.Quantize.MAXCOVERAGE, dither=Image.Dither.NONE)
+        pal = (cover.getpalette() or [])[:3 * len(cover.getcolors(256) or [])]
+    for c in fixed:
+        pal += list(c)
+    pal_img = Image.new("P", (1, 1))
+    pal_img.putpalette(pal + [0] * (768 - len(pal)))
+    return canvas.quantize(palette=pal_img, dither=Image.Dither.NONE)
+
+
+def splash_png(cover_png: bytes | None, budget: int = _SPLASH_LEN, *, title: str = "",
+               details: str = "") -> bytes:
+    """The "cover" loading screen: a 640x480 PNG that fits in ``budget`` bytes - the fixed
+    slot the loader keeps for its start-up image (about 32 KB).
+
+    Laid out like a game's loading screen: the cover art on the left; the game's title,
+    ``details`` (publisher and year) and "Loading…" on the right. It is a still picture -
+    the loader shows it while it starts the game - so it has no progress bar that could
+    only ever look stuck. Without a title, the cover is shown on its own, centred.
+
+    Every cover gets the same size (:data:`SPLASH_COVER_HEIGHT`), so all channels look alike. "Max coverage" palettes keep the cover's real colours
+    (the old median-cut palette crushed covers to a few washed-out shades)."""
+    from PIL import Image, ImageDraw
+
+    cover = Image.open(io.BytesIO(cover_png)).convert("RGBA") if cover_png else None
+    title = " ".join(title.split())
 
     def render(height: int, colors: int) -> bytes:
-        canvas = Image.new("RGB", (640, 480), (0, 0, 0))
-        if cover_png:
-            img = Image.open(io.BytesIO(cover_png)).convert("RGBA")
-            scale = height / img.height
-            img = img.resize((max(1, int(img.width * scale)), height), Image.Resampling.LANCZOS)
-            bg = Image.new("RGBA", img.size, (0, 0, 0, 255))
+        canvas = Image.new("RGB", (640, 480), SPLASH_BG if title else (0, 0, 0))
+        text_x, top, bottom = 48, 480 // 2 - 160, 480 // 2 + 160     # the text's band without a cover
+        cover_area: tuple[int, int, int, int] | None = None
+        if cover is not None:
+            img = cover.resize((max(1, int(cover.width * height / cover.height)), height), Image.Resampling.LANCZOS)
+            back = SPLASH_BG if title else (0, 0, 0)
+            bg = Image.new("RGBA", img.size, (*back, 255))
             img = Image.alpha_composite(bg, img).convert("RGB")
-            canvas.paste(img, ((640 - img.width) // 2, (480 - img.height) // 2))
-        q = canvas.quantize(colors=colors, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+            x = 48 if title else (640 - img.width) // 2
+            canvas.paste(img, (x, (480 - img.height) // 2))
+            text_x = x + img.width + 36
+            top, bottom = (480 - img.height) // 2, (480 - img.height) // 2 + img.height
+            cover_area = (x, top, x + img.width, bottom)
+        if title:
+            draw = ImageDraw.Draw(canvas)
+            width = 640 - 40 - text_x
+            big, small = _font(30), _font(18)
+            lines = _wrap(draw, title, big, width, 4)
+            y = top - 4                     # the title starts level with the top of the cover
+            for line in lines:
+                draw.text((text_x, y), line, font=big, fill=SPLASH_TEXT)
+                y += 38
+            if details:
+                draw.text((text_x, y + 4), _wrap(draw, details, small, width, 1)[0], font=small, fill=SPLASH_DIM)
+            # "Loading…" on the line that ends level with the bottom of the cover
+            draw.text((text_x, bottom - 26), "Loading…", font=small, fill=SPLASH_DIM)
+            draw.line([(text_x, bottom - 1), (640 - 40, bottom - 1)], fill=SPLASH_LINE, width=2)
+        q = _quantize(canvas, cover_area, colors, SPLASH_BG if title else (0, 0, 0))
         buf = io.BytesIO()
         q.save(buf, "PNG", optimize=True)
         return buf.getvalue()
 
-    for height in (440, 400, 360, 320, 280, 240, 200):
-        for colors in (128, 64, 32, 16):
+    # one size for every game, so all channels look alike: fewer colours before a smaller cover
+    size = SPLASH_COVER_HEIGHT if title else 440
+    for colors in (234, 128, 64, 32):                # 234 + the text's 22 shades = a full palette
+        data = render(size, colors)
+        if len(data) <= budget:
+            return data
+    for height in (size - 40, size - 80, 200, 160, 120):     # noise-like art: whatever still fits
+        for colors in (16, 8, 4):
             data = render(height, colors)
             if len(data) <= budget:
                 return data
@@ -233,14 +327,14 @@ def splash_png(cover_png: bytes | None, budget: int = _SPLASH_LEN) -> bytes:
 
 
 def build_loader_dol(game_id: str, fat: bool = True, style: str = "cover",
-                     cover_png: bytes | None = None) -> bytes:
+                     cover_png: bytes | None = None, title: str = "", details: str = "") -> bytes:
     if style not in STYLES:
         raise ForwarderError(f"style must be one of {STYLES}")
     dol = bytearray(asset("ConfUsbLoaderFat.dol" if fat else "ConfUsbLoader.dol"))
     patch_game_id(dol, game_id)
     if style == "cover":
         o = _find_splash(dol)
-        png = splash_png(cover_png)
+        png = splash_png(cover_png, title=title, details=details)
         dol[o:o + _SPLASH_LEN] = png + bytes(_SPLASH_LEN - len(png))
         blank_backgrounds(dol, o)
     elif style == "black":
@@ -361,7 +455,7 @@ def save_channel(wad: bytes, out_dir: Path, title: str, channel_id: str, game_id
 
 def make_channel(game_path: Path, out_dir: Path, *, style: str = "cover", fat: bool = True,
                  cover_png: bytes | None = None,
-                 title: str | None = None, cert_chain: bytes,
+                 title: str | None = None, details: str = "", cert_chain: bytes,
                  channel_id: str | None = None) -> ChannelInfo:
     """Build a channel WAD for a Wii game image (WBFS/ISO/CISO).
 
@@ -388,7 +482,7 @@ def make_channel(game_path: Path, out_dir: Path, *, style: str = "cover", fat: b
                 raise ForwarderError(f"could not read the game's banner: {e}") from e
     except DiscError as e:
         raise ForwarderError(f"{Path(game_path).name} can't be read: {e}") from e
-    dol = build_loader_dol(gid, fat=fat, style=style, cover_png=cover_png)
+    dol = build_loader_dol(gid, fat=fat, style=style, cover_png=cover_png, title=title, details=details)
     chan = channel_id or default_channel_id(gid)
     wad = build_wad(banner, dol, gid, cert_chain=cert_chain, channel_id=chan)
     out = save_channel(wad, out_dir, title, chan, gid)

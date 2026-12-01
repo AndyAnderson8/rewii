@@ -51,6 +51,11 @@ def make_app(tmp_path: Path, drive: bool = True, **settings) -> ReWiiApp:
     return ReWiiApp(settings=s, drive=(tmp_path / "drive") if drive else None)
 
 
+def items(table) -> list[str]:
+    """The row keys of a list, without its group headings."""
+    return [k for k in table.row_keys() if not table.is_heading(k)]
+
+
 async def settle(pilot, n: int = 4) -> None:
     """Let workers/threads make progress, then wait for the screen to catch up (once)."""
     for _ in range(n):
@@ -90,7 +95,7 @@ async def open_games(pilot, tmp_path, n_rows: int):
     app = pilot.app
     app.action_section("games")
     pane = app.pane("games")
-    await until(pilot, lambda: pane.table.row_count == n_rows, f"{n_rows} game rows")
+    await until(pilot, lambda: len(items(pane.table)) == n_rows, f"{n_rows} game rows")
     await settle(pilot)
     return pane
 
@@ -111,7 +116,7 @@ async def test_ticked_rows_hidden_by_the_filter_are_not_acted_on(tmp_path):
         assert "2 selected" in str(pane.query_one("#table-count", Static).render())
         pane.query_one("#filter", Input).value = "gamma"
         await settle(pilot)
-        assert pane.table.row_count == 1
+        assert len(items(pane.table)) == 1
         assert pane.table.marked == set() and pane._selected() == []   # only ticks count
         assert pane.query_one("#remove", Button).disabled
         pane.table.toggle_all()                                          # the header checkbox
@@ -490,7 +495,7 @@ async def test_mods_are_listed_and_removed(tmp_path, monkeypatch):
     async with app.run_test(size=SIZE) as pilot:
         app.action_section("mods")                                # mods have their own section
         mods = app.pane("mods")
-        await until(pilot, lambda: mods.query_one("#modlist").row_count == 1, "the mod")
+        await until(pilot, lambda: len(items(mods.query_one("#modlist"))) == 1, "the mod")
         assert mods.query_one("#rmmod", Button).disabled
         mods.query_one("#modlist").toggle("MyMod")
         await settle(pilot)
@@ -685,7 +690,7 @@ async def test_drive_backup_goes_to_a_chosen_folder_and_comes_back(tmp_path):
         app.action_section("backups")
         await settle(pilot)
         pane = app.pane("backups")
-        assert {b.id for b in pane.query(Button)} == {"snap", "restore"}     # nothing else
+        assert {b.id for b in pane.query(Button)} - {"nodrive-go"} == {"snap", "restore"}     # nothing else
         pane.query_one("#snap", Button).press()
         (await dialog(pilot, Wd.Choice)).query_one("#a", Button).press()     # without games
         (await dialog(pilot, Wd.PickPath)).dismiss([elsewhere])
@@ -759,7 +764,7 @@ async def test_homebrew_tabs_and_install_always_asks_first(tmp_path, monkeypatch
         pane.updates = {"hbapp": shop[0]}
         pane.query_one("#show", Tabs).active = "inst"
         await settle(pilot)
-        assert pane.only_installed and pane.table.row_keys() == ["hbapp"]
+        assert pane.only_installed and items(pane.table) == ["hbapp"]
         pane.table.toggle("hbapp")
         await settle(pilot)
         assert not pane.query_one("#update", Button).disabled and not pane.query_one("#remove", Button).disabled
@@ -825,7 +830,7 @@ async def test_saves_are_backed_up_to_a_chosen_folder_and_restored_from_it(tmp_p
     async with app.run_test(size=SIZE) as pilot:
         app.action_section("saves")
         pane = app.pane("saves")
-        await until(pilot, lambda: pane.table.row_count == 1, "the save")
+        await until(pilot, lambda: len(items(pane.table)) == 1, "the save")
         assert not pane.query("#all") and not pane.query("#pc") and pane.query_one("#backup", Button).disabled
         pane.table.toggle(str(raw))                    # rows are keyed by the save's path
         await settle(pilot)
@@ -871,21 +876,21 @@ async def test_use_drive_offers_formatting_and_set_up(tmp_path, monkeypatch):
     async with app.run_test(size=SIZE) as pilot:
         app.action_section("drive")
         pane = app.pane("drive")
-        await until(pilot, lambda: pane.query_one("#drives").row_count == 3, "the drive list")
+        await until(pilot, lambda: len(items(pane.query_one("#drives"))) == 3, "the drive list")
         assert {b.id for b in pane.query(Button)} >= {"use", "rescan"}
         assert not pane.query("#folder") and not pane.query("#setup") and not pane.query("#format")
         t = pane.query_one("#drives")
-        t.move_cursor(row=2)                                              # unformatted
+        t.move_cursor(row=t.row_keys().index("raw"))                     # unformatted
         pane.query_one("#use", Button).press()
         (await dialog(pilot, Wd.Confirm)).query_one("#yes", Button).press()
         await until(pilot, lambda: formatted == ["raw"], "the format to start")
         await closed(pilot)
-        t.move_cursor(row=1)                                              # NTFS: format, or use as is
+        t.move_cursor(row=t.row_keys().index("ntfs"))                    # NTFS: format, or use as is
         pane.query_one("#use", Button).press()
         (await dialog(pilot, Wd.Choice)).query_one("#cancel", Button).press()
         await closed(pilot)
         assert formatted == ["raw"] and app.drive_layout is None
-        t.move_cursor(row=0)                                              # FAT32, no apps yet
+        t.move_cursor(row=t.row_keys().index("fat"))                     # FAT32, no apps yet
         pane.query_one("#use", Button).press()
         ask = await dialog(pilot, Wd.Confirm)
         assert "Set up" in ask.t
@@ -901,11 +906,12 @@ async def test_only_the_checkbox_ticks_a_row(tmp_path):
     async with app.run_test(size=SIZE) as pilot:
         pane = await open_games(pilot, tmp_path, 2)
         t = pane.table
-        await pilot.click(t, offset=(20, 2))              # on the second row's title: just highlights
+        # row 0 is the "Wii games" heading
+        await pilot.click(t, offset=(20, 3))              # on the second game's title: just highlights
         await settle(pilot)
         assert len(app.screen_stack) == 1                 # nothing pops up
         assert t.marked == set() and t.current_key() == "RBBE01:0"
-        await pilot.click(t, offset=(1, 1))               # the first row's checkbox
+        await pilot.click(t, offset=(1, 2))               # the first game's checkbox
         await settle(pilot)
         assert t.marked == {"RAAE01:0"}
         await pilot.click(t, offset=(1, 0))               # the header checkbox: all
@@ -953,8 +959,8 @@ async def test_cheats_and_mods_lists_the_drive_games_and_opens_their_cheats(tmp_
         app.action_section("cheats")
         pane = app.pane("cheats")
         t = pane.query_one("#cheatlist", Wd.MarkTable)
-        await until(pilot, lambda: t.row_count == 1, "the game")
-        assert not pane.query(Button) and t._mark_col is None        # no checkboxes, no buttons
+        await until(pilot, lambda: len(items(t)) == 1, "the game")
+        assert not [b for b in pane.query(Button) if b.id != "nodrive-go"] and t._mark_col is None   # no checkboxes, no buttons
         assert "Off" in str(t.get_row_at(0))
         await settle(pilot, 10)
         await pilot.click(t, offset=(10, 1), times=2)                # double-click: its cheats
@@ -978,7 +984,7 @@ async def test_added_games_are_checked_for_damage_and_flagged(tmp_path, monkeypa
         msg = await dialog(pilot, Wd.Message)
         assert "DAMAGED" in msg.body and "3 damaged clusters" in msg.body
         msg.query_one("#ok", Button).press()
-        await until(pilot, lambda: pane.table.row_count == 1, "the game in the list")
+        await until(pilot, lambda: len(items(pane.table)) == 1, "the game in the list")
         await until(pilot, lambda: "damaged" in pane._status(next(iter(pane.rows.values()))), "the flag")
     # remembered on the drive, until the file changes
     lay_games = G.scan_drive(app.drive_layout)
@@ -995,10 +1001,10 @@ async def test_double_click_opens_a_game_with_links_to_cheats_and_saves(tmp_path
     async with app.run_test(size=SIZE) as pilot:
         pane = await open_games(pilot, tmp_path, 1)
         assert not pane.query("#details")
-        await pilot.click(pane.table, offset=(20, 1))                 # one click: nothing opens
+        await pilot.click(pane.table, offset=(20, 2))                 # one click: nothing opens
         await settle(pilot)
         assert len(app.screen_stack) == 1
-        await pilot.click(pane.table, offset=(20, 1), times=2)        # double-click: details
+        await pilot.click(pane.table, offset=(20, 2), times=2)        # double-click: details
         box = await dialog(pilot, Wd.Details)
         assert "RAAE01" in box.body and [a[0] for a in box.actions] == ["cheats", "saves"]
         # one row of buttons for this game, Close last; no explanation lines between them
@@ -1035,7 +1041,7 @@ async def test_cancelling_an_add_keeps_what_was_added_and_says_so(tmp_path, monk
         msg = await dialog(pilot, Wd.Message)
         assert "Added 1 of 3" in msg.body and "b.iso" in msg.body and "1 more" in msg.body
         msg.query_one("#ok", Button).press()
-        await until(pilot, lambda: pane.table.row_count == 1, "the added game")
+        await until(pilot, lambda: len(items(pane.table)) == 1, "the added game")
         # adding it again: skipped up front, and said so
         monkeypatch.setattr(G, "install_game", real)
         await until(pilot, lambda: not app.job_bar.busy, "the cover job")
@@ -1080,7 +1086,7 @@ async def test_a_second_action_never_cancels_the_copy_that_is_running(tmp_path, 
         await closed(pilot)
         assert app.job_bar.busy and pane.working("games-act")  # ...and the add is still being waited for
         gate.set()
-        await until(pilot, lambda: pane.table.row_count == 2, "the new game in the list")
+        await until(pilot, lambda: len(items(pane.table)) == 2, "the new game in the list")
         await until(pilot, lambda: any("Added 1 game" in n.message for n in app._notifications), "the report")
         await _dismiss_all(app)
     assert app.return_code in (None, 0)
@@ -1143,7 +1149,7 @@ async def test_a_slow_scan_of_the_old_drive_does_not_overwrite_the_new_list(tmp_
         await settle(pilot)
         app.set_drive(other)
         pane.reload()
-        await until(pilot, lambda: pane.table.row_count == 1, "the new drive's game")
+        await until(pilot, lambda: len(items(pane.table)) == 1, "the new drive's game")
         assert [r.title for r in pane.rows.values()] == ["Beta"]
         gate.set()                                              # now the old scan finishes...
         await settle(pilot, 20)
@@ -1271,13 +1277,16 @@ async def test_clicking_a_header_sorts_and_clicking_again_reverses(tmp_path):
         pane = await open_games(pilot, tmp_path, 3)
         t = pane.table
         x = sum(c.get_render_width(t) for c in list(t.columns.values())[:2]) - 2   # inside "Title"
-        titles = lambda: [pane.rows[k].title for k in t.row_keys()]
-        await pilot.click(t, offset=(x, 0))
-        await settle(pilot)
+        titles = lambda: [pane.rows[k].title for k in items(t)]
+        # sorted by title from the start
         assert titles() == ["Alpha", "Beta", "Gamma"] and "▲" in str(list(t.columns.values())[1].label)
         await pilot.click(t, offset=(x, 0))
         await settle(pilot)
         assert titles() == ["Gamma", "Beta", "Alpha"] and "▼" in str(list(t.columns.values())[1].label)
+        assert t.row_keys()[0] == t.GROUP_PREFIX + "0"                  # the heading stays on top
+        await pilot.click(t, offset=(x, 0))
+        await settle(pilot)
+        assert titles() == ["Alpha", "Beta", "Gamma"] and "▲" in str(list(t.columns.values())[1].label)
 
 
 async def test_drive_check_is_about_the_highlighted_drive_and_says_which(tmp_path, monkeypatch):
@@ -1295,14 +1304,14 @@ async def test_drive_check_is_about_the_highlighted_drive_and_says_which(tmp_pat
         app.action_section("drive")
         pane = app.pane("drive")
         t = pane.query_one("#drives", Wd.MarkTable)
-        await until(pilot, lambda: t.row_count == 3, "the drives")
+        await until(pilot, lambda: len(items(t)) == 3, "the drives")
         checked = lambda: str(pane.query_one("#checked", Label).render())
         await until(pilot, lambda: "In Use Stick" in checked(), "the check of the drive in use")
         assert "the drive in use" in checked()
-        t.move_cursor(row=1)
+        t.move_cursor(row=t.row_keys().index("dc"))
         await until(pilot, lambda: "Other Stick" in checked() and "not in use" in checked(), "the other drive's check")
         assert pane.checked is drives[1]
-        t.move_cursor(row=2)                                   # can't be opened: only its format is judged
+        t.move_cursor(row=t.row_keys().index("dd"))                       # can't be opened: only its format is judged
         await until(pilot, lambda: "Closed Stick" in checked(), "the closed drive's check")
         await settle(pilot)
         assert {f.id for f in pane.findings} >= {"fs_exfat", "not_open"}
@@ -1374,3 +1383,28 @@ async def test_a_late_sidebar_highlight_never_switches_back(tmp_path):
         lv.post_message(ListView.Highlighted(lv, lv.children[0]))      # the stale one
         await settle(pilot)
         assert app.query_one(ContentSwitcher).current == "games"
+
+
+
+async def test_sections_that_need_a_drive_say_so_until_one_is_chosen(tmp_path):
+    from textual.widgets import ListItem
+    app = make_app(tmp_path, drive=False)
+    async with app.run_test(size=SIZE) as pilot:
+        for key in ("games", "saves", "cheats", "mods", "homebrew", "backups"):
+            app.action_section(key)
+            await settle(pilot)
+            pane = app.pane(key)
+            panel = pane.query_one(Wd.NoDrive)
+            assert panel.display, key
+            assert not [w for w in pane.children[1:] if w is not panel and w.display], key   # only the title stays
+            assert app.query_one(f"#nav-{key}", ListItem).has_class("-nodrive")
+        assert not app.query_one("#nav-guides", ListItem).has_class("-nodrive")
+        app.pane("games").query_one("#nodrive-go", Button).press()
+        await settle(pilot)
+        from textual.widgets import ContentSwitcher
+        assert app.query_one(ContentSwitcher).current == "drive"
+        app.set_drive(tmp_path / "drive")                         # a drive is chosen
+        await settle(pilot)
+        pane = app.pane("games")
+        assert not pane.query_one(Wd.NoDrive).display and pane.query_one("#table").display
+        assert not app.query_one("#nav-games", ListItem).has_class("-nodrive")

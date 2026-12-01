@@ -78,16 +78,28 @@ class MarkTable(DataTable):
         self.boxless: set[str] = set()      # rows without a checkbox (e.g. folders in a picker)
         self._sort: tuple[Any, bool] | None = None   # (column key, descending) - header clicks
         self._labels: dict[Any, str] = {}
+        self._col_index: dict[Any, int] = {}
+        self._rows: list[tuple[str, list[Any]]] = []
+        self._groups: dict[str, str] = {}
 
-    def set_columns(self, *labels: str, checkboxes: bool = True) -> None:
+    def set_columns(self, *labels: str, checkboxes: bool = True, sort: int | None = None) -> None:
+        """The columns (after the checkbox one, unless ``checkboxes`` is False). ``sort`` is
+        the index of the column the list is sorted by at first (shown with ▲); None keeps
+        the order the rows are given in until a header is clicked."""
+        # two spare characters in every header: the sort arrow always has room to show
+        padded = [f"{label}  " for label in labels]
         if checkboxes:
-            keys = self.add_columns(UNCHECKED, *labels)
+            keys = self.add_columns(UNCHECKED, *padded)
             self._mark_col = keys[0]
             keys = keys[1:]
         else:
             self._mark_col = None
-            keys = self.add_columns(*labels)
+            keys = self.add_columns(*padded)
         self._labels = dict(zip(keys, labels))
+        self._col_index = {k: i for i, k in enumerate(keys)}
+        if sort is not None:
+            self._sort = (keys[sort], False)
+            self._show_arrows()
 
     def row_keys(self) -> list[str]:
         return [str(r.key.value) for r in self.ordered_rows]
@@ -95,29 +107,72 @@ class MarkTable(DataTable):
     def current_key(self) -> Optional[str]:
         return cursor_key(self)
 
-    def fill(self, rows: Iterable[tuple[str, Sequence[Any]]], boxless: Iterable[str] = ()) -> None:
+    def fill(self, rows: Iterable[tuple[str, Sequence[Any]]], boxless: Iterable[str] = (),
+             groups: Optional[dict[str, str]] = None) -> None:
         """Replace the rows with ``(key, cells)`` pairs, keeping the highlight on the
         same row where possible. Ticks on rows that are no longer shown are dropped.
-        Rows in ``boxless`` get no checkbox and can't be ticked."""
-        keep, keep_row = self.current_key(), self.cursor_row
-        self.boxless = set(boxless)
-        self.clear()
-        keys: list[str] = []
+        Rows in ``boxless`` get no checkbox and can't be ticked.
+
+        ``groups`` (row key -> group name) shows the rows under a heading per group, in the
+        order the groups first appear; sorting then sorts within each group."""
+        self._rows = []
+        seen: set[str] = set()
         for key, cells in rows:
-            if key in keys:
-                continue       # never crash on a repeated key
-            keys.append(key)
+            if key not in seen:               # never crash on a repeated key
+                seen.add(key)
+                self._rows.append((key, list(cells)))
+        self._groups = dict(groups or {})
+        self.boxless = set(boxless)
+        self.marked &= seen - self.boxless
+        self._show_rows()
+
+    GROUP_PREFIX = "\x00group:"
+
+    def is_heading(self, key: Optional[str]) -> bool:
+        return bool(key) and str(key).startswith(self.GROUP_PREFIX)
+
+    def _ordered(self) -> list[tuple[str, list[Any]]]:
+        """The rows in display order: sorted by the chosen column (ties keep the order they
+        were given in), then gathered under their group headings."""
+        rows = list(self._rows)
+        if self._sort is not None and self._sort[0] in self._col_index:
+            col, desc = self._sort
+            i = self._col_index[col]
+            rows.sort(key=lambda r: self._sort_value(r[1][i] if i < len(r[1]) else ""), reverse=desc)
+        if not self._groups:
+            return rows
+        order: list[str] = []
+        for key, _cells in self._rows:            # groups in the order they were given
+            g = self._groups.get(key, "")
+            if g not in order:
+                order.append(g)
+        out: list[tuple[str, list[Any]]] = []
+        width = len(self._labels)
+        for n, g in enumerate(order):
+            members = [r for r in rows if self._groups.get(r[0], "") == g]
+            if g:
+                out.append((f"{self.GROUP_PREFIX}{n}", [Text(f"{g} ({len(members)})", style="bold")]
+                            + [""] * (width - 1)))
+            out += members
+        return out
+
+    def _show_rows(self) -> None:
+        keep, keep_row = self.current_key(), self.cursor_row
+        self.clear()
+        for key, cells in self._ordered():
+            heading = self.is_heading(key)
             if self._mark_col is None:
                 self.add_row(*cells, key=key)
             else:
-                box = "" if key in self.boxless else CHECKED if key in self.marked else UNCHECKED
+                box = "" if heading or key in self.boxless else CHECKED if key in self.marked else UNCHECKED
                 self.add_row(box, *cells, key=key)
-        self.marked -= self.boxless
-        self._apply_sort()
-        self.marked &= set(keys)
-        if keys:
-            shown = self.row_keys()            # after sorting: not the order the rows came in
-            self.move_cursor(row=shown.index(keep) if keep in shown else min(keep_row, len(shown) - 1))
+        self.boxless |= {k for k in self.row_keys() if self.is_heading(k)}
+        shown = self.row_keys()
+        if shown:
+            row = shown.index(keep) if keep in shown else min(keep_row, len(shown) - 1)
+            if self.is_heading(shown[row]) and row + 1 < len(shown):
+                row += 1                          # land on a row, not on a heading
+            self.move_cursor(row=row)
         self._marks_changed()
 
     def selected_keys(self) -> list[str]:
@@ -173,20 +228,19 @@ class MarkTable(DataTable):
         except ValueError:
             return (1, text.casefold())
 
-    def _apply_sort(self) -> None:
-        if self._sort is None or self._sort[0] not in self.columns or not self.row_count:
-            return
-        col, desc = self._sort
-        self.sort(col, key=self._sort_value, reverse=desc)
+    def _show_arrows(self) -> None:
+        for key, label in self._labels.items():
+            if key in self.columns:
+                arrow = ("▼" if self._sort[1] else "▲") if self._sort and key == self._sort[0] else " "
+                self.columns[key].label = Text(f"{label} {arrow}")
 
     def sort_by(self, col: Any) -> None:
         """Sort by this column; again to reverse it. The header shows ▲/▼."""
         desc = bool(self._sort and self._sort[0] == col and not self._sort[1])
         self._sort = (col, desc)
-        for key, label in self._labels.items():
-            if key in self.columns:
-                self.columns[key].label = Text(label + ((" ▼" if desc else " ▲") if key == col else ""))
-        self._apply_sort()
+        self._show_arrows()
+        if getattr(self, "_rows", None) is not None:
+            self._show_rows()
         self.refresh()
 
     @on(DataTable.HeaderSelected)
@@ -360,6 +414,26 @@ class Options(Dialog[str]):
         self.dismiss(self.options[int(bid[3:])][0] if bid.startswith("opt") else None)
 
 
+class NoDrive(Vertical):
+    """What a section that works on the Wii's drive shows while no drive is chosen: why
+    it's empty and the one button that fixes that."""
+
+    DEFAULT_CSS = """
+    NoDrive { height: auto; border: round $warning; padding: 1 2; margin-top: 1; display: none; }
+    NoDrive .head { text-style: bold; margin-bottom: 1; }
+    NoDrive Static { color: $text-muted; margin-bottom: 1; }
+    """
+
+    def __init__(self, what: str) -> None:
+        super().__init__(id="nodrive")
+        self.what = what
+
+    def compose(self) -> ComposeResult:
+        yield Label("No Wii drive chosen yet", classes="head")
+        yield Static(f"{self.what} Choose the Wii's USB drive first.", markup=False)
+        yield Button("Choose drive", id="nodrive-go", variant="primary")
+
+
 class Details(Dialog[str]):
     """What ReWii knows about one item (a game, an app, a WAD), with buttons for what can be
     done to *that* item in one row at the bottom - the way a file's Properties window works.
@@ -402,7 +476,7 @@ CORE_STYLE = "bold cyan"
 
 
 def core_legend(text: str) -> Text:
-    return Text.assemble(("■ Core", CORE_STYLE), f" - {text}")
+    return Text.assemble(("■ Core", CORE_STYLE), f"  {text[:1].upper()}{text[1:]}")
 
 
 class Checklist(Dialog[list[str]]):

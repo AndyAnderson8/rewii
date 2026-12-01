@@ -45,7 +45,7 @@ async def choose_apps(pane: Pane, layout: DriveLayout, title: str, intro: str, y
         # tick what's missing from the core set; what's there already is updated only if ticked
         items.append((x.slug, [Text(x.title, style=style), Text(x.why), status], why, x.essential and not on))
     body = f"{intro}\nFor: {console_label(ct)} (change in Settings)."
-    legend = core_legend("the apps a ReWii drive uses. Missing ones are ticked; untick any you don't want.")
+    legend = core_legend("required for a ReWii drive. Missing ones are ticked.")
     while True:
         picked = await pane.checklist(title, body, items, yes=yes, columns=("App", "What it's for", "Status"),
                                       legend=legend)

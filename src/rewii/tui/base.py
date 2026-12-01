@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional, TypeVar
 from collections.abc import Callable, Sequence
 
-from textual import on, work
+from textual import events, on, work
 from textual.containers import Vertical
 from textual.css.query import NoMatches
 from textual.widgets import Button, DataTable, Static
@@ -20,7 +20,7 @@ from ..core.fileops import explain_os_error
 from ..core.findings import Severity
 from ..core.layout import DriveLayout
 from ..core.progress import Cancelled
-from .widgets import Checklist, Choice, Confirm, Details, JobFailed, MarkTable, Message, Options, PickPath
+from .widgets import Checklist, Choice, Confirm, Details, JobFailed, MarkTable, Message, NoDrive, Options, PickPath
 
 if TYPE_CHECKING:
     from .app import ReWiiApp
@@ -107,7 +107,13 @@ def titles(names: Sequence[str], limit: int = 25) -> str:
 
 
 class Pane(Vertical):
-    """A section of the app. Subclasses implement ``reload()``."""
+    """A section of the app. Subclasses implement ``reload()``.
+
+    A section that works on the Wii's drive sets ``NEEDS_DRIVE`` to what it shows there
+    ("Games on the drive..."): while no drive is chosen it shows that and a "Choose drive"
+    button instead of its lists and buttons (see :meth:`show_drive_state`)."""
+
+    NEEDS_DRIVE = ""
 
     DEFAULT_CSS = """
     Pane { padding: 0 1; }
@@ -142,6 +148,36 @@ class Pane(Vertical):
 
     def reload(self) -> None:
         """Refresh data shown in the pane (called when shown / drive changes)."""
+
+    @on(events.Mount)
+    async def _add_no_drive_panel(self) -> None:
+        # a handler of its own: it runs as well as a section's on_mount
+        if self.NEEDS_DRIVE:
+            await self.mount(NoDrive(self.NEEDS_DRIVE), after=0)
+            self.show_drive_state()
+
+    def show_drive_state(self) -> None:
+        """Show the section's content, or - with no drive chosen - the "No Wii drive
+        chosen yet" panel in its place (keeping the title)."""
+        if not self.NEEDS_DRIVE:
+            return
+        try:
+            panel = self.query_one(NoDrive)
+        except NoMatches:
+            return
+        none = self.rapp.drive_layout is None
+        if panel.display == none:
+            return
+        hidden: dict[int, bool] = self.__dict__.setdefault("_hidden_for_no_drive", {})
+        for w in list(self.children)[1:]:               # the first child is the title
+            if w is panel:
+                continue
+            if none:
+                hidden[id(w)] = bool(w.display)
+                w.display = False
+            else:
+                w.display = hidden.pop(id(w), True)
+        panel.display = none
 
     def working(self, group: str) -> bool:
         """True while one of this pane's workers of ``group`` hasn't finished."""
@@ -209,6 +245,10 @@ class Pane(Vertical):
 
     @on(Button.Pressed)
     def _button_pressed(self, ev: Button.Pressed) -> None:
+        if ev.button.id == "nodrive-go":
+            ev.stop()
+            self.rapp.action_section("drive")
+            return
         act = self.button_actions().get(ev.button.id or "")
         if act is not None:
             ev.stop()

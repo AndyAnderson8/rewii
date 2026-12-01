@@ -62,6 +62,8 @@ async def choose_cheats(pane: Pane, g: G.Game) -> bool:
 
 
 class CheatsPane(Pane):
+    NEEDS_DRIVE = "Cheats are chosen for the games on the drive."
+
     def __init__(self, **kw: Any) -> None:
         super().__init__(**kw)
         self.games: dict[str, G.Game] = {}       # by row key
@@ -73,7 +75,7 @@ class CheatsPane(Pane):
         yield Static("", id="summary", markup=False)
 
     def on_mount(self) -> None:
-        self.query_one("#cheatlist", MarkTable).set_columns("Game", "ID", "Cheats", checkboxes=False)
+        self.query_one("#cheatlist", MarkTable).set_columns("Game", "ID", "Cheats", checkboxes=False, sort=0)
 
     def reload(self) -> None:
         self._scan()
@@ -110,6 +112,8 @@ class CheatsPane(Pane):
 
 
 class ModsPane(Pane):
+    NEEDS_DRIVE = "Mods are added to the drive."
+
     def __init__(self, **kw: Any) -> None:
         super().__init__(**kw)
         self.mods: dict[str, Any] = {}           # by name (the row key)
@@ -125,7 +129,7 @@ class ModsPane(Pane):
         yield Static("", id="summary", markup=False)
 
     def on_mount(self) -> None:
-        self.query_one("#modlist", MarkTable).set_columns("Mod", "For games", "Added by")
+        self.query_one("#modlist", MarkTable).set_columns("Mod", "For games", "Added by", sort=0)
 
     def button_actions(self) -> dict[str, Callable[[], Any]]:
         return {"addmod": self.action_addmod, "rmmod": self.action_rmmod}

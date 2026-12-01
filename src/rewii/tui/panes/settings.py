@@ -33,13 +33,11 @@ class SettingsPane(Pane):
     def compose(self) -> ComposeResult:
         s = self.settings
         yield Label("Settings", classes="title")
-        with Horizontal(classes="toolbar"):
-            yield Button("Save", id="save", variant="primary")
         with VerticalScroll():
             yield Label("Games and channels", classes="group")
             with Horizontal(classes="row"):
-                yield Label("Channel launch screen")
-                yield Select([("Cover art while loading", "cover"), ("Black screen", "black")],
+                yield Label("Channel loading screen")
+                yield Select([("Cover art and title", "cover"), ("Black", "black")],
                              value=s.forwarder_style if s.forwarder_style in FORWARDER_STYLES else "cover",
                              allow_blank=False, compact=True, id="style")
                 yield Static("For channels you create from now on.", classes="note")
@@ -66,11 +64,14 @@ class SettingsPane(Pane):
                              value=s.console_region if s.console_region in REGIONS else Select.NULL,
                              prompt="Not set", compact=True, id="region")
                 yield Static("Only used to warn about WADs from another region.", classes="note")
+            with Horizontal(classes="toolbar"):
+                # under what it saves, as at the end of a form (Updates below acts at once)
+                yield Button("Save", id="save", variant="primary")
             yield Label("Updates", classes="group")
             with Horizontal(classes="toolbar"):
                 yield Button("Check for updates", id="check")
                 yield Button("Update now", id="update", variant="primary", disabled=True)
-                yield Static(f"Version {__version__}", id="upd", classes="note")
+                yield Static(f"Current version: v{__version__}", id="upd", classes="note")
 
     def button_actions(self) -> dict[str, Callable[[], Any]]:
         return {"save": self._save, "check": self.action_check, "update": self.offer_update}
@@ -80,14 +81,14 @@ class SettingsPane(Pane):
         line = self.query_one("#upd", Static)
         btn = self.query_one("#update", Button)
         if info is None:
-            line.update(f"Version {__version__} · couldn't check for updates (no internet?)")
+            line.update(f"Current version: v{__version__} · couldn't check for updates (no internet?)")
             btn.disabled = True
         elif info.newer:
-            line.update(f"Version {__version__} · version {info.latest} is available"
+            line.update(f"Current version: v{__version__} · v{info.latest} is available"
                         + (" (an urgent fix)" if info.urgent else ""))
             btn.disabled = False
         else:
-            line.update(f"Version {__version__} · up to date")
+            line.update(f"Current version: v{__version__} · up to date")
             btn.disabled = True
 
     @action("settings-update")
@@ -109,7 +110,7 @@ class SettingsPane(Pane):
             return
         self._show_update(info)
         notes = (info.notes or "").strip()
-        body = (f"Version {info.latest} is available (you have {__version__})."
+        body = (f"Version v{info.latest} is available (current version: v{__version__})."
                 + ("\n\nIt fixes something urgent - please update." if urgent or info.urgent else "")
                 + (f"\n\n{notes[:1200]}" if notes else ""))
         if not update.can_update_itself():

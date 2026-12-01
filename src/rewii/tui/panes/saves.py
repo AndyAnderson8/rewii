@@ -21,6 +21,7 @@ APP_NAMES = {SV.APP_SGM: "SaveGame Manager GX", SV.APP_SGM_LEGACY: "SaveGame Man
 
 
 class SavesPane(Pane):
+    NEEDS_DRIVE = "Saves are read from the drive."
     def __init__(self, **kw: Any) -> None:
         super().__init__(**kw)
         self.drive_saves: dict[str, SV.DriveSave] = {}      # by row key: the save's path on the drive
@@ -54,7 +55,7 @@ class SavesPane(Pane):
         yield Static("", id="summary", markup=False)
 
     def on_mount(self) -> None:
-        self.table.set_columns("Game", "ID", "Type", "From", "Size", "Changed")
+        self.table.set_columns("Game", "ID", "Type", "From", "Size", "Changed", sort=0)
 
     def reload(self) -> None:
         self._scan()

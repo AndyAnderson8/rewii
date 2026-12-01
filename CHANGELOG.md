@@ -64,10 +64,26 @@ to be simpler. Everything below is compared with 0.1.0.
   cIOS installer; Priiloader, WiiXplorer and CleanRip are optional.
 - WiiWare and Virtual Console WADs no longer get a "not properly signed" warning (that is
   normal for them); a WAD's details say how it is signed.
-- The title bar shows the version and the drive ("ReWii (v0.2.0) - Drive E:\"); the window is
-  named "ReWii". Settings says "Version 0.2.0 · up to date" (or which version is available).
+- The title bar shows the version and the drive ("ReWii (v0.2.0) - Drive E:\"); the version and
+  drive are dimmed. The window is named "ReWii".
 - Moving through the sidebar with the arrow keys shows each section right away; Enter or a
   click moves into it.
+- The sidebar's current section stays highlighted the same way when you move into it (it
+  flashed bright on a click, then dimmed). The setting is "Channel loading screen": "Cover
+  art and title" or "Black".
+- Sections that work on the drive (Games, Saves, Cheats, Mods, Homebrew, Drive backup) show
+  "No Wii drive chosen yet" with a Choose drive button until one is chosen, and are dimmed in
+  the sidebar meanwhile.
+- Home shows your setup (drive and console, each with Change…) and the one thing to do next.
+- Settings' Save button is under the settings; the version reads "Current version: v0.2.0".
+- Guides has a Credits page naming the projects ReWii is built on.
+- Every list starts sorted by its first column (drive, title, game, mod, app), with the arrow
+  showing; ties keep a sensible order. Games are grouped under headings - Wii games, GameCube
+  games, WiiWare, Virtual Console and other channels waiting in wad/ - instead of a Type
+  column, and Homebrew lists the core apps first under their own heading. Sorting sorts
+  within each group.
+- On Windows the console window really gets ReWii's icon now (the handles were cut to 32 bits
+  and the console could ignore the request); ReWii's log says what happened.
 - On Windows, a double-clicked ReWii that opens in Windows Terminal re-opens itself in its
   own console window, so its icon shows on the window and taskbar (Terminal's tab and taskbar
   button can't show another program's icon). Started from a terminal, it stays there.
@@ -88,11 +104,18 @@ to be simpler. Everything below is compared with 0.1.0.
   USB Loader GX settings editor and online-server choice (set-up writes sensible loader
   settings), comparing, verifying and cloning drive backups, "Use a folder…", importing
   an old WBFS drive from the app (`rewii games migrate` still does it), the "classic"
-  channel launch screen, and the Korean-console setting.
+  channel loading screen, and the Korean-console setting.
 
 ### Fixed
+- The "cover art" loading screen crushed covers to a few washed-out colours. It is now a
+  loading screen: the cover on the left at one standard size for every game, the title, publisher and
+  year beside it from the cover's top edge, and "Loading…" on a line level with its bottom
+  edge. The cover keeps its real colours, and the background and text are always exact.
+- Homebrew offered updates for apps that were already the newest version (the shop repacks
+  its zips without a new release, and writes versions its own way).
 - Clicking a column header sorted the list but clicking it again didn't reverse it (every
   click was handled twice), and some columns, like Cheats' On/Off, seemed not to sort at all.
+  Narrow columns (Format) had no room to show the sort arrow.
 - The drive check was always about the drive in use, even with another drive highlighted,
   without saying which drive it meant. It now checks the drive you highlight, names it, and
   says whether it is the drive in use; fixing something on another drive asks to use it first.

@@ -220,9 +220,10 @@ def build_channel(game_path: Path, settings: Settings, *, layout: DriveLayout | 
             cov = cover_for_channel(di.game_id, settings.cover_lang)
         rep.note("Building the channel")
         cid = assign_channel_id(di.game_id, "wii", layout)
+        details = " · ".join(str(x) for x in (getattr(info, "publisher", ""), getattr(info, "year", "")) if x)
         return _replace_older(make_channel(game_path, out_dir, style=settings.forwarder_style,
-                                           cover_png=cov, title=title, fat=fat, cert_chain=cert_chain,
-                                           channel_id=cid))
+                                           cover_png=cov, title=title, details=details, fat=fat,
+                                           cert_chain=cert_chain, channel_id=cid))
     assert layout is not None
     from .gcforwarder import get_nintendont_dol, make_gc_channel
     if nintendont is None:

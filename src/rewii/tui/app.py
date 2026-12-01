@@ -53,6 +53,11 @@ class ReWiiApp(App):
     CSS = """
     #sidebar { width: 22; border-right: solid $primary-background; }
     #sidebar ListItem { padding: 0 1; }
+    #sidebar ListItem.-nodrive Label { color: $text-muted; }
+    /* the current section stays highlighted the same way whether or not the sidebar has the
+       keyboard (it used to flash bright on a click, then dim as the section took the keyboard) */
+    #sidebar > ListItem.-highlight { color: $block-cursor-foreground; background: $block-cursor-background;
+                                     text-style: $block-cursor-text-style; }
     #content { width: 1fr; }
     #main { height: 1fr; }
     /* one button look everywhere, dialogs included: one line, no 3-row border */
@@ -148,10 +153,15 @@ class ReWiiApp(App):
         self.exit()
 
     def format_title(self, title: str, sub_title: str) -> Content:
-        """"ReWii (v0.2.0) - Drive E:\" - a plain hyphen, the drive dimmed."""
-        if not sub_title:
-            return Content(title)
-        return Content.assemble(Content(title), (" - ", "dim"), Content(sub_title).stylize("dim"))
+        """"ReWii (v0.2.0) - Drive E:\" - the name bright; the version, a plain hyphen and
+        the drive dimmed."""
+        name, sep, version = title.partition(" (")
+        parts: list = [Content(name)]
+        if sep:
+            parts.append((f" ({version}", "dim"))
+        if sub_title:
+            parts += [(" - ", "dim"), Content(sub_title).stylize("dim")]
+        return Content.assemble(*parts)
 
     def pane(self, key: str) -> Pane:
         from .base import Pane
@@ -161,6 +171,12 @@ class ReWiiApp(App):
         d = self.drive_layout
         # the header reads "ReWii (v0.2.0) - Drive E:\" (see format_title)
         self.sub_title = f"Drive {d.root}" if d else "No drive"
+        # the sections that need a drive are dimmed in the sidebar until one is chosen
+        from .base import Pane
+        for p in self.query(Pane):
+            p.show_drive_state()
+            item = self.query_one(f"#nav-{p.id}", ListItem)
+            item.set_class(bool(p.NEEDS_DRIVE) and d is None, "-nodrive")
 
     @on(ListView.Highlighted, "#sidebar")
     def _browse(self, ev: ListView.Highlighted) -> None:
@@ -187,6 +203,7 @@ class ReWiiApp(App):
         pane = self.pane(key)
         if sw.current != key:
             sw.current = key
+            pane.show_drive_state()
             pane.reload()
         lv = self.query_one("#sidebar", ListView)
         idx = keys.index(key)
@@ -332,17 +349,10 @@ def _brand_window() -> None:
     if sys.platform != "win32" or not getattr(sys, "frozen", False):
         return
     try:
-        import ctypes
-        k32, u32, shell = ctypes.windll.kernel32, ctypes.windll.user32, ctypes.windll.shell32  # type: ignore[attr-defined]
-        k32.SetConsoleTitleW("ReWii")
-        hwnd = k32.GetConsoleWindow()
-        hicon = shell.ExtractIconW(None, sys.executable, 0)
-        if hwnd and hicon:
-            wm_seticon = 0x0080
-            u32.SendMessageW(hwnd, wm_seticon, 0, hicon)      # small (title bar)
-            u32.SendMessageW(hwnd, wm_seticon, 1, hicon)      # big (Alt+Tab, taskbar)
-    except Exception:  # noqa: BLE001 - only cosmetic
-        pass
+        from .winconsole import set_console_icon
+        log.info("window icon: %s", set_console_icon())
+    except Exception as e:  # noqa: BLE001 - only cosmetic
+        log.info("window icon: failed (%s)", e)
 
 
 def run(drive: Path | None = None) -> None:
