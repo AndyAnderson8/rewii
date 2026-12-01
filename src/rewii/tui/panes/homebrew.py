@@ -12,13 +12,11 @@ from textual.widgets import Button, DataTable, Input, Label, Select, Static, Tab
 from ...core import osc
 from ...core.progress import UNIT_STEPS, Cancelled, Reporter
 from ..base import FAILED, Pane, kit_lines, titles
-from ..widgets import MarkTable, human_size
+from ..widgets import MarkTable, human_size, set_count_label
 
 
 class HomebrewPane(Pane):
     DEFAULT_CSS = """
-    HomebrewPane #install { width: 14; }
-    HomebrewPane #updall { width: 20; }
     HomebrewPane #show { margin-bottom: 1; }
     """
 
@@ -193,9 +191,7 @@ class HomebrewPane(Pane):
                              ("update", "Update", len(self._to_update())),
                              ("remove", "Uninstall", len(self._to_remove())),
                              ("updall", "Update all", len(self.updates))):
-            b = self.query_one(f"#{bid}", Button)
-            b.label = f"{word} ({n})" if n else word
-            b.disabled = not n
+            set_count_label(self.query_one(f"#{bid}", Button), word, n)
 
     def _sel_apps(self) -> list[osc.App]:
         return [a for a in (osc.find_app(self.apps, k) for k in self.table.selected_keys()) if a]

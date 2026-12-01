@@ -19,7 +19,7 @@ from ...core.forwarder import brick_risk
 from ...core.layout import DriveLayout
 from ...core.progress import UNIT_STEPS, Cancelled, Reporter
 from ..base import FAILED, Pane, titles
-from ..widgets import MarkTable, human_size
+from ..widgets import MarkTable, human_size, set_count_label
 from ._channels import build_channels
 
 GAME_EXTS = set(PICKABLE_EXTS)
@@ -118,7 +118,7 @@ class GamesPane(Pane):
         ("a", "add", "Add games"),
         ("delete", "remove", "Delete"),
         ("w", "channel", "Make channels"),
-        ("v", "verify", "Verify"),
+        ("v", "verify", "Check for damage"),
     ]
 
     def __init__(self, **kw: Any) -> None:
@@ -141,7 +141,9 @@ class GamesPane(Pane):
             yield Button("Add games…", id="add", variant="primary")
             yield Button("Make channels", id="channel", disabled=True)
             yield Button("Delete", id="remove", disabled=True)
-            yield Button("Verify", id="verify", disabled=True)
+            yield Button("Check for damage", id="verify", disabled=True,
+                         tooltip="Reads the whole game file and checks it against its built-in "
+                         "checksums, to find a bad copy or a failing drive.")
             yield Input(placeholder="Filter…", id="filter")
         yield MarkTable(id="table")
         yield Static("", id="summary", markup=False)
@@ -159,10 +161,8 @@ class GamesPane(Pane):
         games = [r for r in rows if r.game is not None]
         chan = [r for r in games if r.channel != CH_NOT_POSSIBLE]
         for bid, word, n in (("channel", "Make channels", len(chan)), ("remove", "Delete", len(rows)),
-                             ("verify", "Verify", len(games))):
-            b = self.query_one(f"#{bid}", Button)
-            b.label = f"{word} ({n})" if n else word
-            b.disabled = not n
+                             ("verify", "Check for damage", len(games))):
+            set_count_label(self.query_one(f"#{bid}", Button), word, n)
 
     def reload(self) -> None:
         self._scan()
@@ -339,13 +339,13 @@ class GamesPane(Pane):
         todo = [p for p in paths if p not in blocked]
         warn = [p for p in todo if any(r.level == "warning" for r in risk[p])]
         if warn:
-            ch = await self.choose(
-                "Warnings", "\n".join(f"{p.name}: " + "; ".join(r.message for r in risk[p]
-                                                                if r.level == "warning") for p in warn)
-                + "\n\nAdd these too?", a="Add them too", b="Skip these")
-            if ch is None:
-                return
-            if ch == "b":
+            one = len(warn) == 1
+            go = await self.confirm(
+                "Check this WAD" if one else "Check these WADs",
+                "\n".join(f"{p.name}: " + "; ".join(r.message for r in risk[p] if r.level == "warning")
+                          for p in warn) + f"\n\nAdd {'it' if one else 'them'} anyway?",
+                yes="Continue", no="Skip")
+            if not go:
                 todo = [p for p in todo if p not in warn]
         if not todo:
             return
@@ -510,7 +510,7 @@ class GamesPane(Pane):
             f"Version:       {w.version}",
             f"Runs on IOS:   {w.required_ios or '-'}",
             f"Platform:      {'Wii U (vWii)' if w.platform == 'vwii' else 'Wii'}",
-            f"Signature:     {w.signature_status}",
+            f"Signature:     {W.signature_words(w)}",
             f"Size:          {human_size(w.file_size)} (uses {human_size(w.installed_size)} of Wii memory)",
             f"File:          wad/{path.name}",
         ]
@@ -528,16 +528,16 @@ class GamesPane(Pane):
     async def action_verify(self) -> None:
         rows = self._selected_games()
         if not rows:
-            self.app.notify("Highlight or tick games to verify", severity="warning")
+            self.app.notify("Tick the games to check", severity="warning")
             return
         targets = [(r.title, r.any.path) for r in rows]
 
         def run(progress: Any, cancel: Any) -> list[tuple[str, G.VerifyResult]]:
             return [(t, G.verify_game(p, progress, cancel)) for t, p in targets]
 
-        res = await self.job("Verifying", run)
+        res = await self.job("Checking games for damage", run)
         if res is not FAILED and res:
-            await self.message("Verify results", "\n".join(
+            await self.message("Damage check", "\n".join(
                 f"{'OK ' if v.ok else 'BAD'}  {t}: {v.message}" for t, v in res), error=not all(v.ok for _, v in res))
 
     async def _pick_cheats(self, layout: DriveLayout, g: G.Game) -> None:

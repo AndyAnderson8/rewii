@@ -9,6 +9,18 @@ while the version is 0.x, releases are marked as pre-releases.
 - ReWii has an icon (shown on the Windows app and in the README).
 
 ### Changed
+- Copying, converting and downloading run in a bar at the bottom of the window with a
+  Cancel button, instead of a window that blocked the app - you can keep looking around
+  meanwhile (one job at a time; quitting asks first).
+- The file picker is a list like the rest of ReWii: tick several files with their boxes
+  (the top box ticks all), click a folder to open it, "Up" goes back, and a path can be
+  typed or pasted. It starts in the folder you last picked from.
+- The cheat list and the app checklist tick only with their checkboxes too.
+- Games: "Verify" is now "Check for damage" (it reads the whole file against the game's
+  own checksums). Buttons that show a count are sized to their label.
+- WiiWare and Virtual Console WADs no longer get a "not properly signed" warning:
+  their partly fakesigned tickets are normal, and YAWMME installs them through the d2x
+  cIOS. Their details just say how they're signed. Warning dialogs use Continue / Skip.
 - "Backups" is now "Drive backup" with two buttons: "Back up drive…" copies the drive
   into a folder you choose (again into the same folder only copies what changed), and
   "Restore drive…" copies a backup back. The backup list, Compare, Verify, Delete and

@@ -440,14 +440,18 @@ def classify_risk(info: WadInfo, settings: Settings) -> list[Risk]:
     else:
         _channel_risks(info, profile, add)
 
-    if not info.signed:
-        if info.fakesigned:
-            add("info", "fakesigned", "This WAD is fakesigned (homebrew-made or modified). YAWMME "
-                "can install it; that is normal for forwarders and patched titles.")
-        else:
-            add("warning", "bad_signature", "This WAD isn't properly signed or fakesigned. YAWMME may "
-                "refuse to install it, or it may not run.")
+    # A channel's signature doesn't matter for installing it: YAWMME installs through the d2x
+    # cIOS, which accepts any signature. Fakesigned or partly fakesigned tickets are normal for
+    # WiiWare/Virtual Console WADs and for ReWii's own channels, so they are no reason to warn.
     return risks
+
+
+def signature_words(info: WadInfo) -> str:
+    """The WAD's signature in plain words (for a details view, not a warning)."""
+    return {"signed": "signed by Nintendo",
+            "fakesigned": "fakesigned (normal for game channels and homebrew)",
+            "partly fakesigned": "partly fakesigned (normal for WiiWare and Virtual Console WADs)",
+            }.get(info.signature_status, "not signed (YAWMME installs it with the d2x cIOS)")
 
 
 def _system_risks(info: WadInfo, profile: ConsoleProfile, add: _AddRisk) -> bool:

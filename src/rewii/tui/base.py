@@ -18,7 +18,7 @@ from ..core.fileops import explain_os_error
 from ..core.findings import Severity
 from ..core.layout import DriveLayout
 from ..core.progress import Cancelled
-from .widgets import (Checklist, Choice, Confirm, Job, JobFailed, Message, Options, PickPath, Prompt,
+from .widgets import (Checklist, Choice, Confirm, JobFailed, Message, Options, PickPath, Prompt,
                       cursor_key)
 
 if TYPE_CHECKING:
@@ -299,16 +299,41 @@ class Pane(Vertical):
         return await self.app.push_screen_wait(Prompt(title, label, value))
 
     async def pick(self, title: str, **kw: Any) -> Optional[list[Path]]:
-        return await self.app.push_screen_wait(PickPath(title, **kw))
+        """Choose files or a folder. Starts where the last pick was (unless ``start`` is given)
+        and remembers where this one was."""
+        s = self.settings
+        if kw.get("start") is None and s.last_pick_dir:
+            kw["start"] = Path(s.last_pick_dir)
+        res = await self.app.push_screen_wait(PickPath(title, **kw))
+        if res:
+            first = res[0]
+            try:
+                where = first if first.is_dir() and kw.get("folder") else first.parent
+            except OSError:
+                where = first.parent
+            if str(where) != s.last_pick_dir:
+                s.last_pick_dir = str(where)
+                self.rapp.save_settings()
+        return res
 
     async def job(self, title: str, fn: Callable[[Any, Any], Any], cancellable: bool = True,
                   quiet: bool = False) -> Any:
-        """Run ``fn(progress, cancel)`` in a thread behind a progress dialog.
+        """Run ``fn(progress, cancel)`` in a thread, with its progress in the bar at the
+        bottom of the window (the rest of the app stays usable). One job at a time.
 
         Returns its result (which may be None), or :data:`FAILED` if it raised or
         was cancelled - the user has been told by then.
         """
-        res = await self.app.push_screen_wait(Job(title, fn, cancellable))
+        bar = self.rapp.job_bar
+        if bar.busy:
+            self.app.notify(f"Wait until “{bar.title_text}” has finished (see the bottom of the window).",
+                            severity="warning")
+            return FAILED
+        res = await bar.run(title, fn, cancellable)
+        if not self.is_attached:
+            # the app closed while the job ran: stop the action quietly instead of carrying on
+            # with a section that is gone
+            raise asyncio.CancelledError()
         if isinstance(res, JobFailed):
             self.rapp.log_error(title, res)
             await self.message(f"{title} failed", self.explain(res), error=True)
@@ -326,11 +351,14 @@ class Pane(Vertical):
         Returns its result, or :data:`FAILED` after showing the error.
         """
         try:
-            return await asyncio.to_thread(fn)
+            res = await asyncio.to_thread(fn)
         except Exception as e:  # noqa: BLE001 - shown to the user
             log.error("%s failed: %s\n%s", what, e, traceback.format_exc())
             await self.message(f"{what} failed", self.explain(e), error=True)
             return FAILED
+        if not self.is_attached:
+            raise asyncio.CancelledError()      # the app closed meanwhile (see ``job``)
+        return res
 
 
 def kit_lines(rep: Any) -> tuple[list[str], bool]:
