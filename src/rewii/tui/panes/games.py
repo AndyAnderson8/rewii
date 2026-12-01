@@ -119,8 +119,7 @@ class GamesPane(Pane):
     BINDINGS = [
         ("a", "add", "Add games"),
         ("delete", "remove", "Delete"),
-        ("w", "channel", "Make channels"),
-        ("v", "verify", "Check for damage"),
+        ("w", "channel", "Create channels"),
     ]
 
     def __init__(self, **kw: Any) -> None:
@@ -440,7 +439,7 @@ class GamesPane(Pane):
             return
         rows = [r for r in self._selected_games() if r.channel != CH_NOT_POSSIBLE]
         if not rows:
-            self.app.notify("Tick the games to make channels for", severity="warning")
+            self.app.notify("Tick the games to create channels for", severity="warning")
             return
         skipped, games = [], []
         for r in rows:
@@ -456,13 +455,13 @@ class GamesPane(Pane):
             return
         s, rapp = self.settings, self.rapp
         n_gc = sum(1 for g in games if not g.is_wii)
-        body = (f"Make {len(games)} channel(s) and put them in the drive's wad/ folder:\n"
+        body = (f"Create {len(games)} channel(s) and put them in the drive's wad/ folder:\n"
                 + titles([g.title for g in games])
                 + (f"\n\nWii games: {'cover art' if s.forwarder_style == 'cover' else 'a black screen'} "
                    "while the game starts (change it in Settings)." if n_gc < len(games) else "")
                 + ("\nGameCube games start straight in Nintendont." if n_gc else "")
                 + ("\n\nThe Wii Menu holds about 48 channels." if len(games) > 20 else ""))
-        if not await self.confirm("Make channels", body, yes="Make"):
+        if not await self.confirm("Create channels", body, yes="Create"):
             return
         res = await self.job("Making channels", lambda p, c: build_channels(
             games, s, layout, rapp.game_info, p, c))

@@ -45,7 +45,7 @@ Your Wii already has the **Homebrew Channel**. With ReWii everything lives on **
 4. On the Wii: **Install Priiloader** (brick protection).
 5. On the Wii: **Install the d2x cIOS** (needed to play games from USB).
 6. **Games → Add games** – they go straight onto the drive, with their cover art.
-7. Optional: **Make channels** so games (Wii and GameCube) show up on the Wii Menu.
+7. Optional: **Create channels** so games (Wii and GameCube) show up on the Wii Menu.
 
 Plug the drive into the **back USB port closest to the edge of the Wii** (port 0).
 Hard drives and SSDs are more reliable than flash sticks. 3.5" drives need their own power.
@@ -106,9 +106,9 @@ Wii mini uses the special *d2xl* installer: only **base 57 → slot 249**.
         "install-wads", "Install channels and WADs (YAWMME)",
         "Put game channels, Virtual Console or WiiWare titles on the Wii Menu.",
         """\
-**On the computer:** Games → *Make channel…* (for game channels) or *Add WADs…* (Virtual
+**On the computer:** Games → *Create channels* (for game channels) or *Add games…* with WAD files (Virtual
 Console, WiiWare). Both put the files in the drive's **wad/** folder. GameCube channels start
-the game in Nintendont; if you rename a GameCube game, ReWii offers to rebuild its channel.
+the game in Nintendont; if a GameCube game is moved, the drive check offers to rebuild its channel.
 
 On the Wii:
 1. Homebrew Channel → **YAWM ModMii Edition**. Choose **USB** as the source if asked.

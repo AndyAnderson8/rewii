@@ -12,6 +12,12 @@ while the version is 0.x, releases are marked as pre-releases.
 - ReWii has an icon (shown on the Windows app and in the README).
 
 ### Changed
+- Wii System has tabs, most important first: "Check & protect" (SysCheck, NAND backup,
+  SD rescue kit), "System software" (cIOS, 4.3 update, Priiloader patches) and "Wii Menu
+  themes". Each is a card that says what it is. After adding a theme ReWii offers to
+  install csm-installer, the app that applies it.
+- Settings, Wii System, Drive backup and Guides share one look: bordered cards with a
+  title, a short explanation and full-width buttons. Settings is two compact cards.
 - Lists: checkboxes look like checkboxes ([ ] / [✓]), the number ticked is shown once
   above the list instead of in every button, and clicking a row no longer opens anything -
   the buttons act on the ticked rows ("Details" for one ticked item).
@@ -83,6 +89,8 @@ while the version is 0.x, releases are marked as pre-releases.
   (.gci) asks where to put them each time.
 
 ### Removed
+- "BootMii settings (SD)": it edited BootMii's start-up options on an SD card, which ReWii
+  otherwise doesn't use. The SD rescue kit (needed to undo a brick) stays.
 - The "Classic loader screen" channel style. Channels show the cover art or a black
   screen; a setting of "classic" becomes "cover art".
 

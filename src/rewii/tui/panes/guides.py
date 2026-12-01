@@ -22,8 +22,8 @@ if TYPE_CHECKING:
 
 class GuidesPane(Pane):
     DEFAULT_CSS = """
-    GuidesPane #glist { width: 46; height: 1fr; border-right: solid $primary-background; }
-    GuidesPane #gright { width: 1fr; height: 1fr; padding: 0 1; }
+    GuidesPane #glist { width: 46; height: 1fr; border: round $primary; margin-right: 2; }
+    GuidesPane #gright { width: 1fr; height: 1fr; padding: 0 1; border: round $secondary; }
     GuidesPane #gview { height: 1fr; }
     GuidesPane #main { height: 1fr; }
     GuidesPane #prepbar { height: auto; margin-bottom: 1; }
