@@ -246,9 +246,9 @@ async def test_escape_on_either_or_prompts_cancels_the_operation(tmp_path, monke
     monkeypatch.setattr(BK, "create_snapshot", lambda *a, **k: calls.append("snapshot"))
     app = make_app(tmp_path)
     async with app.run_test(size=SIZE) as pilot:
-        app.action_section("homebrew")
+        app.action_section("drive")
         await settle(pilot)
-        app.pane("homebrew").query_one("#kit", Button).press()
+        app.pane("drive").action_setup()
         await dialog(pilot, Wd.Options)                  # which console? (not set yet)
         await pilot.press("escape")
         await closed(pilot)
@@ -489,7 +489,7 @@ async def test_help_key_opens_guides_and_wii_system_has_only_actions(tmp_path):
         assert not app.pane("guides").query("#syscheck")       # no tools among the guides
 
 
-async def test_system_lists_and_removes_riivolution_mods_and_lists_themes(tmp_path, monkeypatch):
+async def test_themes_in_wii_system_and_mods_in_cheats_and_mods(tmp_path, monkeypatch):
     import zipfile
     from rewii.core import riivolution as RV
     from rewii.core import themes as TH
@@ -514,18 +514,19 @@ async def test_system_lists_and_removes_riivolution_mods_and_lists_themes(tmp_pa
         assert "dark.csm" in dlg.body and "4.3U" in dlg.body and "NTSC-U" in dlg.body
         dlg.query_one("#b", Button).press()                      # Done
         await closed(pilot)
-        pane.query_one("#riivo", Button).press()
-        dlg = await dialog(pilot, Wd.Choice)
-        assert "MyMod" in dlg.body and "RMC" in dlg.body
-        dlg.query_one("#b", Button).press()                      # Remove a mod…
-        (await dialog(pilot, Wd.ChoiceForm)).query_one("#yes", Button).press()
+        app.action_section("mods")                                # mods live in Cheats & mods now
+        mods = app.pane("mods")
+        mods.query_one("#tabs").active = "mods"
+        await until(pilot, lambda: mods.query_one("#modlist").row_count == 1, "the mod")
+        assert not app.pane("system").query("#riivo") and not app.pane("system").query("#hackmii")
+        assert mods.query_one("#rmmod", Button).disabled
+        mods.query_one("#modlist").toggle("MyMod")
+        await settle(pilot)
+        mods.query_one("#rmmod", Button).press()
         dlg = await dialog(pilot, Wd.Confirm)
         assert "MyMod" in dlg.body
         dlg.query_one("#yes", Button).press()
-        msg = await dialog(pilot, Wd.Message)
-        assert "MyMod" in msg.body and "removed" in msg.body
-        await pilot.press("escape")
-        await closed(pilot)
+        await until(pilot, lambda: not RV.list_installed_mods(drive), "the mod to be removed")
     assert RV.list_installed_mods(drive) == [] and not (drive / "MyMod" / "file.szs").exists()
 
 
@@ -642,7 +643,7 @@ async def test_every_button_survives_an_empty_drive(tmp_path, monkeypatch):
     monkeypatch.setattr("subprocess.Popen", lambda *a, **k: None)
     app = make_app(tmp_path)
     async with app.run_test(size=(90, 30)) as pilot:
-        for key in ("drive", "games", "homebrew", "saves", "backups", "system", "guides", "settings"):
+        for key in ("drive", "games", "mods", "homebrew", "saves", "backups", "system", "guides", "settings"):
             app.action_section(key)
             await asyncio.sleep(0.02)
             for b in list(app.pane(key).query(Button)):
@@ -661,7 +662,7 @@ async def test_every_button_survives_having_no_drive(tmp_path, monkeypatch):
     monkeypatch.setattr("subprocess.Popen", lambda *a, **k: None)
     app = make_app(tmp_path, drive=False)
     async with app.run_test(size=(90, 30)) as pilot:
-        for key in ("drive", "games", "homebrew", "saves", "backups", "system", "guides", "settings"):
+        for key in ("drive", "games", "mods", "homebrew", "saves", "backups", "system", "guides", "settings"):
             app.action_section(key)
             await asyncio.sleep(0.02)
             for b in list(app.pane(key).query(Button)):
@@ -969,3 +970,22 @@ async def test_jobs_run_in_the_bottom_bar_and_the_app_stays_usable(tmp_path):
         await settle(pilot)
         assert not app.job_bar.busy and not app.job_bar.has_class("-running")
     assert out["first"] == "done"
+
+
+async def test_cheats_and_mods_lists_the_drive_games_and_opens_their_cheats(tmp_path, monkeypatch):
+    from rewii.core import cheats
+    drive_game(tmp_path, "RAAE01", "Alpha")
+    asked = []
+    monkeypatch.setattr(cheats, "fetch_cheats", lambda lay, gid, **k: asked.append(gid))   # none exist
+    app = make_app(tmp_path)
+    async with app.run_test(size=SIZE, notifications=True) as pilot:
+        app.action_section("mods")
+        pane = app.pane("mods")
+        t = pane.query_one("#cheatlist", Wd.MarkTable)
+        await until(pilot, lambda: t.row_count == 1, "the game")
+        await settle(pilot, 10)                                  # drawn before clicking
+        await pilot.click(t, offset=(10, 1))                     # click the game: its cheats
+        await settle(pilot, 10)
+        assert asked, (app.screen_stack, t.row_count, t.cursor_row)
+        msg = await dialog(pilot, Wd.Message)
+        assert "No cheat codes" in msg.body and asked == ["RAAE01"]

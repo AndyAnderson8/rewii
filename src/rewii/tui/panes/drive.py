@@ -83,8 +83,7 @@ class DrivePane(Pane):
         yield ListView(id="findings")
 
     def on_mount(self) -> None:
-        self.query_one("#drives", DataTable).add_columns("Drive", "Size", "Format", "Partitions", "Mounted at",
-                                                         "Free", "Notes")
+        self.query_one("#drives", DataTable).add_columns("Drive", "Format", "Space")
         self.set_interval(4, self._watch)      # notice drives being plugged in or out
 
     def _watch(self) -> None:
@@ -114,9 +113,10 @@ class DrivePane(Pane):
             if d.id in seen:        # two listings of one device must not crash the table
                 continue
             seen.add(d.id)
-            t.add_row(d.display_name, human_size(d.size), d.filesystem or "?", d.partition_style or "?",
-                      d.mount_point or "(not mounted)", human_size(d.free) if d.free else "-",
-                      ", ".join(d.notes), key=d.id)
+            space = (f"{human_size(d.free)} free of {human_size(d.size)}" if d.free is not None
+                     else human_size(d.size))
+            fmt = d.filesystem if d.mount_point else f"{d.filesystem or '?'} (can't be opened)"
+            t.add_row(d.display_name, fmt, space, key=d.id)
         ds = [d for d in ds if d.id in seen]
         # keep the highlight on the same physical drive across rescans (never silently jump to row 0)
         keep = before or self._current_listed()
