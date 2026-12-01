@@ -143,6 +143,47 @@ GameCube discs can't be ripped on a Wii mini, Family Edition or Wii U.
 - A real brick: restore the NAND backup you made while softmodding, with **BootMii** from
   the SD card - see https://wii.hacks.guide/bricks. Never restore another Wii's backup.
 """, link="https://wii.hacks.guide/bricks"),
+    Guide(
+        "credits", "Credits",
+        "The projects ReWii is built on. Thank you!",
+        """ReWii stands on other people's work. Each project below is theirs, under its own licence
+(details: NOTICE.md in ReWii's source).
+
+**Inside the channels ReWii builds**
+- **Configurable USB Loader** (cfg-loader) by oggzee and contributors - the loader each
+  Wii game channel starts the game with. GPLv2. https://github.com/jayfen7/cfg-loader
+- **NAND loader** - the stub that boots a channel's program; commonly credited to marcan.
+- **CRAP** (Custom Rom And Patch/channel maker) - where ReWii's channel layout, loader
+  builds and ticket/TMD templates come from.
+- **USB Loader GX** by Dimok, blackb0x and contributors - the GameCube channel banner
+  template, and the loader ReWii sets the drive up for. GPLv3.
+  https://github.com/wiidev/usbloadergx
+- **Nintendont** by FIX94 and contributors - plays GameCube games; built into GameCube
+  channels. GPLv2. https://github.com/FIX94/Nintendont
+
+**Downloaded while you use ReWii**
+- **Open Shop Channel** - the homebrew apps and their list. https://oscwii.org
+- **GameTDB** - cover art and game titles. https://www.gametdb.com
+- **RiiConnect24** - the cheat code database. https://codes.rc24.xyz
+- **nod / nodtool** by Luke Street (encounter) - converts RVZ, WIA and other disc images.
+  MIT / Apache-2.0. https://github.com/encounter/nod
+- **d2x cIOS** by davebaol and contributors, and **wii.hacks.guide** (the d2xl installer
+  for the Wii mini, and the softmod guide everything here starts from).
+  https://wii.hacks.guide
+
+**Libraries in the app**
+- **libWiiPy** by NinjaCheetah - WADs, tickets and TMDs. MIT.
+- **Textual** and **Rich** by Textualize - the app's screens. MIT.
+- **Pillow**, **pycryptodome**, **httpx**, **psutil**, **platformdirs** and Python itself.
+
+**What ReWii's formats are based on**
+- **Dolphin** - the save formats (data.bin, GameCube memory cards) and disc details.
+- **Riivolution** by AerialX - the mod format ReWii installs.
+- **Wiibrew** - the Wii's file formats and title IDs.
+
+If your work is used here and isn't listed, or is listed wrongly, please open an issue:
+https://github.com/AndyAnderson8/rewii/issues
+"""),
 ]
 
 

@@ -129,6 +129,7 @@ def _related(layout: DriveLayout, g: G.Game) -> tuple[list[Any], list[str]]:
 
 
 class GamesPane(Pane):
+    NEEDS_DRIVE = "Games and channels live on the drive."
     BINDINGS = [
         ("a", "add", "Add games"),
         ("delete", "remove", "Delete"),
@@ -492,7 +493,7 @@ class GamesPane(Pane):
         n_gc = sum(1 for g in games if not g.is_wii)
         body = (f"Create {len(games)} channel(s) and put them in the drive's wad/ folder:\n"
                 + titles([g.title for g in games])
-                + (f"\n\nWii games: {'cover art' if s.forwarder_style == 'cover' else 'a black screen'} "
+                + (f"\n\nWii games: {'a loading screen with the cover art' if s.forwarder_style == 'cover' else 'a black screen'} "
                    "while the game starts (change it in Settings)." if n_gc < len(games) else "")
                 + ("\nGameCube games start straight in Nintendont." if n_gc else "")
                 + ("\n\nThe Wii Menu holds about 48 channels." if len(games) > 20 else ""))

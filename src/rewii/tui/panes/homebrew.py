@@ -21,6 +21,7 @@ CORE = "__core__"      # the "Core apps" category: the apps a ReWii drive uses (
 
 
 class HomebrewPane(Pane):
+    NEEDS_DRIVE = "Apps are installed onto the drive."
     def __init__(self, **kw: Any) -> None:
         super().__init__(**kw)
         self.apps: list[osc.App] = []
@@ -50,7 +51,7 @@ class HomebrewPane(Pane):
             yield Select([("All categories", "")], value="", allow_blank=False, compact=True, id="cat")
             yield Static("", id="t-count", classes="selcount")
         yield MarkTable(id="t")
-        yield Static(core_legend("the apps a ReWii drive uses (the drive check says when one is missing)."),
+        yield Static(core_legend("required for a ReWii drive"),
                      id="legend")
         yield Static("", id="summary", markup=False)
 

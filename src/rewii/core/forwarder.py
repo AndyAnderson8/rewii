@@ -206,41 +206,113 @@ def blank_backgrounds(dol: bytearray, splash: int) -> int:
     return n
 
 
-def splash_png(cover_png: bytes | None, budget: int = _SPLASH_LEN) -> bytes:
-    """Compose a 640x480 PNG (cover centred on black) that fits in ``budget`` bytes."""
-    from PIL import Image
+SPLASH_BG = (16, 20, 26)            # the screen's background: near-black, a little blue
+SPLASH_TEXT = (236, 238, 242)
+SPLASH_DIM = (140, 148, 160)
+
+
+def _font(size: int):
+    """Pillow's built-in scalable font (no font file to ship); its tiny bitmap font if
+    FreeType isn't there."""
+    from PIL import ImageFont
+    try:
+        return ImageFont.load_default(size=size)
+    except (OSError, TypeError, AttributeError):
+        return ImageFont.load_default()
+
+
+def _wrap(draw, text: str, font, width: int, max_lines: int) -> list[str]:
+    """``text`` broken into lines no wider than ``width`` px; the last one cut with "…"."""
+    lines: list[str] = []
+    for word in text.split():
+        if lines and draw.textlength(f"{lines[-1]} {word}", font=font) <= width:
+            lines[-1] += f" {word}"
+        else:
+            lines.append(word)
+    if len(lines) > max_lines:
+        lines = lines[:max_lines]
+        while lines[-1] and draw.textlength(lines[-1] + "…", font=font) > width:
+            lines[-1] = lines[-1][:-1]
+        lines[-1] = lines[-1].rstrip() + "…"
+    return lines
+
+
+def splash_png(cover_png: bytes | None, budget: int = _SPLASH_LEN, *, title: str = "",
+               details: str = "") -> bytes:
+    """The "cover" launch screen: a 640x480 PNG that fits in ``budget`` bytes - the fixed
+    slot the loader keeps for its start-up image (about 32 KB).
+
+    Laid out like a game's loading screen: the cover art on the left; the game's title,
+    ``details`` (publisher and year) and "Loading…" on the right. It is a still picture -
+    the loader shows it while it starts the game - so it has no progress bar that could
+    only ever look stuck. Without a title, the cover is shown on its own, centred.
+
+    Colours matter more than size: a cover cut down to a few dozen colours looks washed
+    out on the TV, so the cover keeps 128 colours if it can stay nearly full size, else 64,
+    and only a very detailed cover gets fewer. "Max coverage" palettes keep the cover's
+    real colours."""
+    from PIL import Image, ImageDraw
+
+    cover = Image.open(io.BytesIO(cover_png)).convert("RGBA") if cover_png else None
+    title = " ".join(title.split())
 
     def render(height: int, colors: int) -> bytes:
-        canvas = Image.new("RGB", (640, 480), (0, 0, 0))
-        if cover_png:
-            img = Image.open(io.BytesIO(cover_png)).convert("RGBA")
-            scale = height / img.height
-            img = img.resize((max(1, int(img.width * scale)), height), Image.Resampling.LANCZOS)
-            bg = Image.new("RGBA", img.size, (0, 0, 0, 255))
+        canvas = Image.new("RGB", (640, 480), SPLASH_BG if title else (0, 0, 0))
+        text_x = 48
+        if cover is not None:
+            img = cover.resize((max(1, int(cover.width * height / cover.height)), height), Image.Resampling.LANCZOS)
+            back = SPLASH_BG if title else (0, 0, 0)
+            bg = Image.new("RGBA", img.size, (*back, 255))
             img = Image.alpha_composite(bg, img).convert("RGB")
-            canvas.paste(img, ((640 - img.width) // 2, (480 - img.height) // 2))
-        q = canvas.quantize(colors=colors, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+            x = 48 if title else (640 - img.width) // 2
+            canvas.paste(img, (x, (480 - img.height) // 2))
+            text_x = x + img.width + 36
+        if title:
+            draw = ImageDraw.Draw(canvas)
+            width = 640 - 40 - text_x
+            big, small = _font(30), _font(18)
+            lines = _wrap(draw, title, big, width, 4)
+            y = 480 // 2 - (len(lines) * 38 + (28 if details else 0)) // 2 - 20
+            for line in lines:
+                draw.text((text_x, y), line, font=big, fill=SPLASH_TEXT)
+                y += 38
+            if details:
+                draw.text((text_x, y + 4), _wrap(draw, details, small, width, 1)[0], font=small, fill=SPLASH_DIM)
+            draw.text((text_x, 480 - 48 - 22), "Loading…", font=small, fill=SPLASH_DIM)
+            draw.line([(text_x, 480 - 48), (640 - 40, 480 - 48)], fill=(60, 68, 80), width=2)
+        q = canvas.quantize(colors=colors, method=Image.Quantize.MAXCOVERAGE, dither=Image.Dither.NONE)
+        # the reduced palette's nearest colour to the background can be tinted (purple, green):
+        # put the exact background colour back in the palette slot the background uses
+        pal = q.getpalette() or []
+        i = q.getpixel((0, 0))
+        if isinstance(i, int) and len(pal) >= 3 * i + 3:
+            pal[3 * i:3 * i + 3] = list(SPLASH_BG if title else (0, 0, 0))
+            q.putpalette(pal)
         buf = io.BytesIO()
         q.save(buf, "PNG", optimize=True)
         return buf.getvalue()
 
-    for height in (440, 400, 360, 320, 280, 240, 200):
-        for colors in (128, 64, 32, 16):
-            data = render(height, colors)
-            if len(data) <= budget:
-                return data
+    # (fewest colours accepted, smallest cover height for that): a busy cover would have to
+    # shrink a lot to keep 128 colours, so it keeps 64 at a size you can still see
+    tall = 384 if title else 440                      # beside the title the cover is a bit smaller
+    for fewest, lowest in ((128, tall - 40), (64, tall - 80), (32, 240), (16, 200)):
+        for height in (h for h in (tall, tall - 40, tall - 80, 320, 280, 240, 200) if h >= lowest):
+            for colors in (c for c in (256, 128, 64, 32, 16) if c >= fewest):
+                data = render(height, colors)
+                if len(data) <= budget:
+                    return data
     raise ForwarderError("cover image too detailed to embed")
 
 
 def build_loader_dol(game_id: str, fat: bool = True, style: str = "cover",
-                     cover_png: bytes | None = None) -> bytes:
+                     cover_png: bytes | None = None, title: str = "", details: str = "") -> bytes:
     if style not in STYLES:
         raise ForwarderError(f"style must be one of {STYLES}")
     dol = bytearray(asset("ConfUsbLoaderFat.dol" if fat else "ConfUsbLoader.dol"))
     patch_game_id(dol, game_id)
     if style == "cover":
         o = _find_splash(dol)
-        png = splash_png(cover_png)
+        png = splash_png(cover_png, title=title, details=details)
         dol[o:o + _SPLASH_LEN] = png + bytes(_SPLASH_LEN - len(png))
         blank_backgrounds(dol, o)
     elif style == "black":
@@ -361,7 +433,7 @@ def save_channel(wad: bytes, out_dir: Path, title: str, channel_id: str, game_id
 
 def make_channel(game_path: Path, out_dir: Path, *, style: str = "cover", fat: bool = True,
                  cover_png: bytes | None = None,
-                 title: str | None = None, cert_chain: bytes,
+                 title: str | None = None, details: str = "", cert_chain: bytes,
                  channel_id: str | None = None) -> ChannelInfo:
     """Build a channel WAD for a Wii game image (WBFS/ISO/CISO).
 
@@ -388,7 +460,7 @@ def make_channel(game_path: Path, out_dir: Path, *, style: str = "cover", fat: b
                 raise ForwarderError(f"could not read the game's banner: {e}") from e
     except DiscError as e:
         raise ForwarderError(f"{Path(game_path).name} can't be read: {e}") from e
-    dol = build_loader_dol(gid, fat=fat, style=style, cover_png=cover_png)
+    dol = build_loader_dol(gid, fat=fat, style=style, cover_png=cover_png, title=title, details=details)
     chan = channel_id or default_channel_id(gid)
     wad = build_wad(banner, dol, gid, cert_chain=cert_chain, channel_id=chan)
     out = save_channel(wad, out_dir, title, chan, gid)

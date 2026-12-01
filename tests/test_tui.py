@@ -685,7 +685,7 @@ async def test_drive_backup_goes_to_a_chosen_folder_and_comes_back(tmp_path):
         app.action_section("backups")
         await settle(pilot)
         pane = app.pane("backups")
-        assert {b.id for b in pane.query(Button)} == {"snap", "restore"}     # nothing else
+        assert {b.id for b in pane.query(Button)} - {"nodrive-go"} == {"snap", "restore"}     # nothing else
         pane.query_one("#snap", Button).press()
         (await dialog(pilot, Wd.Choice)).query_one("#a", Button).press()     # without games
         (await dialog(pilot, Wd.PickPath)).dismiss([elsewhere])
@@ -954,7 +954,7 @@ async def test_cheats_and_mods_lists_the_drive_games_and_opens_their_cheats(tmp_
         pane = app.pane("cheats")
         t = pane.query_one("#cheatlist", Wd.MarkTable)
         await until(pilot, lambda: t.row_count == 1, "the game")
-        assert not pane.query(Button) and t._mark_col is None        # no checkboxes, no buttons
+        assert not [b for b in pane.query(Button) if b.id != "nodrive-go"] and t._mark_col is None   # no checkboxes, no buttons
         assert "Off" in str(t.get_row_at(0))
         await settle(pilot, 10)
         await pilot.click(t, offset=(10, 1), times=2)                # double-click: its cheats
@@ -1374,3 +1374,28 @@ async def test_a_late_sidebar_highlight_never_switches_back(tmp_path):
         lv.post_message(ListView.Highlighted(lv, lv.children[0]))      # the stale one
         await settle(pilot)
         assert app.query_one(ContentSwitcher).current == "games"
+
+
+
+async def test_sections_that_need_a_drive_say_so_until_one_is_chosen(tmp_path):
+    from textual.widgets import ListItem
+    app = make_app(tmp_path, drive=False)
+    async with app.run_test(size=SIZE) as pilot:
+        for key in ("games", "saves", "cheats", "mods", "homebrew", "backups"):
+            app.action_section(key)
+            await settle(pilot)
+            pane = app.pane(key)
+            panel = pane.query_one(Wd.NoDrive)
+            assert panel.display, key
+            assert not [w for w in pane.children[1:] if w is not panel and w.display], key   # only the title stays
+            assert app.query_one(f"#nav-{key}", ListItem).has_class("-nodrive")
+        assert not app.query_one("#nav-guides", ListItem).has_class("-nodrive")
+        app.pane("games").query_one("#nodrive-go", Button).press()
+        await settle(pilot)
+        from textual.widgets import ContentSwitcher
+        assert app.query_one(ContentSwitcher).current == "drive"
+        app.set_drive(tmp_path / "drive")                         # a drive is chosen
+        await settle(pilot)
+        pane = app.pane("games")
+        assert not pane.query_one(Wd.NoDrive).display and pane.query_one("#table").display
+        assert not app.query_one("#nav-games", ListItem).has_class("-nodrive")

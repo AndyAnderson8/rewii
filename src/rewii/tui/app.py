@@ -53,6 +53,7 @@ class ReWiiApp(App):
     CSS = """
     #sidebar { width: 22; border-right: solid $primary-background; }
     #sidebar ListItem { padding: 0 1; }
+    #sidebar ListItem.-nodrive Label { color: $text-muted; }
     #content { width: 1fr; }
     #main { height: 1fr; }
     /* one button look everywhere, dialogs included: one line, no 3-row border */
@@ -148,10 +149,15 @@ class ReWiiApp(App):
         self.exit()
 
     def format_title(self, title: str, sub_title: str) -> Content:
-        """"ReWii (v0.2.0) - Drive E:\" - a plain hyphen, the drive dimmed."""
-        if not sub_title:
-            return Content(title)
-        return Content.assemble(Content(title), (" - ", "dim"), Content(sub_title).stylize("dim"))
+        """"ReWii (v0.2.0) - Drive E:\" - the name bright; the version, a plain hyphen and
+        the drive dimmed."""
+        name, sep, version = title.partition(" (")
+        parts: list = [Content(name)]
+        if sep:
+            parts.append((f" ({version}", "dim"))
+        if sub_title:
+            parts += [(" - ", "dim"), Content(sub_title).stylize("dim")]
+        return Content.assemble(*parts)
 
     def pane(self, key: str) -> Pane:
         from .base import Pane
@@ -161,6 +167,12 @@ class ReWiiApp(App):
         d = self.drive_layout
         # the header reads "ReWii (v0.2.0) - Drive E:\" (see format_title)
         self.sub_title = f"Drive {d.root}" if d else "No drive"
+        # the sections that need a drive are dimmed in the sidebar until one is chosen
+        from .base import Pane
+        for p in self.query(Pane):
+            p.show_drive_state()
+            item = self.query_one(f"#nav-{p.id}", ListItem)
+            item.set_class(bool(p.NEEDS_DRIVE) and d is None, "-nodrive")
 
     @on(ListView.Highlighted, "#sidebar")
     def _browse(self, ev: ListView.Highlighted) -> None:
@@ -187,6 +199,7 @@ class ReWiiApp(App):
         pane = self.pane(key)
         if sw.current != key:
             sw.current = key
+            pane.show_drive_state()
             pane.reload()
         lv = self.query_one("#sidebar", ListView)
         idx = keys.index(key)

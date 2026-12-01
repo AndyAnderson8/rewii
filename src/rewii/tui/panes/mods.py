@@ -62,6 +62,8 @@ async def choose_cheats(pane: Pane, g: G.Game) -> bool:
 
 
 class CheatsPane(Pane):
+    NEEDS_DRIVE = "Cheats are chosen for the games on the drive."
+
     def __init__(self, **kw: Any) -> None:
         super().__init__(**kw)
         self.games: dict[str, G.Game] = {}       # by row key
@@ -110,6 +112,8 @@ class CheatsPane(Pane):
 
 
 class ModsPane(Pane):
+    NEEDS_DRIVE = "Mods are added to the drive."
+
     def __init__(self, **kw: Any) -> None:
         super().__init__(**kw)
         self.mods: dict[str, Any] = {}           # by name (the row key)

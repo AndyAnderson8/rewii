@@ -332,3 +332,26 @@ def test_a_double_clicked_rewii_in_windows_terminal_moves_to_its_own_window():
     cmd = WC.relaunch_command(r"C:\Apps\rewii.exe", ["--drive", "E:\\"], r"C:\Windows")
     assert cmd[0].endswith("conhost.exe") and "System32" in cmd[0] and cmd[1:] == [r"C:\Apps\rewii.exe", "--drive", "E:\\"]
     assert WC.move_to_own_window() is False                                      # not Windows: nothing happens
+
+
+def test_the_cover_launch_screen_is_a_loading_screen_that_fits_and_keeps_its_colours():
+    import io
+    import random
+    from PIL import Image
+    from rewii.core import forwarder as F
+    rnd = random.Random(1)
+    cover = Image.new("RGB", (300, 420))
+    for _ in range(4000):                                    # a busy cover, many colours
+        x, y = rnd.randrange(300), rnd.randrange(420)
+        cover.paste(tuple(rnd.randrange(256) for _ in range(3)), (x, y, x + 9, y + 9))
+    buf = io.BytesIO()
+    cover.save(buf, "PNG")
+    for title in ("Mario Kart Wii", "The Legend of Zelda: Twilight Princess " * 4, ""):
+        png = F.splash_png(buf.getvalue(), title=title, details="Nintendo · 2008")
+        assert len(png) <= F._SPLASH_LEN
+        im = Image.open(io.BytesIO(png)).convert("RGB")
+        assert im.size == (640, 480)
+        assert im.getpixel((2, 2)) == (F.SPLASH_BG if title else (0, 0, 0))   # never a tinted background
+        if title:
+            assert im.getpixel((620, 240)) == F.SPLASH_BG and im.getpixel((30, 240)) == F.SPLASH_BG
+    assert len(F.splash_png(None, title="Mario Kart Wii")) <= F._SPLASH_LEN      # no cover: text only

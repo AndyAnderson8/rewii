@@ -16,6 +16,7 @@ from ..widgets import human_size
 
 
 class BackupsPane(Pane):
+    NEEDS_DRIVE = "This backs up and restores the drive."
     DEFAULT_CSS = """
     BackupsPane .cards { grid-rows: 13; }
     BackupsPane .card { height: 100%; }

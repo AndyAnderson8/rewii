@@ -360,6 +360,26 @@ class Options(Dialog[str]):
         self.dismiss(self.options[int(bid[3:])][0] if bid.startswith("opt") else None)
 
 
+class NoDrive(Vertical):
+    """What a section that works on the Wii's drive shows while no drive is chosen: why
+    it's empty and the one button that fixes that."""
+
+    DEFAULT_CSS = """
+    NoDrive { height: auto; border: round $warning; padding: 1 2; margin-top: 1; display: none; }
+    NoDrive .head { text-style: bold; margin-bottom: 1; }
+    NoDrive Static { color: $text-muted; margin-bottom: 1; }
+    """
+
+    def __init__(self, what: str) -> None:
+        super().__init__(id="nodrive")
+        self.what = what
+
+    def compose(self) -> ComposeResult:
+        yield Label("No Wii drive chosen yet", classes="head")
+        yield Static(f"{self.what} Choose the Wii's USB drive first.", markup=False)
+        yield Button("Choose drive", id="nodrive-go", variant="primary")
+
+
 class Details(Dialog[str]):
     """What ReWii knows about one item (a game, an app, a WAD), with buttons for what can be
     done to *that* item in one row at the bottom - the way a file's Properties window works.
@@ -402,7 +422,7 @@ CORE_STYLE = "bold cyan"
 
 
 def core_legend(text: str) -> Text:
-    return Text.assemble(("■ Core", CORE_STYLE), f" - {text}")
+    return Text.assemble(("■ Core", CORE_STYLE), f"  {text[:1].upper()}{text[1:]}")
 
 
 class Checklist(Dialog[list[str]]):

@@ -574,12 +574,21 @@ def match_app(inst: InstalledApp, apps: Iterable[App]) -> Optional[App]:
     return find_app(apps, inst.folder)
 
 
+def _same_version(installed: str, latest: str) -> bool:
+    """Do the app's own version (its meta.xml) and the shop's name the same release? The
+    two are often written differently ("r1283" / "4.0 r1283", "v2.3" / "2.3"), so one
+    contained in the other counts as the same."""
+    a, b = _norm_version(installed), _norm_version(latest)
+    return bool(a and b) and (a == b or a in b or b in a)
+
+
 def update_available(installed: Iterable[InstalledApp], apps: Iterable[App]
                      ) -> dict[str, App]:
-    """``{folder: App}`` for installed apps whose OSC version differs.
+    """``{folder: App}`` for installed apps the shop has a newer release of.
 
-    Uses the archive hash recorded at install time when available, else compares
-    the meta.xml version with the index version.
+    The version decides when both are known: the same version is never an update, even
+    when the shop's zip changed since (it repacks zips without a new release). Without a
+    version to compare, the zip's hash recorded at install time is compared with the shop's.
     """
     apps = list(apps)
     out: dict[str, App] = {}
@@ -589,10 +598,10 @@ def update_available(installed: Iterable[InstalledApp], apps: Iterable[App]
         a = match_app(inst, apps)
         if a is None:
             continue
-        if inst.archive_hash and a.archive_hash:
-            if inst.archive_hash.lower() != a.archive_hash.lower():
+        if inst.version and a.version:
+            if not _same_version(inst.version, a.version):
                 out[inst.folder] = a
-        elif a.version and _norm_version(inst.version) != _norm_version(a.version):
+        elif inst.archive_hash and a.archive_hash and inst.archive_hash.lower() != a.archive_hash.lower():
             out[inst.folder] = a
     return out
 

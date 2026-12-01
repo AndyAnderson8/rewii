@@ -21,6 +21,7 @@ APP_NAMES = {SV.APP_SGM: "SaveGame Manager GX", SV.APP_SGM_LEGACY: "SaveGame Man
 
 
 class SavesPane(Pane):
+    NEEDS_DRIVE = "Saves are read from the drive."
     def __init__(self, **kw: Any) -> None:
         super().__init__(**kw)
         self.drive_saves: dict[str, SV.DriveSave] = {}      # by row key: the save's path on the drive
