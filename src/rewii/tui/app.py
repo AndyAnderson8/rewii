@@ -15,6 +15,7 @@ from .. import __version__
 from ..core import config
 from ..core.config import Settings
 from ..core.layout import DriveLayout
+from .widgets import JobBar
 
 if TYPE_CHECKING:
     from ..core.drives import Drive
@@ -53,6 +54,7 @@ class ReWiiApp(App):
     #sidebar { width: 22; border-right: solid $primary-background; }
     #sidebar ListItem { padding: 0 1; }
     #content { width: 1fr; }
+    #main { height: 1fr; }
     """
     BINDINGS = [
         Binding("q", "quit", "Quit"),
@@ -89,11 +91,12 @@ class ReWiiApp(App):
     # ------------------------------------------------------------------ layout
     def compose(self) -> ComposeResult:
         yield Header(show_clock=False)
-        with Horizontal():
+        with Horizontal(id="main"):
             yield ListView(*[ListItem(Label(t), id=f"nav-{k}") for k, t in SECTIONS], id="sidebar")
             with ContentSwitcher(initial="home", id="content"):
                 for k, _ in SECTIONS:
                     yield _make_pane(k)
+        yield JobBar(id="jobbar")
         yield Footer()
 
     def on_mount(self) -> None:
@@ -108,6 +111,31 @@ class ReWiiApp(App):
             self.notify(msg, severity="error", timeout=30)
         if not self.settings.first_run_done:
             self.call_after_refresh(self.pane("home").first_run)  # type: ignore[attr-defined]
+
+    @property
+    def job_bar(self) -> JobBar:
+        return self.query_one("#jobbar", JobBar)
+
+    async def action_quit(self) -> None:
+        if self.job_bar.busy:
+            self._quit_while_busy()
+        else:
+            self.exit()
+
+    @work(exclusive=True, group="quit")
+    async def _quit_while_busy(self) -> None:
+        """Quitting while a job runs would cut it off: ask first, and cancel it."""
+        from .widgets import Confirm
+        bar = self.job_bar
+        if bar.busy:
+            ok = await self.push_screen_wait(Confirm(
+                "Stop and quit?", f"“{bar.title_text}” is still running. Stop it and quit? (Nothing is "
+                "left half-copied: an unfinished copy is cleaned up.)", yes="Stop and quit", no="Keep going"))
+            if ok is not True:
+                return
+            if bar.token is not None:
+                bar.token.cancel()
+        self.exit()
 
     def pane(self, key: str) -> Pane:
         from .base import Pane

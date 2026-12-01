@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from textual.widgets import Button, Input, Label, Select, SelectionList, Static
+from textual.widgets import Button, Input, Label, Select, Static
 
 from fakedisc import make_wii_iso
 from rewii.core import backup as BK
@@ -296,12 +296,12 @@ async def test_setup_asks_the_console_then_installs_the_ticked_apps(tmp_path, mo
         assert [o[0] for o in opts.options] == ["wii", "vwii", "mini", "family"]
         opts.query_one("#opt0", Button).press()                     # a Wii
         box = await dialog(pilot, Wd.Checklist)
-        lst = box.query_one("#list", SelectionList)
+        lst = box.query_one("#list", Wd.MarkTable)
         essential = {x.slug for x in osc.starter_kit("wii", "essential")}
-        assert set(lst.selected) == essential and "d2x-cios-installer" in essential
+        assert set(lst.selected_keys()) == essential and "d2x-cios-installer" in essential
         assert "d2x-cios-installer-vwii" not in [k for k, *_ in box.items]   # not for a Wii
-        lst.select("CleanRip")                                       # an optional extra
-        lst.deselect("wiixplorer")
+        lst.toggle("CleanRip")                                       # an optional extra
+        lst.toggle("wiixplorer")
         box.query_one("#ok", Button).press()
         await until(pilot, lambda: calls, "set-up")
         await dialog(pilot, Wd.Message)
@@ -320,7 +320,7 @@ async def test_leaving_out_a_required_app_asks_first(tmp_path, monkeypatch):
         await settle(pilot)
         app.pane("drive").action_setup()
         box = await dialog(pilot, Wd.Checklist)                     # console known: no question
-        box.query_one("#none", Button).press()
+        box.query_one("#list", Wd.MarkTable).clear_marks()
         box.query_one("#ok", Button).press()
         warn = await dialog(pilot, Wd.Confirm)
         assert "Nintendont" in warn.body
@@ -389,16 +389,19 @@ async def test_cheatpicker_two_placeholder_cheats_keep_typed_values(tmp_path):
         scr = Wd.CheatPicker("Game", cheats, [])
         app.push_screen(scr, got.append)
         await dialog(pilot, Wd.CheatPicker)
-        sl = scr.query_one(SelectionList)
-        sl.select(0)
+        sl = scr.query_one(Wd.MarkTable)
+        await pilot.click(sl, offset=(1, 1))           # the first cheat's checkbox
         await until(pilot, lambda: len(scr.query(Input)) == 1, "first value box")
         scr.query(Input).first().value = "63"
-        sl.select(1)                                   # used to crash with DuplicateIds
+        await pilot.click(sl, offset=(30, 2))          # clicking a cheat's name doesn't tick it
+        await settle(pilot)
+        assert sl.marked == {"0"}
+        sl.toggle("1")                                 # used to crash with DuplicateIds
         await until(pilot, lambda: len(scr.query(Input)) == 2, "second value box")
         boxes = list(scr.query(Input))
         assert boxes[0].value == "63"                  # what was typed is kept
         boxes[1].value = "1F4"
-        sl.select(2)
+        sl.toggle("2")
         await settle(pilot)
         assert [b.value for b in scr.query(Input)] == ["63", "1F4"]
         scr.query_one("#save", Button).press()
@@ -574,16 +577,53 @@ async def test_pickpath_space_ticks_files(tmp_path):
         scr = Wd.PickPath("Pick", start=pick, exts={".wad"}, multiple=True)
         app.push_screen(scr, got.append)
         await dialog(pilot, Wd.PickPath)
-        tree = scr.query_one("#tree")
-        await until(pilot, lambda: len(tree.root.children) == 2, "the two .wad files")
-        assert app.focused is tree
-        await pilot.press("down", "space", "space")
-        assert [p.name for p in scr.marked] == ["a.wad", "b.wad"]
+        t = scr.query_one(Wd.MarkTable)
+        assert t.row_keys() == ["f:a.wad", "f:b.wad"]      # only the files asked for
+        assert app.focused is t
+        await pilot.press("space", "space")
+        assert t.selected_keys() == ["f:a.wad", "f:b.wad"]
         await pilot.press("up", "space")                # cursor is back on a.wad: untick it
-        assert [p.name for p in scr.marked] == ["b.wad"]
+        assert t.selected_keys() == ["f:b.wad"]
+        await pilot.click(t, offset=(1, 0))             # header box: all
+        await settle(pilot)
+        t.toggle("f:a.wad")
+        await settle(pilot)
         scr.query_one("#select", Button).press()
         await closed(pilot)
     assert got == [[pick / "b.wad"]]
+
+
+async def test_pickpath_opens_folders_and_remembers_where_it_was(tmp_path):
+    sub = tmp_path / "Games" / "Wii"
+    sub.mkdir(parents=True)
+    (sub / "Mario.iso").write_bytes(b"x")
+    app = make_app(tmp_path)
+    async with app.run_test(size=SIZE) as pilot:
+        pane = app.pane("home")
+        got = []
+
+        async def go():
+            got.append(await pane.pick("Pick", start=tmp_path, exts={".iso"}))
+            got.append(await pane.pick("Again", exts={".iso"}))
+        task = asyncio.ensure_future(app.run_worker(go()).wait())
+        scr = await dialog(pilot, Wd.PickPath)
+        t = scr.query_one(Wd.MarkTable)
+        t.move_cursor(row=t.row_keys().index("d:Games"))
+        await pilot.press("enter")                       # a folder opens
+        await settle(pilot)
+        scr.query_one("#path", Input).value = str(sub)  # or type a path
+        scr.query_one("#path", Input).focus()
+        await pilot.press("enter")
+        await settle(pilot)
+        assert scr.query_one(Wd.MarkTable).row_keys() == ["f:Mario.iso"]
+        await pilot.press("tab")
+        scr.query_one(Wd.MarkTable).focus()
+        await pilot.press("enter")                       # one file: clicking/Enter picks it
+        again = await dialog(pilot, Wd.PickPath)
+        assert again is not scr and again.cwd == sub     # starts where the last pick was
+        await pilot.press("escape")
+        await task
+    assert got == [[sub / "Mario.iso"], None] and app.settings.last_pick_dir == str(sub)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="uses /dev/null as the device")
@@ -595,7 +635,8 @@ async def test_pickpath_any_path_takes_a_typed_device_and_either_takes_a_folder(
         app.push_screen(scr, got.append)
         await dialog(pilot, Wd.PickPath)
         scr.query_one("#path", Input).value = "/dev/null"
-        scr.query_one("#select", Button).press()
+        scr.query_one("#path", Input).focus()
+        await pilot.press("enter")
         await settle(pilot)
         assert app.screen is scr
         await pilot.press("escape")
@@ -605,7 +646,8 @@ async def test_pickpath_any_path_takes_a_typed_device_and_either_takes_a_folder(
         app.push_screen(scr, got.append)
         await dialog(pilot, Wd.PickPath)
         scr.query_one("#path", Input).value = "/dev/null"
-        scr.query_one("#select", Button).press()
+        scr.query_one("#path", Input).focus()
+        await pilot.press("enter")
         await closed(pilot)
 
         scr = Wd.PickPath("Mod", start=tmp_path, exts={".zip"}, either=True)
@@ -627,7 +669,7 @@ async def _dismiss_all(app) -> None:
         if len(app.screen_stack) == 1:
             if not any(w.group in GROUPS and w.is_running for w in app.workers):
                 return
-        elif not isinstance(app.screen, Wd.Job) and app.screen.is_mounted:
+        elif app.screen.is_mounted:
             app.screen.dismiss(None)
 
 
@@ -922,3 +964,30 @@ async def test_only_the_checkbox_ticks_a_row(tmp_path):
         await pilot.click(t, offset=(1, 0))               # and none
         await settle(pilot)
         assert t.marked == set()
+
+
+async def test_jobs_run_in_the_bottom_bar_and_the_app_stays_usable(tmp_path):
+    import threading
+    app = make_app(tmp_path)
+    gate = threading.Event()
+    out = {}
+    async with app.run_test(size=SIZE, notifications=True) as pilot:
+        pane = app.pane("home")
+
+        async def go():
+            out["first"] = await pane.job("Long work", lambda p, c: gate.wait(10) and "done")
+        task = asyncio.ensure_future(app.run_worker(go()).wait())
+        await until(pilot, lambda: app.job_bar.busy, "the job to start")
+        assert len(app.screen_stack) == 1 and app.job_bar.display      # no dialog in the way
+        app.action_section("games")                                     # still usable
+        await settle(pilot)
+        assert app.query_one("#content").current == "games"
+        second = await pane.job("Other work", lambda p, c: "nope")      # one job at a time
+        assert second is FAILED
+        await settle(pilot)
+        assert any("Long work" in n.message for n in app._notifications)
+        gate.set()
+        await task
+        await settle(pilot)
+        assert not app.job_bar.busy and not app.job_bar.has_class("-running")
+    assert out["first"] == "done"

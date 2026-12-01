@@ -2,6 +2,7 @@
 cancel), file/folder picker, text prompt, and the markable table the list panes share."""
 from __future__ import annotations
 
+import asyncio
 import os
 import string
 import sys
@@ -18,8 +19,8 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.message import Message as TMessage
 from textual.screen import ModalScreen
-from textual.widgets import (Button, DataTable, DirectoryTree, Input, Label, ProgressBar,
-                             SelectionList, Static)
+from textual.widgets import (Button, DataTable, Input, Label, ProgressBar,
+                             Static)
 
 from ..core.drives import human_size  # noqa: F401 - the one human_size; panes import it from here
 from ..core.progress import UNIT_BYTES, Cancelled, CancelToken, ProgressEvent
@@ -36,6 +37,16 @@ def cursor_key(table: DataTable) -> Optional[str]:
 
 
 CHECKED, UNCHECKED = "☑", "☐"
+
+
+def set_count_label(button: Button, word: str, n: int) -> None:
+    """Label a button with how many ticked items it acts on ("Delete (3)"), greyed out
+    at zero, and size it to the new label (a button doesn't re-measure by itself)."""
+    from rich.cells import cell_len
+    text = f"{word} ({n})" if n else word
+    button.label = text
+    button.disabled = not n
+    button.styles.width = cell_len(text) + 2
 
 
 class MarkTable(DataTable):
@@ -56,15 +67,24 @@ class MarkTable(DataTable):
             super().__init__()
             self.table = table
 
+        @property
+        def control(self) -> "MarkTable":
+            return self.table
+
     def __init__(self, **kw: Any) -> None:
         kw.setdefault("cursor_type", "row")
         kw.setdefault("zebra_stripes", True)
         super().__init__(**kw)
         self.marked: set[str] = set()
         self._mark_col: Any = None
+        self.boxless: set[str] = set()      # rows without a checkbox (e.g. folders in a picker)
 
-    def set_columns(self, *labels: str) -> None:
-        self._mark_col = self.add_columns(UNCHECKED, *labels)[0]
+    def set_columns(self, *labels: str, checkboxes: bool = True) -> None:
+        if checkboxes:
+            self._mark_col = self.add_columns(UNCHECKED, *labels)[0]
+        else:
+            self._mark_col = None
+            self.add_columns(*labels)
 
     def row_keys(self) -> list[str]:
         return [str(r.key.value) for r in self.ordered_rows]
@@ -72,18 +92,25 @@ class MarkTable(DataTable):
     def current_key(self) -> Optional[str]:
         return cursor_key(self)
 
-    def fill(self, rows: Iterable[tuple[str, Sequence[Any]]]) -> None:
+    def fill(self, rows: Iterable[tuple[str, Sequence[Any]]], boxless: Iterable[str] = ()) -> None:
         """Replace the rows with ``(key, cells)`` pairs, keeping the highlight on the
-        same row where possible. Ticks on rows that are no longer shown are dropped."""
+        same row where possible. Ticks on rows that are no longer shown are dropped.
+        Rows in ``boxless`` get no checkbox and can't be ticked."""
         keep, keep_row = self.current_key(), self.cursor_row
         before = set(self.marked)
+        self.boxless = set(boxless)
         self.clear()
         keys: list[str] = []
         for key, cells in rows:
             if key in keys:
                 continue       # never crash on a repeated key
             keys.append(key)
-            self.add_row(CHECKED if key in self.marked else UNCHECKED, *cells, key=key)
+            if self._mark_col is None:
+                self.add_row(*cells, key=key)
+            else:
+                box = "" if key in self.boxless else CHECKED if key in self.marked else UNCHECKED
+                self.add_row(box, *cells, key=key)
+        self.marked -= self.boxless
         self.marked &= set(keys)
         if keys:
             self.move_cursor(row=keys.index(keep) if keep in keys else min(keep_row, len(keys) - 1))
@@ -94,7 +121,7 @@ class MarkTable(DataTable):
         return [k for k in self.row_keys() if k in self.marked]
 
     def _marks_changed(self, before: set[str] | None = None) -> None:
-        keys = self.row_keys()
+        keys = [k for k in self.row_keys() if k not in self.boxless]
         all_on = bool(keys) and all(k in self.marked for k in keys)
         if self._mark_col is not None and self._mark_col in self.columns:
             self.columns[self._mark_col].label = Text(CHECKED if all_on else UNCHECKED)
@@ -103,8 +130,10 @@ class MarkTable(DataTable):
             self.post_message(self.MarksChanged(self))
 
     def set_marks(self, keys: Iterable[str]) -> None:
+        if self._mark_col is None:
+            return
         before = set(self.marked)
-        shown = self.row_keys()
+        shown = [k for k in self.row_keys() if k not in self.boxless]
         self.marked = {k for k in keys if k in shown}
         for k in shown:
             self.update_cell(k, self._mark_col, CHECKED if k in self.marked else UNCHECKED)
@@ -114,6 +143,8 @@ class MarkTable(DataTable):
         self.set_marks([])
 
     def toggle(self, key: str) -> None:
+        if self._mark_col is None or key in self.boxless:
+            return
         before = set(self.marked)
         self.marked.symmetric_difference_update({key})
         self.update_cell(key, self._mark_col, CHECKED if key in self.marked else UNCHECKED)
@@ -128,12 +159,12 @@ class MarkTable(DataTable):
             self.move_cursor(row=self.cursor_row + 1)
 
     def toggle_all(self) -> None:
-        keys = self.row_keys()
+        keys = [k for k in self.row_keys() if k not in self.boxless]
         self.set_marks([] if keys and all(k in self.marked for k in keys) else keys)
 
     async def _on_click(self, event: events.Click) -> None:
         meta = event.style.meta
-        if self._mark_col is not None and meta.get("column") == 0:
+        if self._mark_col is not None and meta.get("column") == 0 and not meta.get("out_of_bounds"):
             event.stop()
             row = meta.get("row")
             if row == -1:                       # the header's checkbox
@@ -275,7 +306,7 @@ class Checklist(ModalScreen[Optional[list[str]]]):
     Checklist { align: center middle; }
     Checklist > Vertical { width: 90; max-width: 98%; height: auto; max-height: 95%; border: thick $primary; background: $surface; padding: 1 2; }
     Checklist #body { margin-bottom: 1; }
-    Checklist SelectionList { height: auto; max-height: 20; }
+    Checklist MarkTable { height: auto; max-height: 20; }
     Checklist #why { height: 3; color: $text-muted; margin-top: 1; }
     Checklist Horizontal { height: auto; align-horizontal: right; }
     Checklist Horizontal Button { margin-left: 1; }
@@ -290,29 +321,30 @@ class Checklist(ModalScreen[Optional[list[str]]]):
 
     def compose(self) -> ComposeResult:
         with Vertical():
-            yield Label(f"[b]{self.t}[/b]  [dim]Space ticks or unticks[/dim]")
+            yield Label(f"[b]{self.t}[/b]  [dim]Tick with the boxes; the top box ticks all.[/dim]")
             if self.body:
                 yield Static(self.body, id="body", markup=False)
-            yield SelectionList(*[(label, k, on_) for k, label, _w, on_ in self.items], id="list")
+            yield MarkTable(id="list")
             yield Static("", id="why", markup=False)
             with Horizontal():
                 yield Button("Cancel", id="cancel")
-                yield Button("Tick all", id="all")
-                yield Button("Untick all", id="none")
                 yield Button(self.yes, id="ok", variant="primary")
 
-    def on_selection_list_selection_highlighted(self, ev: SelectionList.SelectionHighlighted) -> None:
-        self.query_one("#why", Static).update(self.why.get(ev.selection.value, ""))
+    def on_mount(self) -> None:
+        t = self.query_one("#list", MarkTable)
+        t.set_columns("Item")
+        t.fill([(k, [label]) for k, label, _w, _on in self.items])
+        t.set_marks([k for k, _label, _w, on_ in self.items if on_])
+        t.focus()
+
+    @on(DataTable.RowHighlighted, "#list")
+    def _hl(self, ev: DataTable.RowHighlighted) -> None:
+        self.query_one("#why", Static).update(self.why.get(str(ev.row_key.value), ""))
 
     @on(Button.Pressed)
     def _pressed(self, ev: Button.Pressed) -> None:
-        lst = self.query_one("#list", SelectionList)
-        if ev.button.id == "all":
-            lst.select_all()
-        elif ev.button.id == "none":
-            lst.deselect_all()
-        elif ev.button.id == "ok":
-            ticked = set(lst.selected)
+        if ev.button.id == "ok":
+            ticked = set(self.query_one("#list", MarkTable).selected_keys())
             self.dismiss([k for k, *_ in self.items if k in ticked])
         else:
             self.dismiss(None)
@@ -382,38 +414,71 @@ class Prompt(ModalScreen[Optional[str]]):
         self.dismiss(None)
 
 
-class Job(ModalScreen[Any]):
-    """Runs ``fn(progress, cancel)`` in a thread with a progress bar and Cancel button.
+class JobBar(Horizontal):
+    """The progress of the job running now, docked at the bottom of the window, so the
+    rest of ReWii can still be used meanwhile. One job at a time (``busy``).
 
-    Dismisses with the function's return value, or ``JobFailed``/``Cancelled`` instances.
-    """
+    :meth:`run` starts ``fn(progress, cancel)`` in a thread and returns a future that
+    resolves to its result, or to ``JobFailed``/``Cancelled`` instances."""
 
     DEFAULT_CSS = """
-    Job { align: center middle; }
-    Job > Vertical { width: 76; max-width: 95%; height: auto; border: thick $accent; background: $surface; padding: 1 2; }
-    Job #msg { height: 2; margin: 1 0; }
-    Job ProgressBar { width: 100%; }
-    Job Horizontal { height: auto; align-horizontal: right; margin-top: 1; }
+    JobBar { height: 2; background: $boost; border-top: solid $accent; padding: 0 1; display: none; }
+    JobBar.-running { display: block; }
+    JobBar #jtitle { width: auto; max-width: 40; text-style: bold; padding: 0 2 0 0; height: 1; }
+    JobBar #jmsg { width: 1fr; color: $text-muted; padding: 0 1 0 0; height: 1; }
+    JobBar ProgressBar { width: 44; height: 1; }
+    JobBar Button { height: 1; min-width: 10; border: none; margin-left: 1; }
     """
 
-    def __init__(self, title: str, fn: Callable[[Callable[[ProgressEvent], None], CancelToken], Any],
-                 cancellable: bool = True) -> None:
-        super().__init__()
-        self.t = title
-        self.fn = fn
-        self.token = CancelToken()
-        self.cancellable = cancellable
+    def __init__(self, **kw: Any) -> None:
+        super().__init__(**kw)
+        self.title_text = ""
+        self.token: Optional[CancelToken] = None
+        self._future: Optional[asyncio.Future[Any]] = None
+
+    @property
+    def busy(self) -> bool:
+        return self._future is not None and not self._future.done()
 
     def compose(self) -> ComposeResult:
-        with Vertical():
-            yield Label(f"[b]{self.t}[/b]")
-            yield Static("Starting…", id="msg", markup=False)
-            yield ProgressBar(id="bar", show_eta=True)
-            with Horizontal():
-                yield Button("Cancel", id="cancel", variant="warning", disabled=not self.cancellable)
+        yield Label("", id="jtitle", markup=False)
+        yield Static("", id="jmsg", markup=False)
+        yield ProgressBar(id="jbar", show_eta=True)
+        yield Button("Cancel", id="jcancel", variant="warning")
 
-    def on_mount(self) -> None:
-        threading.Thread(target=self._run, daemon=True).start()
+    def run(self, title: str, fn: Callable[[Callable[[ProgressEvent], None], CancelToken], Any],
+            cancellable: bool = True) -> "asyncio.Future[Any]":
+        loop = asyncio.get_running_loop()
+        fut: asyncio.Future[Any] = loop.create_future()
+        self._future, self.title_text, self.token = fut, title, CancelToken()
+        self.query_one("#jtitle", Label).update(title)
+        self.query_one("#jmsg", Static).update("Starting…")
+        self.query_one("#jbar", ProgressBar).update(total=None, progress=0)
+        cancel = self.query_one("#jcancel", Button)
+        cancel.disabled, cancel.display = False, cancellable
+        self.add_class("-running")
+        token = self.token
+
+        def work() -> None:
+            result: Any
+            try:
+                result = fn(self._progress, token)
+            except Cancelled:
+                result = Cancelled()
+            except BaseException as e:  # noqa: BLE001 - shown to the user
+                result = JobFailed(e, traceback.format_exc())
+            try:
+                self.app.call_from_thread(self._finish, fut, result)
+            except Exception:  # noqa: BLE001 - the app is closing
+                pass
+
+        threading.Thread(target=work, daemon=True).start()
+        return fut
+
+    def _finish(self, fut: "asyncio.Future[Any]", result: Any) -> None:
+        self.remove_class("-running")
+        if not fut.done():
+            fut.set_result(result)
 
     def _progress(self, ev: ProgressEvent) -> None:
         try:
@@ -422,35 +487,22 @@ class Job(ModalScreen[Any]):
             pass
 
     def _update(self, ev: ProgressEvent) -> None:
-        bar = self.query_one("#bar", ProgressBar)
+        bar = self.query_one("#jbar", ProgressBar)
         if ev.total > 0:
             bar.update(total=ev.total, progress=ev.done)
         else:
             bar.update(total=None)
         if ev.message:
-            # sizes only for byte counts (ev.unit says so), and only when they are worth showing
             sized = ev.unit == UNIT_BYTES and ev.total > 10_000_000
             extra = f"  ({human_size(ev.done)} / {human_size(ev.total)})" if sized else ""
-            self.query_one("#msg", Static).update(ev.message + extra)
+            self.query_one("#jmsg", Static).update(ev.message + extra)
 
-    def _run(self) -> None:
-        result: Any
-        try:
-            result = self.fn(self._progress, self.token)
-        except Cancelled:
-            result = Cancelled()
-        except BaseException as e:  # noqa: BLE001 - shown to the user
-            result = JobFailed(e, traceback.format_exc())
-        try:
-            self.app.call_from_thread(self.dismiss, result)
-        except Exception:  # noqa: BLE001 - the app is closing
-            pass
-
-    @on(Button.Pressed, "#cancel")
+    @on(Button.Pressed, "#jcancel")
     def _cancel(self) -> None:
-        self.token.cancel()
-        self.query_one("#msg", Static).update("Cancelling…")
-        self.query_one("#cancel", Button).disabled = True
+        if self.token is not None:
+            self.token.cancel()
+        self.query_one("#jmsg", Static).update("Cancelling…")
+        self.query_one("#jcancel", Button).disabled = True
 
 
 class JobFailed:
@@ -480,61 +532,39 @@ def _roots() -> list[Path]:
     return roots
 
 
-class _FilteredTree(DirectoryTree):
-    """Directory tree with a file filter. Space asks the picker to tick the
-    highlighted file (the stock tree uses Space to expand/collapse, which hid it)."""
-
-    BINDINGS = [Binding("space", "mark", "Mark/unmark")]
-
-    class MarkRequested(TMessage):
-        pass
-
-    def __init__(self, path: Path, exts: set[str] | None, dirs_only: bool, **kw: Any) -> None:
-        super().__init__(path, **kw)
-        self.exts = exts
-        self.dirs_only = dirs_only
-
-    def action_mark(self) -> None:
-        self.post_message(self.MarkRequested())
-
-    def filter_paths(self, paths: Iterable[Path]) -> Iterable[Path]:
-        out = []
-        for p in paths:
-            if p.name.startswith("."):
-                continue
-            try:
-                if p.is_dir() or not self.dirs_only and (not self.exts or p.suffix.lower() in self.exts):
-                    out.append(p)
-            except OSError:
-                pass
-        return out
-
-
 def _clean_path(text: str) -> Path:
     return Path(text.strip().strip('"')).expanduser()
 
 
-class PickPath(ModalScreen[Optional[list[Path]]]):
-    """File or folder picker. Type a path or browse.
+def _root_label(r: Path) -> str:
+    if r == Path.home():
+        return "Home"
+    return str(r) if len(str(r)) < 14 else r.name
 
-    Modes: a single file (default); ``multiple`` files (Space ticks them);
-    ``folder``; ``either`` a matching file or a folder; ``any_path`` - anything
-    that exists and isn't a folder, including device nodes such as ``/dev/sdb``
-    or ``\\\\.\\PhysicalDrive2`` that can only be typed.
+
+class PickPath(ModalScreen[Optional[list[Path]]]):
+    """File or folder picker that looks like the rest of ReWii's lists.
+
+    Type or paste a path into the box (Enter goes there), or click through folders
+    (Up goes back). Modes: a single file (default; click it); ``multiple`` files (tick
+    them, then Select); ``folder`` (open it, then Select); ``either`` a matching file or
+    a folder; ``any_path`` - anything that exists and isn't a folder, including device
+    nodes such as ``/dev/sdb`` or ``\\\\.\\PhysicalDrive2`` that can only be typed.
     """
 
     DEFAULT_CSS = """
     PickPath { align: center middle; }
-    PickPath > Vertical { width: 100; max-width: 98%; height: 90%; border: thick $primary; background: $surface; padding: 0 1; }
-    PickPath #roots { height: auto; }
-    PickPath #roots Button { min-width: 6; margin-right: 1; }
-    PickPath DirectoryTree { height: 1fr; }
-    PickPath #picked { height: auto; max-height: 4; color: $text-muted; }
-    PickPath Horizontal#btns { height: auto; align-horizontal: right; }
+    PickPath > Vertical { width: 110; max-width: 98%; height: 92%; border: thick $primary; background: $surface; padding: 0 1; }
+    PickPath #where { height: auto; margin: 1 0 0 0; }
+    PickPath #where Button { min-width: 6; margin-right: 1; height: 1; border: none; }
+    PickPath #path { margin: 1 0 0 0; }
+    PickPath MarkTable { height: 1fr; margin-top: 1; }
+    PickPath #picked { height: auto; max-height: 3; color: $text-muted; }
+    PickPath Horizontal#btns { height: auto; align-horizontal: right; margin-bottom: 1; }
     PickPath #btns Button { margin-left: 1; }
     """
 
-    BINDINGS = [("escape", "cancel", "Cancel")]
+    BINDINGS = [("escape", "cancel", "Cancel"), ("backspace", "up", "Up")]
 
     def __init__(self, title: str, start: Path | None = None, exts: set[str] | None = None,
                  folder: bool = False, multiple: bool = False, either: bool = False,
@@ -545,53 +575,133 @@ class PickPath(ModalScreen[Optional[list[Path]]]):
             ok = bool(start and start.is_dir())
         except OSError:
             ok = False
-        self.start = start if ok and start else Path.home()
-        self.exts = exts
+        self.cwd = start if ok and start else Path.home()
+        self.exts = {e.lower() for e in exts} if exts else None
         self.folder = folder
         self.multiple = multiple and not folder
         self.either = either
         self.any_path = any_path
-        self.marked: list[Path] = []
-        self.current: Path | None = None
         self._root_paths: list[Path] = []
+        self._entries: dict[str, Path] = {}
 
     def compose(self) -> ComposeResult:
         if self.folder:
-            hint = "Choose a folder, then press Select."
+            hint = "Open the folder you want, then press Select."
         elif self.multiple:
-            hint = "Enter opens folders. Space ticks files (pick several), then press Select."
+            hint = "Tick the files (the top box ticks all), then press Select. Click a folder to open it."
         elif self.either:
-            hint = "Pick a file or a folder, then press Select."
+            hint = "Click a file, or open a folder and press Select."
         elif self.any_path:
-            hint = "Pick a file, or type a device path, then press Select."
+            hint = "Click a file, or type a device path into the box and press Enter."
         else:
-            hint = "Pick a file, then press Select."
+            hint = "Click the file you want. Click a folder to open it."
         self._root_paths = _roots()[:8]
         with Vertical():
-            yield Label(f"[b]{self.t}[/b]  [dim]{hint}[/dim]")
-            with Horizontal(id="roots"):
+            yield Static(f"[b]{self.t}[/b]\n[dim]{hint} You can also type or paste a path.[/dim]")
+            with Horizontal(id="where"):
+                yield Button("↑ Up", id="up")
                 for i, r in enumerate(self._root_paths):
-                    yield Button(str(r) if len(str(r)) < 18 else r.name, id=f"root{i}", classes="root")
-            yield Input(str(self.start), id="path", placeholder="Type or paste a path")
-            yield _FilteredTree(self.start, self.exts, self.folder, id="tree")
+                    yield Button(_root_label(r), id=f"root{i}", classes="root")
+            yield Input(str(self.cwd), id="path", placeholder="Type or paste a folder or file, then press Enter")
+            yield MarkTable(id="list")
             yield Static("", id="picked", markup=False)
             with Horizontal(id="btns"):
                 yield Button("Cancel", id="cancel")
-                yield Button("Select", id="select", variant="primary")
+                if self.folder or self.multiple or self.either:
+                    yield Button("Select", id="select", variant="primary")
 
     def on_mount(self) -> None:
-        self.query_one("#tree", _FilteredTree).focus()
+        self.query_one("#list", MarkTable).set_columns("Name", "Size", "Modified", checkboxes=self.multiple)
+        self._show(self.cwd)
+        self.query_one("#list", MarkTable).focus()
+
+    # ------------------------------------------------------------------ listing
+    def _wanted(self, p: Path) -> bool:
+        if self.folder:
+            return False
+        return not self.exts or p.suffix.lower() in self.exts or self.any_path
+
+    def _show(self, folder: Path) -> None:
+        try:
+            items = sorted(folder.iterdir(), key=lambda p: p.name.lower())
+        except OSError as e:
+            self.app.notify(f"Can't open {folder}: {e.strerror or e}", severity="warning")
+            return
+        self.cwd = folder
+        self.query_one("#path", Input).value = str(folder)
+        dirs, files = [], []
+        for p in items:
+            if p.name.startswith(".") or p.name.lower() in ("$recycle.bin", "system volume information"):
+                continue
+            try:
+                if p.is_dir():
+                    dirs.append(p)
+                elif p.is_file() and self._wanted(p):
+                    files.append(p)
+            except OSError:
+                continue
+        import datetime as _dt
+        rows: list[tuple[str, list[Any]]] = []
+        self._entries = {}
+        for p in dirs:
+            key = "d:" + p.name
+            self._entries[key] = p
+            rows.append((key, [f"📁 {p.name}", "", ""]))
+        for p in files:
+            key = "f:" + p.name
+            self._entries[key] = p
+            try:
+                st = p.stat()
+                size, when = human_size(st.st_size), _dt.datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d")
+            except OSError:
+                size, when = "?", ""
+            rows.append((key, [p.name, size, when]))
+        t = self.query_one("#list", MarkTable)
+        t.clear_marks()
+        t.fill(rows, boxless=[k for k in self._entries if k.startswith("d:")])
+        if t.row_count:
+            t.move_cursor(row=0)
+        self._update_picked()
+
+    def _update_picked(self) -> None:
+        if not self.multiple:
+            return
+        t = self.query_one("#list", MarkTable)
+        names = [self._entries[k].name for k in t.selected_keys()]
+        self.query_one("#picked", Static).update(f"Ticked ({len(names)}): " + ", ".join(names) if names else "")
+
+    @on(MarkTable.MarksChanged)
+    def _marks(self) -> None:
+        self._update_picked()
+
+    @on(DataTable.RowSelected, "#list")
+    def _open(self, ev: DataTable.RowSelected) -> None:
+        p = self._entries.get(str(ev.row_key.value))
+        if p is None:
+            return
+        if str(ev.row_key.value).startswith("d:"):
+            self._show(p)
+        elif not self.multiple and not self.folder:
+            self.dismiss([p])
+
+    def action_up(self) -> None:
+        if self.focused is self.query_one("#path", Input):
+            return                      # Backspace edits the path box
+        parent = self.cwd.parent
+        if parent != self.cwd:
+            self._show(parent)
+
+    @on(Button.Pressed, "#up")
+    def _up(self) -> None:
+        parent = self.cwd.parent
+        if parent != self.cwd:
+            self._show(parent)
 
     @on(Button.Pressed, ".root")
     def _root(self, ev: Button.Pressed) -> None:
-        self._goto(self._root_paths[int((ev.button.id or "root0")[4:])])
+        self._show(self._root_paths[int((ev.button.id or "root0")[4:])])
 
-    def _goto(self, p: Path) -> None:
-        tree = self.query_one("#tree", _FilteredTree)
-        tree.path = p
-        self.query_one("#path", Input).value = str(p)
-        self.current = p
-
+    # ------------------------------------------------------------------ choosing
     def _is_file(self, p: Path) -> bool:
         try:
             if self.any_path:
@@ -611,47 +721,11 @@ class PickPath(ModalScreen[Optional[list[Path]]]):
     def _typed(self, ev: Input.Submitted) -> None:
         p = _clean_path(ev.value)
         if self._is_dir(p):
-            self._goto(p)
+            self._show(p)
         elif self._is_file(p) and not self.folder:
             self.dismiss([p])
         else:
             self.app.notify("Nothing found at that path", severity="warning")
-
-    @on(DirectoryTree.DirectorySelected)
-    def _dir(self, ev: DirectoryTree.DirectorySelected) -> None:
-        self.current = ev.path
-        self.query_one("#path", Input).value = str(ev.path)
-
-    @on(DirectoryTree.FileSelected)
-    def _file(self, ev: DirectoryTree.FileSelected) -> None:
-        self.current = ev.path
-        self.query_one("#path", Input).value = str(ev.path)
-        if not self.multiple and not self.folder and not self.either:
-            self.dismiss([ev.path])
-
-    @on(_FilteredTree.MarkRequested)
-    def _mark_requested(self) -> None:
-        self.action_mark()
-
-    def action_mark(self) -> None:
-        if not self.multiple:
-            return
-        tree = self.query_one("#tree", _FilteredTree)
-        node = tree.cursor_node
-        if not node or not node.data:
-            return
-        p = Path(node.data.path)
-        if self._is_dir(p):
-            if node.allow_expand:
-                node.toggle()
-            return
-        if p in self.marked:
-            self.marked.remove(p)
-        else:
-            self.marked.append(p)
-        self.query_one("#picked", Static).update(
-            (f"Ticked ({len(self.marked)}): " + ", ".join(x.name for x in self.marked)) if self.marked else "")
-        tree.action_cursor_down()
 
     def action_cancel(self) -> None:
         self.dismiss(None)
@@ -660,40 +734,34 @@ class PickPath(ModalScreen[Optional[list[Path]]]):
     def _cancel(self) -> None:
         self.dismiss(None)
 
-    def _matching_files(self, folder: Path) -> list[Path]:
-        try:
-            return sorted(x for x in folder.iterdir()
-                          if x.is_file() and x.suffix.lower() in (self.exts or set()))
-        except OSError:
-            return []
-
     @on(Button.Pressed, "#select")
     def _select(self) -> None:
-        if self.marked:
-            self.dismiss(list(self.marked))
+        t = self.query_one("#list", MarkTable)
+        if self.multiple:
+            picked = [self._entries[k] for k in t.selected_keys()]
+            if picked:
+                self.dismiss(picked)
+                return
+            cur = self._entries.get(t.current_key() or "")
+            if cur is not None and not self._is_dir(cur):
+                self.dismiss([cur])
+                return
+            self.app.notify("Tick the files you want first", severity="warning")
             return
-        p = _clean_path(self.query_one("#path", Input).value)
-        if self.folder:
-            if self._is_dir(p):
-                self.dismiss([p])
+        typed = _clean_path(self.query_one("#path", Input).value)
+        if self.either:
+            cur = self._entries.get(t.current_key() or "")
+            if cur is not None and self._is_file(cur):
+                self.dismiss([cur])
+            elif self._is_dir(typed):
+                self.dismiss([typed])
             else:
-                self.app.notify("Choose a folder", severity="warning")
-        elif self.either:
-            if self._is_dir(p) or (self._is_file(p) and (not self.exts or p.suffix.lower() in self.exts)):
-                self.dismiss([p])
-            else:
-                self.app.notify("Choose a folder or a matching file", severity="warning")
-        elif self._is_file(p):
-            self.dismiss([p])
-        elif self._is_dir(p) and self.multiple and self.exts:
-            files = self._matching_files(p)
-            if files:
-                self.dismiss(files)
-            else:
-                self.app.notify("No matching files in this folder", severity="warning")
+                self.app.notify("Choose a file or a folder", severity="warning")
+            return
+        if self._is_dir(typed):
+            self.dismiss([typed])
         else:
-            self.app.notify("Choose a file or type a device path" if self.any_path else "Choose a file",
-                            severity="warning")
+            self.app.notify("Choose a folder", severity="warning")
 
 
 class CheatPicker(ModalScreen[Optional[tuple[list[int], dict[int, dict[str, str]]]]]):
@@ -705,7 +773,7 @@ class CheatPicker(ModalScreen[Optional[tuple[list[int], dict[int, dict[str, str]
     DEFAULT_CSS = """
     CheatPicker { align: center middle; }
     CheatPicker > Vertical { width: 110; max-width: 98%; height: 90%; border: thick $primary; background: $surface; padding: 0 1; }
-    CheatPicker SelectionList { height: 1fr; }
+    CheatPicker MarkTable { height: 1fr; }
     CheatPicker #info { height: 6; color: $text-muted; }
     CheatPicker #vals { height: auto; max-height: 10; }
     CheatPicker Horizontal#btns { height: auto; align-horizontal: right; }
@@ -726,26 +794,35 @@ class CheatPicker(ModalScreen[Optional[tuple[list[int], dict[int, dict[str, str]
 
     def compose(self) -> ComposeResult:
         with Vertical():
-            yield Label(f"[b]Cheats – {self.t}[/b]  [dim]Space ticks a cheat. Cheats marked ✎ need a value.[/dim]",
+            yield Label(f"[b]Cheats – {self.t}[/b]  [dim]Tick cheats with the boxes. Cheats marked ✎ need a value.[/dim]",
                         markup=True)
-            yield SelectionList(*[((("✎ " if c.needs_values else "") + c.name), i, i in self.pre)
-                                  for i, c in enumerate(self.cheats)], id="list")
+            yield MarkTable(id="list")
             yield Static("", id="info", markup=False)
             yield VerticalScroll(id="vals")
             with Horizontal(id="btns"):
                 yield Button("Cancel", id="cancel")
-                yield Button("No cheats", id="none")
+                yield Button("Turn cheats off", id="none")
                 yield Button("Save", id="save", variant="primary")
 
     async def on_mount(self) -> None:
+        t = self.query_one("#list", MarkTable)
+        t.set_columns("Cheat")
+        t.fill([(str(i), [("✎ " if c.needs_values else "") + c.name]) for i, c in enumerate(self.cheats)])
+        t.set_marks([str(i) for i in self.pre])
+        t.focus()
         await self._refresh_values()
 
-    def on_selection_list_selection_highlighted(self, ev: SelectionList.SelectionHighlighted) -> None:
-        c = self.cheats[ev.selection.value]
+    def _ticked(self) -> list[int]:
+        return sorted(int(k) for k in self.query_one("#list", MarkTable).selected_keys())
+
+    @on(DataTable.RowHighlighted, "#list")
+    def _hl(self, ev: DataTable.RowHighlighted) -> None:
+        c = self.cheats[int(str(ev.row_key.value))]
         codes = "\n".join(f"{a} {b}" for a, b in c.codes[:4]) + ("\n…" if len(c.codes) > 4 else "")
         self.query_one("#info", Static).update((c.comment or "") + "\n" + codes)
 
-    async def on_selection_list_selected_changed(self) -> None:
+    @on(MarkTable.MarksChanged, "#list")
+    async def _ticks(self) -> None:
         await self._refresh_values()
 
     def _remember(self) -> None:
@@ -757,7 +834,7 @@ class CheatPicker(ModalScreen[Optional[tuple[list[int], dict[int, dict[str, str]
 
     async def _refresh_values(self) -> None:
         """Show one value box per placeholder of the ticked cheats, keeping what was typed."""
-        sel = sorted(self.query_one("#list", SelectionList).selected)
+        sel = self._ticked()
         want = [(i, letter) for i in sel for letter in self.cheats[i].placeholders]
         if want == self._shown:
             return
@@ -787,7 +864,7 @@ class CheatPicker(ModalScreen[Optional[tuple[list[int], dict[int, dict[str, str]
     @on(Button.Pressed, "#save")
     def _s(self) -> None:
         self._remember()
-        sel = sorted(self.query_one("#list", SelectionList).selected)
+        sel = self._ticked()
         # keyed by position in the selected list, not by name: two cheats can share a name
         values: dict[int, dict[str, str]] = {}
         for pos, i in enumerate(sel):
