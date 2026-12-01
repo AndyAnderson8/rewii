@@ -6,12 +6,20 @@ while the version is 0.x, releases are marked as pre-releases.
 ## [Unreleased]
 
 ### Added
+- ReWii updates itself: Settings → "Check for updates" and "Update now" download the new
+  version for your computer, check it against the release's checksums and replace the
+  app (restart to use it). At start ReWii says when a new version is out; a release marked
+  urgent (a serious fix) is shown in a dialog that offers to update right away.
+- Click a column header to sort any list by it (again to reverse); sizes sort as sizes.
 - A "Cheats & mods" section: the games on the drive with their cheats (click a game to
   choose them, tick games to turn cheats off), and Riivolution mods (add, or tick and
   remove), with what each one is and how it's used on the Wii.
 - ReWii has an icon (shown on the Windows app and in the README).
 
 ### Changed
+- The title bar shows just "ReWii" and the drive; the version is on Home and in Settings.
+- Shorter text everywhere at first glance: one-line section intros, shorter drive-check
+  messages (the button says what the fix does; hover it for more), plain drive formats.
 - One button style everywhere, dialogs included: plain one-line buttons, no tall boxes.
 - Settings is back to plain rows, with Save at the top like the other sections' buttons.
 - Every list starts right under its buttons; the number ticked is shown at the end of the
@@ -124,6 +132,7 @@ while the version is 0.x, releases are marked as pre-releases.
   screen; a setting of "classic" becomes "cover art".
 
 ### Fixed
+- The update check only looked at full releases, so it never saw ReWii's (pre-)releases.
 - The Windows app's icon: it's now stored the classic way, so Explorer shows it on the
   .exe. ReWii also names its window "ReWii" and gives the classic console window its icon
   (Windows Terminal keeps its own icon for its tab and taskbar button).

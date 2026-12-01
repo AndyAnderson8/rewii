@@ -463,7 +463,7 @@ def test_health_reports_a_read_only_drive(lay, monkeypatch):
             return self.st.f_flag | os.ST_RDONLY
     monkeypatch.setattr(os, "statvfs", lambda p: RO(real(p)))
     fs = H.check(lay)
-    assert fs[0].id == "read_only" and fs[0].severity == H.ERROR and "write-protected" in fs[0].message
+    assert fs[0].id == "read_only" and fs[0].severity == H.ERROR and "write-protected" in fs[0].message.lower()
     assert not fs[0].auto_fixable
 
 
@@ -667,9 +667,9 @@ def test_cluster_size_warning_matches_what_the_formatter_would_choose():
     assert [f for f in H.check_drive(_fat_drive(2 * gib, 16384)) if f.id == "cluster_size"] == []
     assert [f for f in H.check_drive(_fat_drive(64 * gib, 32768)) if f.id == "cluster_size"] == []
     f = [f for f in H.check_drive(_fat_drive(64 * gib, 4096)) if f.id == "cluster_size"]
-    assert len(f) == 1 and "32 KB clusters are recommended" in f[0].message
+    assert len(f) == 1 and "32 KB load games faster" in f[0].message
     f = [f for f in H.check_drive(_fat_drive(2 * gib, 4096)) if f.id == "cluster_size"]
-    assert len(f) == 1 and "16 KB clusters are recommended" in f[0].message
+    assert len(f) == 1 and "16 KB load games faster" in f[0].message
 
 
 def test_starter_kit_without_a_console_type_leaves_out_console_specific_apps(lay):

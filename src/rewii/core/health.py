@@ -71,18 +71,16 @@ def check_drive(drive: Drive) -> list[Finding]:
     fs = drive.filesystem
     if fs == NTFS:
         out.append(Finding("fs_ntfs", WARN,
-                           "This drive uses NTFS. USB Loader GX can play Wii games from NTFS, but "
-                           "the Homebrew Channel, Nintendont (GameCube games) and most apps need "
-                           "FAT32. Reformatting to FAT32 is recommended.", Fix.FORMAT_DRIVE))
+                           "NTFS: Wii games work, but the Homebrew Channel, GameCube games and most "
+                           "apps need FAT32.", Fix.FORMAT_DRIVE))
     elif fs == EXFAT:
         out.append(Finding("fs_exfat", ERROR,
                            "This drive uses exFAT, which the Wii can't read. It needs to be "
                            "reformatted to FAT32.", Fix.FORMAT_DRIVE))
     elif fs == WBFS:
         out.append(Finding("fs_wbfs", ERROR,
-                           "This drive uses the old WBFS format, which today's loaders and apps "
-                           "don't use. Format it as FAT32 and add your games again (formatting "
-                           "erases the games on it).", Fix.FORMAT_DRIVE))
+                           "Old WBFS format, which today's loaders don't use. Format it as FAT32 "
+                           "(erases it) and add your games again.", Fix.FORMAT_DRIVE))
     elif fs == FAT16:
         out.append(Finding("fs_fat16", ERROR,
                            "This drive uses FAT16, which is too small for Wii games. It needs to "
@@ -102,10 +100,9 @@ def check_drive(drive: Drive) -> list[Finding]:
     # a small drive can't have 32 KB clusters: what ReWii's formatter chose is right for it
     if fs == FAT32 and cs and cs not in (RECOMMENDED_CLUSTER, want):
         out.append(Finding("cluster_size", WARN,
-                           f"This drive uses {cs // 1024 or cs} {'KB' if cs >= 1024 else 'byte'} "
-                           f"clusters. {want // 1024} KB clusters are recommended for the Wii on a "
-                           "drive this size (faster loading, fewer problems). Reformatting fixes "
-                           "this.", Fix.FORMAT_DRIVE, data={"cluster_size": cs, "expected": want}))
+                           f"{cs // 1024 or cs} {'KB' if cs >= 1024 else 'byte'} clusters; "
+                           f"{want // 1024} KB load games faster. Reformatting fixes this.",
+                           Fix.FORMAT_DRIVE, data={"cluster_size": cs, "expected": want}))
     if drive.size > MAX_SIZE:
         out.append(Finding("too_big", WARN,
                            f"This drive is {human_size(drive.size)}. A Wii-compatible (MBR) drive "
@@ -113,8 +110,8 @@ def check_drive(drive: Drive) -> list[Finding]:
     if drive.looks_like_flash:
         what = "an SD card in a card reader" if drive.looks_like_card else "a USB flash stick"
         out.append(Finding("flash_stick", INFO,
-                           f"This looks like {what}. It works, but a USB hard drive or SSD is faster "
-                           "and more reliable for games. Use the Wii's rear USB port nearest the edge."))
+                           f"Looks like {what}: it works, but a USB hard drive or SSD is faster and "
+                           "more reliable."))
     free = drive.free
     if free is not None:
         if free < 1024 ** 3:
@@ -173,8 +170,7 @@ def check_apps(layout: DriveLayout) -> list[Finding]:
     nested = _ci_child(apps, APPS_DIR)
     if nested is not None and nested.is_dir():
         out.append(Finding("nested_apps", ERROR,
-                           "There's an apps folder inside the apps folder (apps/apps), so the "
-                           "Homebrew Channel can't see those apps. ReWii can move them up.",
+                           "Apps inside apps/apps, where the Homebrew Channel can't see them.",
                            Fix.FLATTEN_NESTED_APPS, nested))
     present = set()
     data_only = {"images", "cache_bnr", "cache", "theme", "language", "gxglobal.cfg", "gxgamesettings.cfg"}
@@ -506,10 +502,8 @@ def check_writable(layout: DriveLayout) -> list[Finding]:
     if not ro:
         return []
     return [Finding("read_only", ERROR,
-                    "This drive is write-protected (read-only), so ReWii can't change anything on "
-                    "it. On an SD card, check the lock switch. Otherwise the computer may have "
-                    "found errors on the drive: eject it, plug it in again, and if that doesn't "
-                    "help, repair it with the computer's disk tool or reformat it.", None, layout.root)]
+                    "Write-protected: ReWii can't change it. Check an SD card's lock switch, or "
+                    "replug the drive (repair or reformat it if that doesn't help).", None, layout.root)]
 
 
 def check(layout: DriveLayout, drive: Optional[Drive] = None) -> list[Finding]:
@@ -570,8 +564,7 @@ def check_channels(layout: DriveLayout) -> list[Finding]:
     if fixable:
         names = ", ".join(m.game.title for m in fixable if m.game is not None)
         out.append(Finding("gc_channel_moved", WARN,
-                           f"These GameCube channels won't start their game any more because it was "
-                           f"renamed or moved: {names}. ReWii can rebuild them for the game's new place.",
+                           f"GameCube channels whose game was moved won't start it: {names}.",
                            Fix.REBUILD_GC_CHANNELS, data={"game_ids": [m.game_id for m in fixable]}))
     if gone:
         out.append(Finding("gc_channel_orphan", INFO,

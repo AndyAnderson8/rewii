@@ -42,11 +42,7 @@ class HomebrewPane(Pane):
 
     def compose(self) -> ComposeResult:
         yield Label("Homebrew", classes="title")
-        yield Static("Apps from the Open Shop Channel, installed into apps/ on the drive. They show up "
-                     "in the Homebrew Channel. The Recommended column shows the apps ReWii suggests for every "
-                     "Wii. Tick apps with the boxes, then use the buttons; double-click an app for its "
-                     "details. Nothing changes until you confirm.",
-                     classes="hint")
+        yield Static("Open Shop Channel apps on the drive. Tick to act on them, double-click for details.", classes="hint")
         with Horizontal(classes="toolbar"):
             yield Button("Install", id="install", variant="primary", disabled=True)
             yield Button("Update", id="update", disabled=True)

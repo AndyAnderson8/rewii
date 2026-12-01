@@ -4,13 +4,15 @@ from __future__ import annotations
 from typing import Any
 from collections.abc import Callable
 
+from textual import work
 from textual.app import ComposeResult
 from textual.containers import Horizontal, VerticalScroll
 from textual.widgets import Button, Label, Select, Static, Switch
 
 from ...core.config import CONSOLE_TYPES, COVER_LANGS, FORWARDER_STYLES, REGIONS
 from ...core.console import CONSOLE_CHOICE_LABELS
-from ..base import Pane
+from ... import __version__
+from ..base import FAILED, Pane
 
 CONSOLE_LABELS = CONSOLE_CHOICE_LABELS
 REGION_LABELS = {"NTSC-U": "USA, Canada, Latin America (U)", "PAL": "Europe, Australia (E)",
@@ -25,6 +27,7 @@ class SettingsPane(Pane):
     SettingsPane .row Switch { width: 10; }
     SettingsPane .row .note { width: 1fr; padding: 1 0 0 2; color: $text-muted; }
     SettingsPane .group { text-style: bold; color: $accent; margin-top: 1; }
+    SettingsPane #upd { width: 1fr; color: $text-muted; }
     """
 
     def compose(self) -> ComposeResult:
@@ -63,9 +66,63 @@ class SettingsPane(Pane):
                              value=s.console_region if s.console_region in REGIONS else Select.NULL,
                              prompt="Not set", id="region")
                 yield Static("Only used to warn about WADs from another region.", classes="note")
+            yield Label("Updates", classes="group")
+            with Horizontal(classes="toolbar"):
+                yield Button("Check for updates", id="check")
+                yield Button("Update now", id="update", variant="primary", disabled=True)
+                yield Static(f"This is ReWii {__version__}.", id="upd", classes="note")
 
     def button_actions(self) -> dict[str, Callable[[], Any]]:
-        return {"save": self._save}
+        return {"save": self._save, "check": self.action_check, "update": self.offer_update}
+
+    # ------------------------------------------------------------------ updates
+    def _show_update(self, info: Any) -> None:
+        line = self.query_one("#upd", Static)
+        btn = self.query_one("#update", Button)
+        if info is None:
+            line.update(f"This is ReWii {__version__}. Couldn't check (no internet?).")
+            btn.disabled = True
+        elif info.newer:
+            line.update(f"This is ReWii {__version__}. ReWii {info.latest} is available"
+                        + (" - it fixes something urgent." if info.urgent else "."))
+            btn.disabled = False
+        else:
+            line.update(f"This is ReWii {__version__} - the newest.")
+            btn.disabled = True
+
+    @work(exclusive=True, group="settings-update")
+    async def action_check(self) -> None:
+        from ...core.update import check_for_update
+        self.query_one("#upd", Static).update("Checking…")
+        info = await self.bg("Checking for updates", lambda: check_for_update(__version__))
+        if info is FAILED:
+            info = None
+        self.rapp.update_info = info if info is not None and info.newer else None
+        self._show_update(info)
+
+    @work(exclusive=True, group="settings-update")
+    async def offer_update(self, urgent: bool = False) -> None:
+        """Download the new version and put it in place of this one (asks first)."""
+        from ...core import update
+        info: Any = self.rapp.update_info
+        if info is None:
+            return
+        self._show_update(info)
+        notes = (info.notes or "").strip()
+        body = (f"ReWii {info.latest} is available (this is {__version__})."
+                + ("\n\nIt fixes something urgent - please update." if urgent or info.urgent else "")
+                + (f"\n\n{notes[:1200]}" if notes else ""))
+        if not update.can_update_itself():
+            await self.message("Update available", body + f"\n\nDownload it from {info.url}")
+            return
+        if not await self.confirm("Update ReWii", body + "\n\nReWii downloads it, checks it and replaces "
+                                  "itself; then restart ReWii.", yes="Update now", no="Later"):
+            return
+        res = await self.job(f"Downloading ReWii {info.latest}",
+                             lambda p, c: update.install_update(info, p, c))
+        if res is not FAILED:
+            await self.message("Updated", f"ReWii {info.latest} is installed. Quit and start ReWii again "
+                               "to use it.")
 
     def focus_main(self) -> None:
         self.query_one("#style", Select).focus()

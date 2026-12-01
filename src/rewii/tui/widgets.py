@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import string
 import sys
 import threading
@@ -78,13 +79,18 @@ class MarkTable(DataTable):
         self.marked: set[str] = set()
         self._mark_col: Any = None
         self.boxless: set[str] = set()      # rows without a checkbox (e.g. folders in a picker)
+        self._sort: tuple[Any, bool] | None = None   # (column key, descending) - header clicks
+        self._labels: dict[Any, str] = {}
 
     def set_columns(self, *labels: str, checkboxes: bool = True) -> None:
         if checkboxes:
-            self._mark_col = self.add_columns(UNCHECKED, *labels)[0]
+            keys = self.add_columns(UNCHECKED, *labels)
+            self._mark_col = keys[0]
+            keys = keys[1:]
         else:
             self._mark_col = None
-            self.add_columns(*labels)
+            keys = self.add_columns(*labels)
+        self._labels = dict(zip(keys, labels))
 
     def row_keys(self) -> list[str]:
         return [str(r.key.value) for r in self.ordered_rows]
@@ -111,6 +117,7 @@ class MarkTable(DataTable):
                 box = "" if key in self.boxless else CHECKED if key in self.marked else UNCHECKED
                 self.add_row(box, *cells, key=key)
         self.marked -= self.boxless
+        self._apply_sort()
         self.marked &= set(keys)
         if keys:
             self.move_cursor(row=keys.index(keep) if keep in keys else min(keep_row, len(keys) - 1))
@@ -157,6 +164,42 @@ class MarkTable(DataTable):
         self.toggle(key)
         if self.cursor_row + 1 < self.row_count:
             self.move_cursor(row=self.cursor_row + 1)
+
+    # ------------------------------------------------------------------ sorting
+    @staticmethod
+    def _sort_value(v: Any) -> tuple[int, Any]:
+        """Numbers and sizes ("4.2 MB", "12 / 64.0 GB") sort as numbers, the rest as text."""
+        text = v.plain if isinstance(v, Text) else str(v)
+        m = re.match(r"\s*([\d.]+)\s*(B|KB|MB|GB|TB)\b", text)
+        if m:
+            mult = {"B": 1, "KB": 1e3, "MB": 1e6, "GB": 1e9, "TB": 1e12}[m.group(2)]
+            return (0, float(m.group(1)) * mult)
+        try:
+            return (0, float(text))
+        except ValueError:
+            return (1, text.casefold())
+
+    def _apply_sort(self) -> None:
+        if self._sort is None or self._sort[0] not in self.columns or not self.row_count:
+            return
+        col, desc = self._sort
+        self.sort(col, key=self._sort_value, reverse=desc)
+
+    def sort_by(self, col: Any) -> None:
+        """Sort by this column; again to reverse it. The header shows ▲/▼."""
+        desc = bool(self._sort and self._sort[0] == col and not self._sort[1])
+        self._sort = (col, desc)
+        for key, label in self._labels.items():
+            if key in self.columns:
+                self.columns[key].label = Text(label + ((" ▼" if desc else " ▲") if key == col else ""))
+        self._apply_sort()
+        self.refresh()
+
+    @on(DataTable.HeaderSelected)
+    def _header(self, ev: DataTable.HeaderSelected) -> None:
+        if ev.column_key != self._mark_col and ev.column_key in self._labels:
+            ev.stop()
+            self.sort_by(ev.column_key)
 
     def toggle_all(self) -> None:
         keys = [k for k in self.row_keys() if k not in self.boxless]

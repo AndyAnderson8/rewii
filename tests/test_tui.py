@@ -793,7 +793,7 @@ async def test_drive_check_runs_by_itself_and_explains_each_fix(tmp_path, monkey
         assert [f.severity.rank for f in pane.findings] == sorted(f.severity.rank for f in pane.findings)
         lv = pane.query_one("#findings", ListView)
         text = str(lv.children[ids.index("nested_apps")].query_one(".text", Static).render())
-        assert "Fix: Move the apps up into apps/" in text
+        assert "apps/apps" in text and "Fix:" not in text              # the button says what the fix does
         assert "problem" in str(pane.query_one("#checked", Label).render())
         # every problem has its own button saying what it does; no "Fix this" / "Fix all"
         assert not pane.query("#fix") and not pane.query("#fixall")

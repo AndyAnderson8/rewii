@@ -107,10 +107,7 @@ async def choose_cheats(pane: Pane, g: G.Game) -> bool:
 class CheatsPane(_Common):
     def compose(self) -> ComposeResult:
         yield Label("Cheats", classes="title")
-        yield Static("Cheat codes (Ocarina / Gecko) for the games on the drive: infinite lives, unlocked "
-                     "characters… Double-click a game to choose its cheats (or turn them off). USB Loader "
-                     "GX uses them when Ocarina is on in the game's settings; a GameCube channel uses "
-                     "them if you create it again.", classes="hint")
+        yield Static("Cheat codes for the games on the drive. Double-click a game to choose its cheats.", classes="hint")
         yield MarkTable(id="cheatlist")
         yield Static("", id="summary", markup=False)
 
@@ -140,10 +137,7 @@ class CheatsPane(_Common):
 class ModsPane(_Common):
     def compose(self) -> ComposeResult:
         yield Label("Mods", classes="title")
-        yield Static("Riivolution mods change a game - new levels, tracks, translations. ReWii puts them "
-                     "on the drive; you play them from the game's disc with the Riivolution app "
-                     "(install it in Homebrew). They don't work with games started from the drive.",
-                     classes="hint")
+        yield Static("Riivolution mods (new levels, tracks…). They play from the game disc with the Riivolution app.", classes="hint")
         with Horizontal(classes="toolbar"):
             yield Button("Add a mod…", id="addmod", variant="primary")
             yield Button("Remove", id="rmmod", disabled=True)
