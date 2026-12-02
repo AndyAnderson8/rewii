@@ -97,10 +97,8 @@ to be simpler. Everything below is compared with 0.1.0.
   and the drive check offers any that are missing).
 - "Create channels" names the loading screen the channels get, has a Preview… button that
   opens it in the computer's image viewer, and says when cover art will be downloaded.
-- On Windows, a double-clicked ReWii that opens in Windows Terminal re-opens itself in its
-  own console window, so ReWii's icon shows on the window and the taskbar (Terminal's tab and
-  taskbar button can't show another program's icon). Started from a terminal, it stays there.
-  In that window, symbols its font lacks (they showed as "?" boxes) are drawn with ones it has.
+- In the classic Windows console window (Windows 10, or started from cmd) ReWii shows its own
+  icon, and symbols the console's font lacks (they showed as "?" boxes) are drawn with ones it has.
   One plain button style everywhere, and shorter text at first glance.
 - Command line: `rewii games add` and `rewii channel` need `--drive` (or `--out` for
   channels); `rewii setup` takes `--console`, `--all` or `--apps`.

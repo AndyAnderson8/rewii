@@ -1,7 +1,6 @@
 """Symbols the app draws, and a fallback for the classic Windows console.
 
-ReWii opens in the classic console window when double-clicked on Windows (see
-``winconsole``). Its font, Consolas, has the box-drawing characters but none of the
+In the classic Windows console (Windows 10, or ReWii started from cmd) the font, Consolas, has the box-drawing characters but none of the
 partial blocks (▔ ▁ ▊ ▎) Textual draws focus borders and scrollbar ends with, nor
 symbols like ★ ✓ ⚠ - the console shows those as boxes with "?" in them (it never falls
 back to another font). There, plain stand-ins that Consolas has are used instead;
