@@ -303,8 +303,24 @@ class HomebrewPane(Pane):
             self.app.notify("Misplaced copies are fixed in the Drive section, not removed here",
                             severity="warning")
             return
-        if not await self.confirm("Uninstall apps", f"Remove {len(targets)} app(s) from the drive?\n\n" +
-                                  titles([i.display_name for i in targets]), danger=True, yes="Uninstall"):
+        kit = {x.slug: x for x in osc.starter_kit(self._platform(), "essential")}
+        core = [kit[k] for k in self.table.selected_keys() if k in kit and k in self.installed]
+        if core:
+            core_installs = [self.installed[x.slug] for x in core]
+            others = [i.display_name for i in targets if all(i is not c for c in core_installs)]
+            lines = "\n".join(f"• {x.title}: {x.without or 'part of the ReWii setup.'}" for x in core)
+            it = "it" if len(core) == 1 else "them"
+            ok = await self.confirm(
+                "Uninstall a core app?",
+                f"{'This is a core app' if len(core) == 1 else 'These are core apps'}: every ReWii drive "
+                f"is set up with {it}, and the drive may not work as intended without {it}.\n\n{lines}"
+                f"\n\nThe drive check will list {it} as missing."
+                + (f"\n\nAlso uninstalls: {', '.join(others)}" if others else ""),
+                danger=True, yes="Uninstall anyway", no="Keep")
+        else:
+            ok = await self.confirm("Uninstall apps", f"Remove {len(targets)} app(s) from the drive?\n\n" +
+                                    titles([i.display_name for i in targets]), danger=True, yes="Uninstall")
+        if not ok:
             return
 
         def run(progress: Any, cancel: Any) -> list[str]:

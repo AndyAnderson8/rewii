@@ -14,8 +14,9 @@ from ... import __version__
 from ..base import FAILED, Pane, action
 
 CONSOLE_LABELS = CONSOLE_CHOICE_LABELS
-REGION_LABELS = {"NTSC-U": "USA, Canada, Latin America (U)", "PAL": "Europe, Australia (E)",
-                 "NTSC-J": "Japan (J)", "NTSC-K": "Korea (K)"}
+#: As Wii Settings shows it: the letter after the version in the top-right corner (4.3U)
+REGION_LABELS = {"NTSC-U": "U - Americas", "PAL": "E - Europe, Australia", "NTSC-J": "J - Japan",
+                 "NTSC-K": "K - Korea"}
 
 
 class SettingsPane(Pane):

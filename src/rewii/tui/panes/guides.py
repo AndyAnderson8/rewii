@@ -30,7 +30,7 @@ class GuidesPane(Pane):
 
     def compose(self) -> ComposeResult:
         yield Label("Guides", classes="title")
-        yield Static("Step-by-step help for the things you do on the Wii itself. ★ = do these first.",
+        yield Static("Step-by-step help for the things you do on the Wii itself.",
                      classes="hint")
         with Horizontal(id="main"):
             yield ListView(*[ListItem(Label(("★ " if g.essential else "  ") + g.title), id=f"g-{g.id}")

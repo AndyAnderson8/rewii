@@ -25,6 +25,17 @@ ELSEWHERE_FIXES = {Fix.FORMAT_DRIVE, Fix.INSTALL_STARTER_APPS, Fix.CONVERT_GAME,
                    Fix.DOWNLOAD_COVERS}
 
 
+def looks_like_wii_drive(d: DR.Drive) -> bool:
+    """Has the folders a Wii drive has (games, apps, channels to install)."""
+    if not d.mount_point:
+        return False
+    try:
+        root = Path(d.mount_point)
+        return any((root / f).is_dir() for f in ("wbfs", "games", "apps", "wad"))
+    except OSError:
+        return False
+
+
 def needs_format(d: DR.Drive) -> bool:
     """The Wii can't use this drive as it is: not FAT32, or GPT."""
     return d.filesystem != DR.FAT32 or d.partition_style == "GPT"
@@ -92,7 +103,7 @@ class DrivePane(Pane):
         yield ListView(id="findings")
 
     def on_mount(self) -> None:
-        self.query_one("#drives", MarkTable).set_columns("Drive", "Name", "Format", "Free / Size", checkboxes=False, sort=0)
+        self.query_one("#drives", MarkTable).set_columns("Drive", "Name", "Format", "Free / Size", checkboxes=False)
         self.set_interval(4, self._watch)      # notice drives being plugged in or out
 
     def _watch(self) -> None:
@@ -112,21 +123,26 @@ class DrivePane(Pane):
             ds = DR.list_drives()
         except Exception:
             ds = []
-        self.from_thread(self._fill_drives, ds)
+        self.from_thread(self._fill_drives, ds, {d.id for d in ds if looks_like_wii_drive(d)})
 
-    def _fill_drives(self, ds: list[DR.Drive]) -> None:
+    def _fill_drives(self, ds: list[DR.Drive], wii: frozenset[str] | set[str] = frozenset()) -> None:
         t = self.query_one("#drives", MarkTable)
         before = self._cur_drive()
         self.drives = ds
         seen: set[str] = set()
         rows = []
+        cur = self._current_listed_in(ds)
+        # the drive in use first, then drives that already have Wii folders, then the rest
+        ds = sorted(ds, key=lambda d: (d is not cur, d.id not in wii, (d.mount_point or "~").casefold()))
         for d in ds:
             if d.id in seen:        # two listings of one device must not crash the table
                 continue
             seen.add(d.id)
             space = (f"{human_size(d.free)} / {human_size(d.size)} ({round(100 * d.free / d.size)}% free)"
                      if d.free is not None and d.size else human_size(d.size))
-            rows.append((d.id, [d.mount_point or "-", d.model or d.label or d.device, d.filesystem or "?", space]))
+            name = d.model or d.label or d.device
+            rows.append((d.id, [d.mount_point or "-", Text.assemble(name, ("  in use", "bold green")) if d is cur
+                                else name, d.filesystem or "?", space]))
         t.fill(rows)
         ds = [d for d in ds if d.id in seen]
         # keep the highlight on the same physical drive across rescans (never silently jump to row 0)
@@ -135,9 +151,9 @@ class DrivePane(Pane):
         ids = [r.key.value for r in t.ordered_rows]
         if want in ids:
             t.move_cursor(row=ids.index(want))
-        cur = self.layout_
+        lay = self.layout_
         self.query_one("#current", Label).update(
-            f"Drive in use: [b]{cur.root}[/b]" if cur else
+            f"Drive in use: [b]{lay.root}[/b]" if lay else
             "No drive in use yet. Plug in the Wii's USB drive, highlight it above and press Use drive"
             + ("" if ds else " (none found yet - plug it in; it shows up by itself)") + ".")
         self._check_if_changed()
@@ -166,6 +182,9 @@ class DrivePane(Pane):
 
     def _current_listed(self) -> DR.Drive | None:
         """The listed drive that holds the folder ReWii is currently using, if any."""
+        return self._current_listed_in(self.drives)
+
+    def _current_listed_in(self, drives: list[DR.Drive]) -> DR.Drive | None:
         lay = self.layout_
         if lay is None:
             return None
@@ -173,7 +192,7 @@ class DrivePane(Pane):
             root = lay.root.resolve()
         except OSError:
             return None
-        for d in self.drives:
+        for d in drives:
             for mp in d.mount_points:
                 try:
                     if Path(mp).resolve() == root:

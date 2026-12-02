@@ -617,6 +617,7 @@ class StarterItem:
     platforms: tuple[str, ...] = PLATFORMS     # restrict beyond OSC's own list
     name: str = ""                             # display name ("" = the slug)
     required: bool = False                     # the drive can't play games without it
+    without: str = ""                          # what stops working if it is removed (core apps)
 
     @property
     def title(self) -> str:
@@ -633,11 +634,15 @@ class StarterItem:
 #: "prepare" buttons install theirs from here.
 STARTER_KIT: tuple[StarterItem, ...] = (
     StarterItem("usbloader_gx", True, "Game loader (Wii + GameCube via Nintendont)",
-                name="USB Loader GX", required=True),
-    StarterItem("Nintendont", True, "Plays GameCube games from USB", required=True),
-    StarterItem("yawmME", True, "Installs WADs/channels from the wad/ folder", name="YAWMME"),
+                name="USB Loader GX", required=True,
+                without="The Wii has no game list any more: games only start from channels you made."),
+    StarterItem("Nintendont", True, "Plays GameCube games from USB", required=True,
+                without="GameCube games no longer start from USB Loader GX."),
+    StarterItem("yawmME", True, "Installs WADs/channels from the wad/ folder", name="YAWMME",
+                without="Channels and WADs in the drive's wad/ folder can't be installed on the Wii."),
     StarterItem("SaveGame_Manager_GX", True, "Backs up and restores Wii saves on USB",
-                name="SaveGame Manager GX"),
+                name="SaveGame Manager GX",
+                without="Saves can't be copied between the Wii and the drive, so Saves gets nothing new."),
     StarterItem("d2x-cios-installer", True, "Installs the d2x cIOS that playing games from USB needs",
                 ("wii",), name="d2x cIOS Installer"),
     StarterItem("d2x-cios-installer-vwii", True, "Installs the d2x cIOS on a Wii U (vWii)",
