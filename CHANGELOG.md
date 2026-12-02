@@ -148,6 +148,8 @@ to be simpler. Everything below is compared with 0.1.0.
 - On Windows a FAT16 drive (often an old SD card or small stick) was taken for FAT32, so
   the drive check didn't say the Wii can't use it. The same for a FAT16 card on a Mac.
 - Backups made on Windows were all named "drive"; they're named after the drive's volume.
+  Choosing one to restore lists each by date and time, drive name, number of games and
+  size (to the second when two were made in the same minute).
 - Moving an app up a folder could leave files the outer folder already had hidden for good.
 - A damaged drive.json made every job's history note fail.
 - A ReWii update without a checksum list, or whose download didn't match it, now says so.
