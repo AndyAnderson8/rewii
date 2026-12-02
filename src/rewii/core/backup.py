@@ -183,6 +183,27 @@ class Snapshot:
         """``created`` for showing: ``2026-12-01 14:30``."""
         return self.created[:16].replace("T", " ")
 
+    @property
+    def when_exact(self) -> str:
+        """``created`` with seconds: ``2026-12-01 14:30:05`` (tells apart two in one minute)."""
+        return self.created[:19].replace("T", " ")
+
+    @property
+    def game_count(self) -> int:
+        """How many games it holds (each game has its own folder in wbfs/ or games/)."""
+        folders = set()
+        for e in self.files:
+            parts = e.path.split("/")
+            if len(parts) > 2 and parts[0].lower() in GAME_DIR_NAMES:
+                folders.add((parts[0].lower(), parts[1]))
+        return len(folders)
+
+    def summary(self) -> str:
+        """What's in it, in a few words: ``14 games, 3,210 files, 48.2 GB``."""
+        games = f"{self.game_count} game{'s' if self.game_count != 1 else ''}, " if self.include_games else ""
+        n = len(self.files)
+        return f"{games}{n:,} file{'s' if n != 1 else ''}, {human_size(self.size)}"
+
 
 def _load_snapshot(d: Path) -> Optional[Snapshot]:
     """The backup in folder ``d``, or None if there is none or its manifest is not what

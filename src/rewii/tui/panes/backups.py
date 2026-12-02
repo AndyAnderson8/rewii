@@ -68,10 +68,7 @@ class BackupsPane(Pane):
                 found = []
             if found:
                 b = found[0]
-                text = (
-                    f"Last backup: {b.when}, {len(b.files)} files, "
-                    f"{human_size(b.size)}{', with games' if b.include_games else ''}\nin {b.dir}"
-                )
+                text = f"Last backup: {b.when} · {b.label} · {b.summary()}\nin {b.dir}"
         self.from_thread(self._show_last, text)
 
     def _show_last(self, text: str) -> None:
@@ -146,16 +143,18 @@ class BackupsPane(Pane):
             )
             return
         snap = found[0]
+        # the time to the minute, or to the second where two backups share a minute
+        minutes = [b.when for b in found]
+
+        def when(b: BK.Snapshot) -> str:
+            return b.when_exact if minutes.count(b.when) > 1 else b.when
+
         if len(found) > 1:
             pick = await self.options(
                 "Which backup?",
                 "That folder has several backups (newest first).",
                 [
-                    (
-                        str(i),
-                        f"{b.label}, {b.when}",
-                        f"{len(b.files)} files, {human_size(b.size)}" + (", with games" if b.include_games else ""),
-                    )
+                    (str(i), f"{when(b)} · {b.label}", b.summary() + ("" if b.include_games else ", no games"))
                     for i, b in enumerate(found)
                 ],
             )
@@ -164,8 +163,7 @@ class BackupsPane(Pane):
             snap = found[int(pick)]
         if not await self.confirm(
             "Restore drive",
-            f"Copy the backup from {snap.when} ({len(snap.files)} files, "
-            f"{human_size(snap.size)}) onto {lay.root}?\n\nFiles that are the same are skipped; files "
+            f"Copy the backup from {when(snap)} ({snap.summary()}) onto {lay.root}?\n\nFiles that are the same are skipped; files "
             "with the same name are replaced by the backup's version. Nothing else on the drive is "
             "deleted.",
             yes="Restore",

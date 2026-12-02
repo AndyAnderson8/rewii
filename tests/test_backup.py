@@ -151,3 +151,23 @@ def test_safe_join_rejects_windows_escapes(tmp_path):
         with pytest.raises(UnsafePath):
             safe_join(tmp_path, bad)
     assert safe_join(tmp_path, "apps/x/boot.dol") == tmp_path / "apps" / "x" / "boot.dol"
+
+
+def test_backups_say_when_what_and_how_many_games(tmp_path):
+    drive = tmp_path / "drive"
+    for rel in (
+        "wbfs/Mario Kart [RMCE01]/RMCE01.wbfs",
+        "wbfs/Mario Kart [RMCE01]/RMCE01.wbf1",
+        "games/Melee [GALE01]/game.iso",
+        "apps/usbloader_gx/boot.dol",
+    ):
+        (drive / rel).parent.mkdir(parents=True, exist_ok=True)
+        (drive / rel).write_bytes(b"x")
+    into = tmp_path / "backups"
+    a = B.create_snapshot(drive, into, "WIIUSB", now=datetime(2026, 12, 2, 15, 30, 5))
+    b = B.create_snapshot(drive, into, "WIIUSB", now=datetime(2026, 12, 2, 15, 30, 40))
+    assert a.dir.name != b.dir.name and "2026-12-02 15.30.05" in a.dir.name  # its own folder each
+    assert a.game_count == 2 and a.summary().startswith("2 games, 4 files")
+    assert (a.when, a.when_exact) == ("2026-12-02 15:30", "2026-12-02 15:30:05")
+    c = B.create_snapshot(drive, into, "WIIUSB", include_games=False, now=datetime(2026, 12, 2, 16, 0))
+    assert c.summary().startswith("1 file, ")  # without games: no game count
