@@ -11,6 +11,7 @@ from textual.app import App, ComposeResult
 from textual.notifications import SeverityLevel
 from textual.binding import Binding
 from textual.containers import Horizontal
+from textual.timer import Timer
 from textual.content import Content
 from textual.widgets import ContentSwitcher, Footer, Header, ListItem, ListView, Label
 
@@ -26,6 +27,11 @@ if TYPE_CHECKING:
     from .base import Pane
 
 log = logging.getLogger("rewii")
+
+#: How often to look for changes made to the drive outside ReWii (see core.drivewatch)
+POLL_SECONDS = 3.0
+#: Sections read in the background after a drive is chosen (cheapest first)
+PREFETCH = ("mods", "cheats", "saves", "homebrew", "games")
 
 SECTIONS = [
     ("drive", "Drive"),
@@ -120,6 +126,9 @@ class ReWiiApp(App):
         start = self.pane("drive")  # the section ReWii opens on
         start.show_drive_state()
         start.reload()
+        start.stale = False
+        self.set_interval(POLL_SECONDS, self._poll_drive)
+        self._prefetch()
         for msg in self.startup_problems:
             self.notify(msg, severity="error", timeout=30)
         if not self.settings.first_run_done:
@@ -242,7 +251,11 @@ class ReWiiApp(App):
         if sw.current != key:
             sw.current = key
             pane.show_drive_state()
-            pane.reload()
+            # a drive section read already (in the background) whose drive hasn't changed
+            # since is shown as it is; the others (Settings, Guides...) are read every time
+            if pane.stale or key not in PREFETCH:
+                pane.reload()
+                pane.stale = False
         lv = self.query_one("#sidebar", ListView)
         idx = keys.index(key)
         if lv.index != idx:
@@ -262,7 +275,9 @@ class ReWiiApp(App):
         """F5: read the section again - and, where it shows downloaded lists, fetch those again."""
         sw = self.query_one(ContentSwitcher)
         if sw.current:
-            self.pane(sw.current).refresh_data()
+            pane = self.pane(sw.current)
+            pane.refresh_data()
+            pane.stale = False
 
     # ------------------------------------------------------------------ state
     def set_drive(self, root: Path | None) -> None:
@@ -271,6 +286,83 @@ class ReWiiApp(App):
         self.save_settings()
         self._update_subtitle()
         self.notify(f"Using drive {root}" if root else "No drive selected")
+        self._drive_seen = None
+        self._mark_stale()
+        self._prefetch()
+
+    # ------------------------------------------------------------------ drive changes
+    # Sections show what was read from the drive. Changes made outside ReWii (in Explorer,
+    # Finder...) are noticed by polling a cheap fingerprint (core.drivewatch); the section
+    # on screen is then read again, and the others when they are next shown.
+    _drive_seen: Optional[str] = None  # the drive's fingerprint at the last look
+    _refresh_timer: Optional[Timer] = None
+
+    def _mark_stale(self) -> None:
+        for key, _ in SECTIONS:
+            self.pane(key).stale = True
+
+    @work(thread=True, exclusive=True, group="drive-poll")
+    def _poll_drive_thread(self, root: Path) -> None:
+        from ..core.drivewatch import drive_state
+
+        state = drive_state(root)
+        self.call_from_thread(self._drive_polled, root, state)
+
+    def _poll_drive(self) -> None:
+        lay = self.drive_layout
+        busy = self.job_bar.busy or any(w.group == "drive-poll" and not w.is_finished for w in self.workers)
+        if lay is not None and not busy:  # a job's own changes are dealt with when it ends
+            self._poll_drive_thread(lay.root)
+
+    def _drive_polled(self, root: Path, state: Optional[str]) -> None:
+        lay = self.drive_layout
+        if lay is None or lay.root != root or state is None or self.job_bar.busy:
+            return
+        if self._drive_seen is not None and state != self._drive_seen:
+            log.info("the drive changed outside ReWii")
+            self._mark_stale()
+            if self._refresh_timer is not None:
+                self._refresh_timer.stop()
+            # a copy in Explorer changes the drive for a while: read it again once it's quiet
+            self._refresh_timer = self.set_timer(1.0, self._refresh_current)
+        self._drive_seen = state
+
+    def _refresh_current(self) -> None:
+        """Read the section on screen again (not under a dialog or while a job runs)."""
+        if self.job_bar.busy or self.screen.is_modal:
+            self._refresh_timer = self.set_timer(1.0, self._refresh_current)
+            return
+        self._refresh_timer = None
+        current = self.query_one(ContentSwitcher).current
+        if current:
+            pane = self.pane(current)
+            if pane.stale:
+                pane.reload()
+                pane.stale = False
+
+    def job_done(self) -> None:
+        """A job ended: what it changed shows in the other sections when they're next shown
+        (the section that ran it reads the drive again itself)."""
+        self._drive_seen = None
+        self._mark_stale()
+        current = self.query_one(ContentSwitcher).current
+        if current:
+            self.pane(current).stale = False
+
+    def _prefetch(self) -> None:
+        """Read the drive's sections in the background, one after another, so switching to
+        one shows it at once."""
+        if self.drive_layout is None:
+            return
+        for n, key in enumerate(PREFETCH):
+            self.set_timer(1.0 + 1.5 * n, lambda key=key: self._prefetch_one(key))
+
+    def _prefetch_one(self, key: str) -> None:
+        pane = self.pane(key)
+        if pane.stale and self.drive_layout is not None and not self.job_bar.busy:
+            pane.show_drive_state()
+            pane.reload()
+            pane.stale = False
 
     def save_settings(self) -> bool:
         """Save settings; a read-only config folder is reported, not fatal."""

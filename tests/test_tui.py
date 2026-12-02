@@ -18,6 +18,7 @@ from rewii.core import wad as W
 from rewii.core.cheats import Cheat
 from rewii.core.config import Settings
 from rewii.tui import widgets as Wd
+from rewii.tui import app as app_module
 from rewii.tui.app import ReWiiApp
 from rewii.tui.base import FAILED
 from rewii.tui.panes.games import build_rows
@@ -33,6 +34,10 @@ def _isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(ReWiiApp, "check_update", lambda self: None)
     monkeypatch.setattr(osc, "fetch_index", lambda refresh=False: [])
     monkeypatch.setattr(DR, "list_drives", lambda *a, **k: [])
+    # no background reading of other sections or polling of the drive, unless a test turns
+    # them on (they make timing-sensitive tests flaky on a busy machine)
+    monkeypatch.setattr(app_module, "PREFETCH", ())
+    monkeypatch.setattr(app_module, "POLL_SECONDS", 3600.0)
     # the network is blocked for every test in conftest.py (sockets themselves must keep
     # working: on Windows the event loop needs a loopback socket pair)
 
@@ -1666,3 +1671,39 @@ async def test_a_group_heading_ticks_everything_under_it(tmp_path):
         await pilot.click(t, offset=(10, gap + 1))
         await settle(pilot)
         assert t.selected_keys() == ["c"] and t.current_key() == before  # nothing ticked or highlighted
+
+
+async def test_a_change_made_outside_rewii_shows_in_the_open_section(tmp_path):
+    app = make_app(tmp_path)
+    async with app.run_test(size=SIZE) as pilot:
+        app.action_section("games")
+        pane = app.pane("games")
+        await until(pilot, lambda: pane._scanned, "the first read")
+        assert not pane.rows
+        app._poll_drive()  # the first look: what the drive is like now
+        await until(pilot, lambda: app._drive_seen is not None, "the first look")
+        drive_game(tmp_path, "RAAE01", "Alpha")  # e.g. copied on in Explorer
+        # (the app looks every few seconds by itself; here the test looks for it)
+        await until(pilot, lambda: app._poll_drive() or len(pane.rows) == 1, "the list to update", tries=400)
+        assert not pane.stale
+
+
+async def test_drive_sections_are_read_in_the_background_and_shown_at_once(tmp_path, monkeypatch):
+    monkeypatch.setattr(app_module, "PREFETCH", ("games",))
+    drive_game(tmp_path, "RAAE01", "Alpha")
+    app = make_app(tmp_path)
+    reads = []
+    async with app.run_test(size=SIZE) as pilot:
+        pane = app.pane("games")
+        real = pane.reload
+        monkeypatch.setattr(pane, "reload", lambda: reads.append(1) or real())
+        await until(pilot, lambda: len(pane.rows) == 1, "the background read", tries=600)
+        assert reads == [1]
+        app.action_section("games")  # nothing changed since: shown as it was read
+        await settle(pilot)
+        assert reads == [1] and len(pane.rows) == 1
+        app.action_section("saves")
+        app.job_done()  # a job (in Saves) changed the drive: Games is read again when next shown
+        app.action_section("games")
+        await settle(pilot)
+        assert reads == [1, 1]

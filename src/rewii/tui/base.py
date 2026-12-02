@@ -125,6 +125,9 @@ class Pane(Vertical):
     button instead of its lists and buttons (see :meth:`show_drive_state`)."""
 
     NEEDS_DRIVE = ""
+    #: What it shows may be out of date (the drive changed since it was read): it is read
+    #: again when it is next shown. Starts True: nothing has been read yet.
+    stale = True
 
     DEFAULT_CSS = """
     Pane { padding: 0 1; }
@@ -412,6 +415,7 @@ class Pane(Vertical):
         lay = self.rapp.drive_layout
         if lay is not None and history:  # the drive's own record of what was done to it
             await asyncio.to_thread(lay.note_history, f"{title}: {outcome}")
+        self.rapp.job_done()
         if not self.is_attached:
             # the app closed while the job ran: stop the action quietly instead of carrying on
             # with a section that is gone
