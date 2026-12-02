@@ -1,4 +1,4 @@
-"""ReWii – your all-in-one Wii USB drive manager."""
+"""ReWii – all-in-one terminal toolkit for softmodded Wiis."""
 from __future__ import annotations
 
 

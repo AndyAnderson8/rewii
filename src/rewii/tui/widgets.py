@@ -42,6 +42,20 @@ def cursor_key(table: DataTable) -> Optional[str]:
 CHECKED, UNCHECKED = "[✓]", "[ ]"
 
 
+#: How a group heading in a list looks: unlike any row (accent colour, underlined), so
+#: "Wii games" never reads as a game. A note after " – " in the group name is shown dim.
+HEADING_STYLE = "bold underline #ffa62b"
+
+
+def heading_text(group: str, count: int) -> Text:
+    name, _, note = group.partition(" – ")
+    t = Text.assemble((name, HEADING_STYLE))      # only the name underlined, not the count
+    t.append(f"  {count}", style="dim")
+    if note:
+        t.append(f"  {note}", style="dim italic")
+    return t
+
+
 class MarkTable(DataTable):
     """A row table with a checkbox in front of every row, like a file explorer.
 
@@ -151,8 +165,7 @@ class MarkTable(DataTable):
         for n, g in enumerate(order):
             members = [r for r in rows if self._groups.get(r[0], "") == g]
             if g:
-                out.append((f"{self.GROUP_PREFIX}{n}", [Text(f"{g} ({len(members)})", style="bold")]
-                            + [""] * (width - 1)))
+                out.append((f"{self.GROUP_PREFIX}{n}", [heading_text(g, len(members))] + [""] * (width - 1)))
             out += members
         return out
 
@@ -206,6 +219,24 @@ class MarkTable(DataTable):
         self.update_cell(key, self._mark_col, CHECKED if key in self.marked else UNCHECKED)
         self._marks_changed()
 
+    # the keyboard cursor steps over group headings (they aren't items)
+    def _off_heading(self, step: int) -> None:
+        keys = self.row_keys()
+        r = self.cursor_row
+        if 0 <= r < len(keys) and self.is_heading(keys[r]):
+            for nr in (r + step, r - step):
+                if 0 <= nr < len(keys) and not self.is_heading(keys[nr]):
+                    self.move_cursor(row=nr)
+                    return
+
+    def action_cursor_down(self) -> None:
+        super().action_cursor_down()
+        self._off_heading(1)
+
+    def action_cursor_up(self) -> None:
+        super().action_cursor_up()
+        self._off_heading(-1)
+
     def action_toggle_mark(self) -> None:
         key = self.current_key()
         if key is None:
@@ -213,6 +244,7 @@ class MarkTable(DataTable):
         self.toggle(key)
         if self.cursor_row + 1 < self.row_count:
             self.move_cursor(row=self.cursor_row + 1)
+            self._off_heading(1)
 
     # ------------------------------------------------------------------ sorting
     @staticmethod
@@ -470,21 +502,12 @@ class Details(Dialog[str]):
         self.dismiss(self.actions[int(bid[3:])][0] if bid.startswith("act") else None)
 
 
-#: How a "core" item looks wherever ReWii marks one (the apps a ReWii drive uses), with the
-#: legend that says what the colour means.
-CORE_STYLE = "bold cyan"
-
-
-def core_legend(text: str) -> Text:
-    return Text.assemble(("■ Core", CORE_STYLE), f"  {text[:1].upper()}{text[1:]}")
-
-
 class Checklist(Dialog[list[str]]):
     """Tick any of a list of items; the highlighted one's explanation shows below.
     Returns the ticked keys (in list order), or None for Cancel/Escape.
 
-    An item's label is one cell or several (with ``columns`` naming them); a ``legend``
-    under the list explains any colours the cells use."""
+    An item's label is one cell or several (with ``columns`` naming them); ``groups``
+    (key -> heading) lists them under headings; a ``legend`` goes under the list."""
 
     DEFAULT_CSS = """
     Checklist { align: center middle; }
@@ -498,11 +521,13 @@ class Checklist(Dialog[list[str]]):
     """
 
     def __init__(self, title: str, body: str, items: Sequence[tuple[str, Any, str, bool]],
-                 yes: str = "Continue", columns: Sequence[str] = ("Item",), legend: Any = None) -> None:
+                 yes: str = "Continue", columns: Sequence[str] = ("Item",), legend: Any = None,
+                 groups: Optional[dict[str, str]] = None) -> None:
         """``items``: ``(key, label or list of cells, explanation, ticked at the start)`` each."""
         super().__init__()
         self.t, self.body, self.items, self.yes = title, body, list(items), yes
         self.columns, self.legend = list(columns), legend
+        self.groups = groups
         self.why = {k: w for k, _label, w, _on in self.items}
 
     def compose(self) -> ComposeResult:
@@ -522,7 +547,7 @@ class Checklist(Dialog[list[str]]):
         t = self.query_one("#list", MarkTable)
         t.set_columns(*self.columns)
         t.fill([(k, list(label) if isinstance(label, (list, tuple)) else [label])
-                for k, label, _w, _on in self.items])
+                for k, label, _w, _on in self.items], groups=self.groups)
         t.set_marks([k for k, _label, _w, on_ in self.items if on_])
         t.focus()
 

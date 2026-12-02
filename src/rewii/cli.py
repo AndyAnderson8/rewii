@@ -428,7 +428,7 @@ def cmd_format_drive(a: Any) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog="rewii", description="ReWii – your all-in-one Wii USB drive manager. "
+    ap = argparse.ArgumentParser(prog="rewii", description="ReWii – all-in-one terminal toolkit for softmodded Wiis. "
                                  "Run without arguments (or with just --drive PATH) for the full app.",
                                  epilog="Exit codes: 0 done, 1 failed or problems found, 2 wrong usage.")
     ap.add_argument("--version", action="version", version=f"ReWii {__version__}")

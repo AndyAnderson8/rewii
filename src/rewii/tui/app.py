@@ -25,7 +25,6 @@ if TYPE_CHECKING:
 log = logging.getLogger("rewii")
 
 SECTIONS = [
-    ("home", "Home"),
     ("drive", "Drive"),
     ("games", "Games"),
     ("saves", "Saves"),
@@ -39,9 +38,9 @@ SECTIONS = [
 
 
 def _make_pane(key: str) -> Pane:
-    from .panes import backups, drive, games, guides, home, homebrew, mods, saves, settings
+    from .panes import backups, drive, games, guides, homebrew, mods, saves, settings
     return {
-        "home": home.HomePane, "drive": drive.DrivePane, "games": games.GamesPane, "saves": saves.SavesPane,
+        "drive": drive.DrivePane, "games": games.GamesPane, "saves": saves.SavesPane,
         "cheats": mods.CheatsPane, "mods": mods.ModsPane, "homebrew": homebrew.HomebrewPane,
         "backups": backups.BackupsPane, "guides": guides.GuidesPane, "settings": settings.SettingsPane,
     }[key](id=key)
@@ -93,7 +92,7 @@ class ReWiiApp(App):
         yield Header(show_clock=False)
         with Horizontal(id="main"):
             yield ListView(*[ListItem(Label(t), id=f"nav-{k}") for k, t in SECTIONS], id="sidebar")
-            with ContentSwitcher(initial="home", id="content"):
+            with ContentSwitcher(initial="drive", id="content"):
                 for k, _ in SECTIONS:
                     yield _make_pane(k)
         yield JobBar(id="jobbar")
@@ -107,11 +106,13 @@ class ReWiiApp(App):
         update.remove_leftovers()
         if update.UPDATE_REPO:                # no repository configured: nothing to check, no thread
             self.check_update()
-        self.pane("home").reload()
+        start = self.pane("drive")               # the section ReWii opens on
+        start.show_drive_state()
+        start.reload()
         for msg in self.startup_problems:
             self.notify(msg, severity="error", timeout=30)
         if not self.settings.first_run_done:
-            self.call_after_refresh(self.pane("home").first_run)  # type: ignore[attr-defined]
+            self.call_after_refresh(self.pane("drive").first_run)  # type: ignore[attr-defined]
 
     @property
     def job_bar(self) -> JobBar:
@@ -193,7 +194,7 @@ class ReWiiApp(App):
     @on(ListView.Selected, "#sidebar")
     def _nav(self, ev: ListView.Selected) -> None:
         """Enter or a click: show the section and move into it."""
-        self.action_section((ev.item.id or "nav-home")[4:])
+        self.action_section((ev.item.id or "nav-drive")[4:])
 
     def action_section(self, key: str, focus: bool = True) -> None:
         keys = [k for k, _ in SECTIONS]

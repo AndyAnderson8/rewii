@@ -191,6 +191,23 @@ class DrivePane(Pane):
         if not d:
             self.app.notify("Plug in the Wii's USB drive and highlight it in the list", severity="warning")
             return
+        await self._use(d)
+
+    @action("drv")
+    async def first_run(self) -> None:
+        """The first start: which Wii, and which drive (then on as if Use drive was pressed)."""
+        from ._welcome import Welcome
+        got = await self.app.push_screen_wait(Welcome(self.settings.console_type))
+        self.settings.first_run_done = True          # Skip too: everything it asks is also asked later
+        if got is not None:
+            self.settings.console_type = got[0]
+        self.rapp.save_settings()
+        if got is not None and got[1] is not None:
+            await self._use(got[1])
+
+    async def _use(self, d: DR.Drive) -> None:
+        """Start using drive ``d``: offer to format it if the Wii can't use it, open it if
+        the computer hasn't, then offer to set it up."""
         if needs_format(d):
             what = ("The computer can't read this drive" if d.filesystem in ("", DR.UNKNOWN) else
                     f"This drive uses {d.filesystem}" + (" with GPT partitions" if d.partition_style == "GPT" else ""))
