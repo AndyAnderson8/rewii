@@ -315,9 +315,12 @@ class CisoReader(DiscReader):
                 n += 1
         last = max((i for i, v in enumerate(self.map) if v >= 0), default=0)
         logical = (last + 1) * self.block
-        self._size = WII_DL_SIZE if logical > WII_SL_SIZE else (
-            WII_SL_SIZE if logical > GC_DISC_SIZE else GC_DISC_SIZE)
         self.base = 0x8000
+        self._size = WII_DL_SIZE if logical > WII_SL_SIZE else WII_SL_SIZE
+        if struct.unpack(">I", self.read(0x1C, 4))[0] == GC_MAGIC:
+            self._size = GC_DISC_SIZE      # its last block may run past the end of the disc
+        elif logical <= GC_DISC_SIZE:
+            self._size = GC_DISC_SIZE
 
     def read(self, offset: int, size: int) -> bytes:
         out = bytearray()

@@ -29,6 +29,7 @@ from .fileops import (TEMP_PREFIX, DriveNotConnected, explain_os_error, is_temp_
 from .ids import platform_guess, valid_game_id
 from .layout import DriveLayout, game_folder_name, gc_disc_name, id_from_folder
 from .progress import UNIT_STEPS, CancelToken, ProgressFn, Reporter
+from . import ciso
 from .wbfs import WBFS_SEC_S, WbfsPartition, write_wbfs
 
 UNKNOWN_ID = "??????"             # a game that needs conversion and has no [ID] in its name
@@ -463,8 +464,9 @@ def install_game(layout: DriveLayout, src: Path, *, title: str | None = None, sc
                                         split=FAT32_SPLIT, progress=progress, cancel=cancel)
                 files = _replace_game(existing, lambda: _replace_files(staged, dest), layout, dest.parent)
             else:
+                shrink = scrub and info.fmt != "CISO"       # stored as a CISO (see core.ciso)
                 dest = layout.gc_game_file(t, info.game_id, info.disc_number,
-                                           ".ciso" if info.fmt == "CISO" else ".iso")
+                                           ".ciso" if shrink or info.fmt == "CISO" else ".iso")
                 existing = find_on_drive(layout, info.game_id, info.disc_number, on_drive)
                 if existing and not overwrite:
                     raise AlreadyOnDrive(f"{t} (disc {info.disc_number + 1}) is already on the drive")
@@ -472,7 +474,12 @@ def install_game(layout: DriveLayout, src: Path, *, title: str | None = None, sc
                     why = incomplete_reason(d)
                 if why:
                     raise GameError(f"Can't copy {t}: {why}")
-                if free_space(layout.root) < real.stat().st_size + 16 * 1024 * 1024:
+                if shrink:
+                    with open_disc(real) as d:
+                        need = ciso.shrunk_size(d)
+                else:
+                    need = real.stat().st_size
+                if free_space(layout.root) < need + 16 * 1024 * 1024:
                     raise GameError("Not enough free space on the drive")
                 # disc 2 must sit next to disc 1, so reuse disc 1's folder if present
                 if info.disc_number:
@@ -482,8 +489,12 @@ def install_game(layout: DriveLayout, src: Path, *, title: str | None = None, sc
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 tmp = dest.with_name(f"{TEMP_PREFIX}{dest.name}")
                 staged = [tmp]
-                rep.set_total(real.stat().st_size, f"Copying {t}")
-                fileops.copy_into(real, tmp, rep, fsync=True)
+                if shrink:
+                    with open_disc(real) as d:
+                        ciso.write_ciso(d, tmp, progress, cancel, what=t)
+                else:
+                    rep.set_total(real.stat().st_size, f"Copying {t}")
+                    fileops.copy_into(real, tmp, rep, fsync=True)
 
                 def swap_gc() -> list[Path]:
                     tmp.replace(dest)
@@ -522,6 +533,39 @@ def remove_game(layout: DriveLayout, game: Game) -> None:
             raise GameError("refusing to delete outside the drive")
         p.unlink(missing_ok=True)
     _rmdir_if_empty(game.path.parent, layout.wbfs, layout.gc_games, layout.root)
+
+
+def can_shrink(game: Game) -> bool:
+    """A GameCube game stored as a full-size image (see :mod:`ciso`)."""
+    return not game.is_wii and game.fmt == "ISO" and len(game.files or [game.path]) == 1
+
+
+def shrink_game(layout: DriveLayout, game: Game, progress: ProgressFn | None = None,
+                cancel: CancelToken | None = None) -> Path:
+    """Store a GameCube game on the drive as a CISO (``game.iso`` -> ``game.ciso``). The
+    image is only removed once the CISO is written and reads back complete."""
+    if not can_shrink(game):
+        raise GameError(f"{game.title} can't be made smaller")
+    layout.require_root()
+    src = game.path
+    dest = src.with_suffix(".ciso")
+    if dest.exists():
+        raise GameError(f"{dest.name} is already there")
+    try:
+        with open_disc(src) as d:
+            ciso.write_ciso(d, dest, progress, cancel, what=game.title)
+        with open_disc(src) as a, open_disc(dest) as b:
+            ok = incomplete_reason(b) is None and a.read(0, 0x2440) == b.read(0, 0x2440)
+    except (DiscError, OSError) as e:
+        remove_quietly([dest])
+        if isinstance(e, OSError) and not layout.connected():
+            raise DriveNotConnected(layout.root) from e
+        raise GameError(f"Couldn't shrink {game.title}: {e}") from e
+    if not ok:
+        remove_quietly([dest])
+        raise GameError(f"Couldn't shrink {game.title}: the smaller copy didn't read back right")
+    src.unlink()
+    return dest
 
 
 def game_dest(layout: DriveLayout, src: Path, game_id: str, is_wii: bool, disc_number: int,

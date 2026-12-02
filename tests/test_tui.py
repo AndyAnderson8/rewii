@@ -447,6 +447,9 @@ async def test_first_start_asks_the_console_and_the_drive(tmp_path, monkeypatch)
         assert dlg.query_one("#ok", Button).disabled                   # the console must be chosen
         await until(pilot, lambda: dlg.query_one("#drives", OptionList).option_count == 1, "the drive list")
         dlg.query_one("#ct-vwii").value = True
+        await settle(pilot)
+        assert dlg.query_one("#ok", Button).disabled                   # ...and the region
+        dlg.query_one("#rg-1").value = True                            # E - Europe
         await until(pilot, lambda: not dlg.query_one("#ok", Button).disabled, "Continue to be enabled")
         dlg.query_one("#ok", Button).press()
         await until(pilot, lambda: app.drive_layout is not None, "the drive to be used")
@@ -455,7 +458,7 @@ async def test_first_start_asks_the_console_and_the_drive(tmp_path, monkeypatch)
         setup.query_one("#no", Button).press()
         await until(pilot, lambda: not any(w.group == "drv" and w.is_running for w in app.workers), "the use flow")
     s = Settings.load()
-    assert (s.console_type, s.first_run_done) == ("vwii", True)
+    assert (s.console_type, s.console_region, s.first_run_done) == ("vwii", "PAL", True)
     assert app.drive_layout.root == tmp_path / "drive"
 
 

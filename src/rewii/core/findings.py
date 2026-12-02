@@ -44,6 +44,7 @@ class Fix(StrEnum):
     CONVERT_GAME = "convert_game"                   # convert or re-add the game (games)
     REBUILD_GC_CHANNELS = "rebuild_gc_channels"     # GameCube channels whose game moved (channels)
     DOWNLOAD_COVERS = "download_covers"             # games without cover art (covers; needs internet)
+    SHRINK_GAMES = "shrink_games"                   # full-size GameCube images -> CISO (games)
 
 
 #: Fixes ``health.fix`` applies by itself: renames/moves on the same drive, deleting
@@ -65,6 +66,7 @@ FIX_SUMMARY: dict[str, str] = {
     Fix.INSTALL_STARTER_APPS: "Pick and install the missing apps.",
     Fix.CONVERT_GAME: "Add the game again from the Games section.",
     Fix.DOWNLOAD_COVERS: "Download the missing cover art (needs the internet).",
+    Fix.SHRINK_GAMES: "Store them as CISO, leaving out the unused space.",
     Fix.REBUILD_GC_CHANNELS: "Rebuild those channels for the game's new place (then install them with YAWMME).",
 }
 
