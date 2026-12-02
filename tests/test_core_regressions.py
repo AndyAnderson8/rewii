@@ -430,7 +430,7 @@ def test_install_from_split_dump(tmp_path, lay, monkeypatch):
     _split_dump(cr, data, "GTST01")
     (cr / "gc.dat").write_text("this is not a DAT file")               # CleanRip's own file: never read
     monkeypatch.setattr(C, "VALID_DISC_SIZES", (len(data),))              # a tiny "whole disc" for the test
-    g = G.install_game(lay, cr / "GTST01.part1.iso")                      # any part selects the dump
+    g = G.install_game(lay, cr / "GTST01.part1.iso", scrub=False)                      # any part selects the dump
     assert g.path.read_bytes() == data
 
 
@@ -574,7 +574,7 @@ def test_replacing_a_game_never_leaves_the_drive_without_it(tmp_path, monkeypatc
     lay = DriveLayout(tmp_path / "drive")
     lay.root.mkdir()
     wii = G.install_game(lay, make_wii_iso(tmp_path / "w.iso", "RTST01", "Test"), title="Test")
-    gc = G.install_game(lay, make_gc_iso(tmp_path / "g.iso", "GTST01", "Gc"), title="Gc")
+    gc = G.install_game(lay, make_gc_iso(tmp_path / "g.iso", "GTST01", "Gc"), title="Gc", scrub=False)
     before = {wii.path: wii.path.read_bytes(), gc.path: gc.path.read_bytes()}
 
     def broken_move(*a, **k):
@@ -592,7 +592,8 @@ def test_replacing_a_game_never_leaves_the_drive_without_it(tmp_path, monkeypatc
     monkeypatch.setattr(G.os, "replace", fail_gc_swap)
     monkeypatch.setattr(G.Path, "replace", lambda self, dst: fail_gc_swap(self, dst))
     with pytest.raises(OSError):
-        G.install_game(lay, make_gc_iso(tmp_path / "g2.iso", "GTST01", "Gc"), title="Gc", overwrite=True)
+        G.install_game(lay, make_gc_iso(tmp_path / "g2.iso", "GTST01", "Gc"), title="Gc", overwrite=True,
+                       scrub=False)
     monkeypatch.undo()
     for p, data in before.items():
         assert p.read_bytes() == data                       # the old copy is back, untouched

@@ -9,14 +9,11 @@ from textual.containers import Horizontal, VerticalScroll
 from textual.widgets import Button, Label, Select, Static, Switch
 
 from ...core.config import CONSOLE_TYPES, COVER_LANGS, FORWARDER_STYLES, REGIONS
-from ...core.console import CONSOLE_CHOICE_LABELS
+from ...core.console import CONSOLE_CHOICE_LABELS, REGION_CHOICE_LABELS
 from ... import __version__
 from ..base import FAILED, Pane, action
 
 CONSOLE_LABELS = CONSOLE_CHOICE_LABELS
-#: As Wii Settings shows it: the letter after the version in the top-right corner (4.3U)
-REGION_LABELS = {"NTSC-U": "U - Americas", "PAL": "E - Europe, Australia", "NTSC-J": "J - Japan",
-                 "NTSC-K": "K - Korea"}
 
 
 class SettingsPane(Pane):
@@ -48,9 +45,9 @@ class SettingsPane(Pane):
                              value=s.cover_lang if s.cover_lang in COVER_LANGS else "EN",
                              allow_blank=False, compact=True, id="lang")
             with Horizontal(classes="row"):
-                yield Label("Shrink Wii games")
+                yield Label("Shrink games")
                 yield Switch(s.scrub_games, id="scrub")
-                yield Static("Leaves out unused space when adding a game. Games play the same.",
+                yield Static("Leaves out unused space (Wii: WBFS, GameCube: CISO). Games play the same.",
                              classes="note")
             yield Label("Your Wii", classes="group")
             with Horizontal(classes="row"):
@@ -58,13 +55,13 @@ class SettingsPane(Pane):
                 yield Select([(CONSOLE_LABELS[c], c) for c in CONSOLE_TYPES],
                              value=s.console_type if s.console_type in CONSOLE_TYPES else Select.NULL,
                              prompt="Not set", compact=True, id="ctype")
-                yield Static("Picks the right cIOS files and apps.", classes="note")
+                yield Static("Picks the apps that work on it, and checks WADs against it.", classes="note")
             with Horizontal(classes="row"):
-                yield Label("Region (optional)")
-                yield Select([(REGION_LABELS[r], r) for r in REGIONS],
+                yield Label("Region")
+                yield Select([(REGION_CHOICE_LABELS[r], r) for r in REGIONS],
                              value=s.console_region if s.console_region in REGIONS else Select.NULL,
                              prompt="Not set", compact=True, id="region")
-                yield Static("Only used to warn about WADs from another region.", classes="note")
+                yield Static("The letter after the version in Wii Settings (4.3U is U).", classes="note")
             with Horizontal(classes="toolbar"):
                 # under what it saves, as at the end of a form (Updates below acts at once)
                 yield Button("Save", id="save", variant="primary")

@@ -102,9 +102,9 @@ def test_verify(wii, tmp_path):
 def test_install_scan_remove(wii, lay, tmp_path):
     g = G.install_game(lay, wii, title="Test: Game?")
     assert g.path == lay.wbfs / "Test Game [RTST01]" / "RTST01.wbfs"
-    gc = G.install_game(lay, make_gc_iso(tmp_path / "gc.iso"))
-    assert gc.path == lay.gc_games / "GC TEST [GTST01]" / "game.iso"
-    d2 = G.install_game(lay, make_gc_iso(tmp_path / "gc2.iso", title="Other", disc=1))
+    gc = G.install_game(lay, make_gc_iso(tmp_path / "gc.iso"))                 # shrunk: stored as CISO
+    assert gc.path == lay.gc_games / "GC TEST [GTST01]" / "game.ciso" and gc.fmt == "CISO"
+    d2 = G.install_game(lay, make_gc_iso(tmp_path / "gc2.iso", title="Other", disc=1), scrub=False)
     assert d2.path == lay.gc_games / "GC TEST [GTST01]" / "disc2.iso"
     games = G.scan_drive(lay)
     assert {x.key for x in games} == {"RTST01:0", "GTST01:0", "GTST01:1"}
@@ -193,3 +193,59 @@ def test_splash_fits():
     assert Image.open(io.BytesIO(png)).size == (640, 480)
 
 
+
+
+def _spread_gc_iso(path):
+    """A full-size GameCube image whose one file sits near the end of the disc (as real
+    games put theirs), with junk in between that the game never reads."""
+    from rewii.core.disc import GC_DISC_SIZE
+    iso = make_gc_iso(path, size=GC_DISC_SIZE)
+    with open(iso, "r+b") as f:
+        from rewii.core.disc import parse_fst
+        files, _ = parse_fst(lambda o, s: (f.seek(o), f.read(s))[1], 0)
+        f.seek(files[0].offset)
+        data = f.read(files[0].size)
+        end = GC_DISC_SIZE - 0x100000                      # move the file to the outer edge
+        f.seek(end)
+        f.write(data)
+        f.seek(0x424)
+        fst_off = int.from_bytes(f.read(4), "big")
+        f.seek(fst_off + 12 + 4)                            # first file entry's offset
+        f.write(end.to_bytes(4, "big"))
+        f.seek(0x10000000)
+        f.write(b"junk" * 1000)                             # unused space with something in it
+    return iso
+
+
+def test_a_gamecube_game_is_shrunk_to_a_ciso_that_reads_the_same(tmp_path, lay):
+    from rewii.core import ciso
+    from rewii.core.disc import GC_DISC_SIZE, open_disc, parse_fst
+    iso = _spread_gc_iso(tmp_path / "gc.iso")
+    out = tmp_path / "gc.ciso"
+    with open_disc(iso) as d:
+        ciso.write_ciso(d, out)
+    assert out.stat().st_size < 10 * 1024 * 1024 < iso.stat().st_size
+    with open_disc(iso) as a, open_disc(out) as b:
+        assert b.format == "CISO" and b.size == GC_DISC_SIZE        # not mistaken for a Wii disc
+        files, layout = parse_fst(a.read, 0)
+        for f in files:
+            assert a.read(f.offset, f.size) == b.read(f.offset, f.size)
+        for off, size in layout.values():
+            assert a.read(off, size) == b.read(off, size)
+        assert b.read(0x10000000, 4) == bytes(4)                     # the unused junk is left out
+    # one already on the drive: the drive check offers it, shrinking replaces the image
+    folder = lay.gc_games / "GC TEST [GTST01]"
+    folder.mkdir(parents=True)
+    import shutil
+    shutil.copy(iso, folder / "game.iso")
+    from rewii.core import health as H
+    found = [f for f in H.check(lay) if f.id == "shrink_games"]
+    assert found and found[0].data["paths"] == [str(folder / "game.iso")]
+    g = G.scan_drive(lay)[0]
+    assert G.can_shrink(g)
+    G.shrink_game(lay, g)
+    assert [p.name for p in folder.iterdir()] == ["game.ciso"]
+    g = G.scan_drive(lay)[0]
+    assert g.fmt == "CISO" and not g.problem and not G.can_shrink(g)
+    assert not [f for f in H.check(lay) if f.id == "shrink_games"]
+    assert G.verify_game(g.path).ok

@@ -23,7 +23,7 @@ from .. import glyphs
 
 #: Fixes that need more than one click (a question, a download, formatting) - see ``action_fix``.
 ELSEWHERE_FIXES = {Fix.FORMAT_DRIVE, Fix.INSTALL_STARTER_APPS, Fix.CONVERT_GAME, Fix.REBUILD_GC_CHANNELS,
-                   Fix.DOWNLOAD_COVERS}
+                   Fix.DOWNLOAD_COVERS, Fix.SHRINK_GAMES}
 
 
 def looks_like_wii_drive(d: DR.Drive) -> bool:
@@ -48,7 +48,7 @@ FIX_BUTTON: dict[str, str] = {
     Fix.MOVE_WII_GAME: "Move the game", Fix.MOVE_GC_GAME: "Move the game", Fix.SPLIT_FILE: "Split the file",
     Fix.DELETE_MAC_JUNK: "Delete them", Fix.DELETE_TEMP_FILES: "Clean up", Fix.FORMAT_DRIVE: "Format…",
     Fix.INSTALL_STARTER_APPS: "Install apps…", Fix.CONVERT_GAME: "Go to Games",
-    Fix.REBUILD_GC_CHANNELS: "Rebuild…", Fix.DOWNLOAD_COVERS: "Download",
+    Fix.REBUILD_GC_CHANNELS: "Rebuild…", Fix.DOWNLOAD_COVERS: "Download", Fix.SHRINK_GAMES: "Shrink",
 }
 
 
@@ -215,15 +215,16 @@ class DrivePane(Pane):
 
     @action("drv")
     async def first_run(self) -> None:
-        """The first start: which Wii, and which drive (then on as if Use drive was pressed)."""
+        """The first start: the console, its region and its drive (then on as if Use drive was pressed)."""
         from ._welcome import Welcome
-        got = await self.app.push_screen_wait(Welcome(self.settings.console_type))
-        self.settings.first_run_done = True          # Skip too: everything it asks is also asked later
+        s = self.settings
+        got = await self.app.push_screen_wait(Welcome(s.console_type, s.console_region))
+        s.first_run_done = True          # Skip too: everything it asks is also asked later
         if got is not None:
-            self.settings.console_type = got[0]
+            s.console_type, s.console_region = got[0], got[1]
         self.rapp.save_settings()
-        if got is not None and got[1] is not None:
-            await self._use(got[1])
+        if got is not None and got[2] is not None:
+            await self._use(got[2])
 
     async def _use(self, d: DR.Drive) -> None:
         """Start using drive ``d``: offer to format it if the Wii can't use it, open it if
@@ -259,6 +260,38 @@ class DrivePane(Pane):
         self.reload()
         await self._offer_setup()
 
+    async def _shrink(self, paths: list[str]) -> None:
+        """Store these GameCube games as CISO; then offer to rebuild channels that pointed
+        at the old files."""
+        lay = self.need_drive()
+        if lay is None:
+            return
+        from ...core import games as G
+        from ...core.progress import ProgressEvent
+        from ._channels import offer_moved_channel_rebuild
+
+        def run(progress: Any, cancel: Any) -> list[str]:
+            wanted = {Path(p) for p in paths}
+            games = [g for g in G.scan_drive(lay) if g.path in wanted and G.can_shrink(g)]
+            errs = []
+            for i, g in enumerate(games, 1):
+                def step(ev: ProgressEvent, i: int = i) -> None:     # "2 of 5 · Writing …"
+                    if progress is not None:
+                        progress(ProgressEvent(ev.done, ev.total, f"{i} of {len(games)} · {ev.message}", ev.unit))
+                try:
+                    G.shrink_game(lay, g, step, cancel)
+                except G.GameError as e:
+                    errs.append(str(e))
+            return errs
+
+        errs = await self.job(f"Shrinking {len(paths)} GameCube game(s)", run)
+        self.reload()
+        if errs is FAILED:
+            return
+        if errs:
+            await self.message("Some games weren't shrunk", "\n".join(errs), error=True)
+        await offer_moved_channel_rebuild(self)
+
     async def _find_mounted(self, d: DR.Drive, tries: int = 10) -> DR.Drive | None:
         """The drive at ``d``'s device once the computer has mounted it (None if it doesn't)."""
         for _ in range(tries):
@@ -290,7 +323,14 @@ class DrivePane(Pane):
         self.scan("Checking the drive", lambda _lay: self._read_findings(target), self._fill_findings)
 
     def _read_findings(self, d: DR.Drive | None) -> list[H.Finding]:
-        """What's wrong with drive ``d`` (the highlighted one). Runs in the scan thread."""
+        """What's wrong with drive ``d`` (the highlighted one), less what Settings turned
+        off. Runs in the scan thread."""
+        fs = self._check_drive(d)
+        if not self.settings.scrub_games:          # "Shrink games" is off: don't offer it
+            fs = [f for f in fs if f.fix_id != Fix.SHRINK_GAMES]
+        return fs
+
+    def _check_drive(self, d: DR.Drive | None) -> list[H.Finding]:
         if d is None:
             lay = self.layout_                     # a drive in use that isn't in the list (a folder)
             if lay is None:
@@ -377,6 +417,9 @@ class DrivePane(Pane):
                 if res.errors:
                     self.app.notify(covers.error_note(res), severity="warning", timeout=10)
             self.reload()
+            return
+        if f.fix_id == Fix.SHRINK_GAMES:
+            await self._shrink(list(f.data.get("paths", [])))
             return
         if f.fix_id == Fix.REBUILD_GC_CHANNELS:
             from ._channels import offer_moved_channel_rebuild

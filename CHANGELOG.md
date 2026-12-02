@@ -53,8 +53,8 @@ to be simpler. Everything below is compared with 0.1.0.
 - "Backups" is "Drive backup": back the drive up into a folder you choose (again into the
   same folder only copies what changed) and restore it. Every file's checksum is stored,
   a restore reads back what it wrote, and free space is checked before a backup starts.
-- First start asks only which console you have. Settings is a short list: channel launch
-  screen, cover language, shrinking games, console and (optional) region.
+- Settings is a short list: channel launch screen, cover language, shrinking games, console
+  and region.
 - The file picker is a list like the rest of ReWii, takes a typed or pasted path, and
   starts in the folder you last picked from.
 - Guides are their own section and start after the softmod (wii.hacks.guide covers that);
@@ -75,9 +75,10 @@ to be simpler. Everything below is compared with 0.1.0.
 - Sections that work on the drive (Games, Saves, Cheats, Mods, Homebrew, Drive backup) show
   "No Wii drive chosen yet" with a Choose drive button until one is chosen, and are dimmed in
   the sidebar meanwhile.
-- ReWii opens on Drive. The first start has one window to select your console and your USB
-  drive, then carries on as if Use drive was pressed (format and
-  set-up offers). The Home section is gone.
+- ReWii opens on Drive. The first start has one window that says what ReWii needs (a
+  softmodded Wii with the Homebrew Channel and the d2x cIOS, with a link to wii.hacks.guide)
+  and asks for your console, its region and your USB drive, then carries on as if Use drive
+  was pressed (format and set-up offers). The Home section is gone.
 - Settings' Save button is under the settings; the version reads "Current version: v0.2.0".
 - Guides has a Credits page naming the projects ReWii uses, each with its authors and link.
 - Every list starts sorted by its first column (drive, title, game, mod, app), with the arrow
@@ -91,8 +92,12 @@ to be simpler. Everything below is compared with 0.1.0.
   have Wii folders, then the rest.
 - Uninstalling a core app (USB Loader GX, Nintendont, YAWMME, SaveGame Manager GX) asks
   first, saying what stops working without it.
-- Settings names regions by the letter Wii Settings shows after the version (U - Americas,
+- Regions are named by the letter Wii Settings shows after the version (U - Americas,
   E - Europe, Australia, J - Japan, K - Korea).
+- "Shrink games" (on by default) now covers GameCube games too: they're stored as CISO,
+  which Nintendont plays, leaving out the unused part of the disc (Kirby Air Ride: 1.46 GB
+  to 0.70 GB). The drive check offers to shrink full-size GameCube images already on the
+  drive, then to rebuild any GameCube channels that pointed at the old file.
 - Games has no Cover column any more (cover art is still downloaded when games are added,
   and the drive check offers any that are missing).
 - "Create channels" names the loading screen the channels get, has a Preview… button that

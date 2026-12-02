@@ -526,6 +526,7 @@ def check(layout: DriveLayout, drive: Optional[Drive] = None) -> list[Finding]:
     out += check_gc_games(layout)
     out += check_channels(layout)
     out += check_covers(layout)
+    out += check_shrink(layout)
     out += check_mac_junk(layout)
     out += check_temp_files(layout)
     return sorted(out, key=lambda f: f.severity.rank)
@@ -552,6 +553,31 @@ def check_covers(layout: DriveLayout) -> list[Finding]:
         return []
     return [Finding("missing_covers", INFO, f"{len(missing)} game(s) have no cover art, so USB Loader GX "
                     "shows a blank box for them.", Fix.DOWNLOAD_COVERS, data={"game_ids": missing})]
+
+
+def check_shrink(layout: DriveLayout) -> list[Finding]:
+    """GameCube games stored as full-size images that would take less space as CISO."""
+    from .ciso import shrunk_size
+    from .disc import open_disc, parse_header
+    paths, saved = [], 0
+    for folder in _subdirs(layout.gc_games):
+        for p in _files(folder):
+            if p.suffix.lower() not in (".iso", ".gcm"):
+                continue
+            try:
+                with open_disc(p) as d:
+                    if parse_header(d.read(0, 0x60))[2] != "gc":
+                        continue
+                    smaller = p.stat().st_size - shrunk_size(d)
+            except (DiscError, OSError, ValueError):
+                continue                     # damaged or unreadable: other checks say so
+            if smaller > 64 * 1024 * 1024:
+                paths.append(str(p))
+                saved += smaller
+    if not paths:
+        return []
+    return [Finding("shrink_games", INFO, f"{len(paths)} GameCube game(s) could take {saved / 1e9:.1f} GB "
+                    "less space. They play the same.", Fix.SHRINK_GAMES, data={"paths": paths})]
 
 
 def check_channels(layout: DriveLayout) -> list[Finding]:

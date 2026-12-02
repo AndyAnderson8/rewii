@@ -32,6 +32,9 @@ OSC_PLATFORM_OF = {PLATFORM_WII: "wii", PLATFORM_VWII: "vwii", PLATFORM_MINI: "w
 CONSOLE_LABELS = {"wii": "Wii", "vwii": "Wii U (vWii)", "mini": "Wii mini", "family": "Wii Family Edition"}
 #: console type -> name shown in the Settings choice (the plain Wii says "original" there)
 CONSOLE_CHOICE_LABELS = {**CONSOLE_LABELS, "wii": "Wii (original)"}
+#: A region as Wii Settings shows it: the letter after the version in its top-right corner (4.3U)
+REGION_CHOICE_LABELS = {"NTSC-U": "U - Americas", "PAL": "E - Europe, Australia", "NTSC-J": "J - Japan",
+                        "NTSC-K": "K - Korea"}
 
 #: region -> Wii Menu version letter, and back
 REGION_LETTER = {"NTSC-U": "U", "PAL": "E", "NTSC-J": "J", "NTSC-K": "K"}

@@ -59,7 +59,7 @@ class Settings:
     console_type: str = ""          # "" = not set yet; see CONSOLE_TYPES
     console_region: str = ""        # "" = not set; see REGIONS
     # games
-    scrub_games: bool = True        # drop unused sectors + update partition
+    scrub_games: bool = True        # "Shrink games": Wii scrubbed WBFS, GameCube CISO
     # channels (forwarders): "cover" shows the cover art while loading, "black" is a blank screen
     forwarder_style: str = "cover"
     # covers

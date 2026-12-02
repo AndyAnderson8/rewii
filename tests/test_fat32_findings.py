@@ -137,9 +137,9 @@ def test_drive_unplugged_mid_copy_says_so(lay, tmp_path, monkeypatch):
         import shutil
         shutil.rmtree(lay.root)
         raise FileNotFoundError(errno.ENOENT, "No such file or directory", str(dest))
-    monkeypatch.setattr(G.fileops, "copy_into", yank)
+    monkeypatch.setattr(G.fileops, "copy_into", yank)            # the plain copy (not shrunk)
     with pytest.raises(FO.DriveNotConnected) as ei:
-        G.install_game(lay, src)
+        G.install_game(lay, src, scrub=False)
     assert "isn't connected" in str(ei.value) and ".rewii-tmp" not in str(ei.value)
     assert not lay.root.exists()
 
@@ -301,7 +301,7 @@ def _fat_same_file(monkeypatch):
 
 def test_case_only_misnamed_games_can_be_normalised(lay, tmp_path, local_patch):
     wii = G.install_game(lay, make_wii_iso(tmp_path / "w.iso", "RHAE01", "Play"), title="Wii Play")
-    gc = G.install_game(lay, make_gc_iso(tmp_path / "g.iso", "GKYE01", "Kirby"), title="Kirby")
+    gc = G.install_game(lay, make_gc_iso(tmp_path / "g.iso", "GKYE01", "Kirby"), title="Kirby", scrub=False)
     low = wii.path.with_name("rhae01.wbfs")
     wii.path.rename(low)
     up = gc.path.with_name("GAME.ISO")
