@@ -55,14 +55,11 @@ def _ver(v: str) -> tuple[int, int, int]:
     return a, b, c
 
 
-def check_for_update(current: str, repo: str = "") -> Optional[UpdateInfo]:
+def check_for_update(current: str) -> Optional[UpdateInfo]:
     """The newest ReWii release on GitHub (pre-releases included), or None when it can't
-    be told (offline, no repository)."""
-    repo = repo or UPDATE_REPO
-    if not repo:
-        return None
+    be told (offline)."""
     try:
-        rels = net.get_json(f"https://api.github.com/repos/{repo}/releases?per_page=20")
+        rels = net.get_json(f"https://api.github.com/repos/{UPDATE_REPO}/releases?per_page=20")
     except Exception:  # noqa: BLE001 - offline is not an error here
         return None
     if not isinstance(rels, list):
@@ -131,8 +128,13 @@ def install_update(info: UpdateInfo, progress: ProgressFn | None = None, cancel:
         )
     name = asset_name()
     url, sums_url = info.assets.get(name), info.assets.get(SUMS)
-    if not url or not sums_url:
+    if not url:
         raise UpdateError(f"The {info.latest} release has no {name} to download.")
+    if not sums_url:
+        raise UpdateError(
+            f"The {info.latest} release has no checksum list, so ReWii won't install it. "
+            "Download it from the release page instead."
+        )
     sums = net.get_bytes(sums_url) or b""
     want = next(
         (
@@ -143,9 +145,15 @@ def install_update(info: UpdateInfo, progress: ProgressFn | None = None, cancel:
         None,
     )
     if not want or not re.fullmatch(r"[0-9a-fA-F]{64}", want):
-        raise UpdateError("The release's checksum list doesn't cover this download; not installing it.")
+        raise UpdateError("The release's checksum list doesn't cover this download, so ReWii won't install it.")
     new = app.with_name(app.name + ".new")
-    net.download(url, new, sha256=want.lower(), progress=progress, cancel=cancel, max_bytes=MAX_APP_BYTES)
+    try:
+        net.download(url, new, sha256=want.lower(), progress=progress, cancel=cancel, max_bytes=MAX_APP_BYTES)
+    except net.ChecksumMismatch as e:
+        raise UpdateError(
+            "The download didn't match the release's checksum, so it wasn't installed. "
+            "Try again, or download it from the release page."
+        ) from e
     try:
         new.chmod(new.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
         if sys.platform == "win32":

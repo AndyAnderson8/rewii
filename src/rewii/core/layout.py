@@ -224,9 +224,10 @@ class DriveLayout:
 
     def read_manifest(self) -> dict:
         try:
-            return json.loads(self.manifest.read_text("utf-8"))
+            data = json.loads(self.manifest.read_text("utf-8"))
         except (OSError, ValueError):
             return {}
+        return data if isinstance(data, dict) else {}  # a damaged file must not break every job
 
     def require_root(self) -> Path:
         """The drive's root if it is there, else raise ``DriveNotConnected``. Call this

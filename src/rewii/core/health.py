@@ -3,13 +3,8 @@
 :func:`check` returns a list of :class:`Finding` objects in plain language.
 Findings whose ``fix_id`` is in :data:`SAFE_FIXES` can be repaired with
 :func:`fix` (renames/moves on the same drive, deleting macOS junk, splitting
-oversized files). Other ``fix_id`` values name an action the UI offers
-elsewhere:
-
-* ``format_drive``          - erase and format FAT32/MBR/32 KiB (``formatting``)
-* ``install_starter_apps``  - install USB Loader GX, Nintendont, ... (homebrew module)
-* ``convert_game``          - convert RVZ/WIA/NKit/GCZ or re-add the game (games module)
-"""
+oversized files). Other ``fix_id`` values name an action the app offers
+elsewhere (see :class:`findings.Fix`)."""
 
 from __future__ import annotations
 
@@ -33,7 +28,7 @@ from .disc import (
 )
 from .drives import EXFAT, FAT16, FAT32, NTFS, UNKNOWN, WBFS, Drive, human_size
 from .fat32 import DEFAULT_CLUSTER as RECOMMENDED_CLUSTER
-from .fat32 import MAX_SIZE, Fat32Error, plan_fat32
+from .fat32 import FAT32_MAX_FILE, MAX_SIZE, Fat32Error, plan_fat32
 from .layout import APPS_DIR, MANAGED_TOPS, DriveLayout, game_folder_name, gc_disc_name, id_from_folder
 from .osc import starter_kit
 from . import fileops
@@ -55,7 +50,6 @@ from .errors import ReWiiError
 
 INFO, WARN, ERROR = Severity.INFO, Severity.WARNING, Severity.ERROR
 
-FAT32_MAX_FILE = 0xFFFFFFFF  # 4 GiB - 1
 
 #: A line of :func:`fix`'s log that starts with this reports something that could NOT be fixed.
 NOT_FIXED = "couldn't fix:"
@@ -95,7 +89,8 @@ def check_drive(drive: Drive) -> list[Finding]:
             Finding(
                 "fs_ntfs",
                 WARN,
-                "NTFS: Wii games work, but the Homebrew Channel, GameCube games and most apps need FAT32.",
+                "This drive uses NTFS. Wii games work on it, but the Homebrew Channel, GameCube games "
+                "and most apps need FAT32.",
                 Fix.FORMAT_DRIVE,
             )
         )
@@ -113,8 +108,8 @@ def check_drive(drive: Drive) -> list[Finding]:
             Finding(
                 "fs_wbfs",
                 ERROR,
-                "Old WBFS format, which today's loaders don't use. Format it as FAT32 "
-                "(erases it) and add your games again.",
+                "This drive uses the old WBFS format, which today's loaders don't use. Format it "
+                "as FAT32 (this erases it), then add your games again.",
                 Fix.FORMAT_DRIVE,
             )
         )
@@ -155,8 +150,8 @@ def check_drive(drive: Drive) -> list[Finding]:
             Finding(
                 "cluster_size",
                 INFO,
-                f"{cs // 1024 or cs} {'KB' if cs >= 1024 else 'byte'} clusters; "
-                f"{want // 1024} KB load games faster. Reformatting fixes this.",
+                f"The drive uses {cs // 1024 or cs} {'KB' if cs >= 1024 else 'byte'} clusters. With "
+                f"{want // 1024} KB clusters games load faster; reformatting sets that.",
                 Fix.FORMAT_DRIVE,
                 data={"cluster_size": cs, "expected": want},
             )
@@ -731,8 +726,9 @@ def check_writable(layout: DriveLayout) -> list[Finding]:
         Finding(
             "read_only",
             ERROR,
-            "Write-protected: ReWii can't change it. Check an SD card's lock switch, or "
-            "replug the drive (repair or reformat it if that doesn't help).",
+            "The drive is write-protected, so ReWii can't change anything on it. On an SD card, "
+            "check the lock switch. Otherwise replug the drive, and repair or reformat it if that "
+            "doesn't help.",
             None,
             layout.root,
         )
@@ -1025,6 +1021,11 @@ def _fix_app_folder(layout: DriveLayout, finding: Finding, rep: Reporter, ctx: F
         tmp = outer.with_name(outer.name + ".rewii-tmp")
         os.replace(p, tmp)
         _merge_move(tmp, outer, done, skipped)
+        if tmp.exists():
+            # files the outer folder already had stay where they were, visible (a folder
+            # named .rewii-tmp is hidden everywhere and would never be offered again)
+            os.replace(tmp, outer / p.name)
+            skipped = [s.replace(str(tmp), str(outer / p.name)) for s in skipped]
     else:
         _merge_move(p, dest, done, skipped)
         _rmdir_if_empty(outer)

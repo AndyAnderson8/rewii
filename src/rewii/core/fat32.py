@@ -59,6 +59,7 @@ MIN_CLUSTERS = 65525  # fewer than this and it's FAT16 by definition
 MAX_CLUSTERS = 0x0FFFFFF5
 MAX_SECTORS = 0xFFFFFFFF  # 32-bit sector counts (MBR length, BPB TotSec32)
 MAX_SIZE = 2 * 1024**4  # 2 TiB: the largest disk we will partition
+FAT32_MAX_FILE = 0xFFFFFFFF  # 4 GiB - 1: the largest file FAT32 can hold
 MBR_TYPE_FAT32_LBA = 0x0C
 MEDIA_FIXED = 0xF8
 EOC = 0x0FFFFFFF

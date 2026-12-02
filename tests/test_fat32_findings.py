@@ -444,7 +444,7 @@ def test_explain_os_error(tmp_path):
         errno.EROFS: "write-protected (read-only)",
         errno.EFBIG: "larger than 4 GB, which FAT32 can't hold",
         errno.EIO: "stopped responding",
-        errno.EACCES: "Permission denied",
+        errno.EACCES: "wasn't allowed to change data.bin",
     }
     for code, want in cases.items():
         msg = FO.explain_os_error(oserr(code, tmpname), drive)
@@ -462,7 +462,7 @@ def test_explain_os_error(tmp_path):
         assert "was disconnected" in FO.explain_os_error(oserr(code, str(gone / "wbfs" / ".rewii-tmp-x.wbfs")), gone)
     assert (
         FO.explain_os_error(FileNotFoundError(errno.ENOENT, "nope", str(drive / "a.iso")), drive)
-        == "a.iso: no such file or folder"
+        == "a.iso wasn't found."
     )
     assert FO.explain_os_error(ValueError("plain message")) == "plain message"
     assert "isn't connected" in FO.explain_os_error(FO.DriveNotConnected(gone), gone)
@@ -689,9 +689,9 @@ def test_cluster_size_warning_matches_what_the_formatter_would_choose():
     assert [f for f in H.check_drive(_fat_drive(2 * gib, 16384)) if f.id == "cluster_size"] == []
     assert [f for f in H.check_drive(_fat_drive(64 * gib, 32768)) if f.id == "cluster_size"] == []
     f = [f for f in H.check_drive(_fat_drive(64 * gib, 4096)) if f.id == "cluster_size"]
-    assert len(f) == 1 and "32 KB load games faster" in f[0].message
+    assert len(f) == 1 and "With 32 KB clusters games load faster" in f[0].message
     f = [f for f in H.check_drive(_fat_drive(2 * gib, 4096)) if f.id == "cluster_size"]
-    assert len(f) == 1 and "16 KB load games faster" in f[0].message
+    assert len(f) == 1 and "With 16 KB clusters games load faster" in f[0].message
 
 
 def test_apps_inside_apps_is_reported_once_and_fixed_without_errors(lay):

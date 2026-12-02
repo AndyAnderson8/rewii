@@ -334,12 +334,9 @@ def explain_os_error(exc: BaseException, drive_root: Path | str | None = None) -
     if code in (errno.EIO, errno.ENODEV, errno.ENXIO):
         return f"{where} stopped responding{about}. It may have been disconnected, or it is failing."
     if code in (errno.EACCES, errno.EPERM):
-        return (
-            f"Permission denied{about}: the file may be in use or protected "
-            "(reading a drive directly needs admin rights)."
-        )
+        return f"ReWii wasn't allowed to change {name or 'a file'}. It may be open in another program, or protected."
     if code == errno.ENOENT:
-        return f"{name}: no such file or folder" if name else "A file or folder that was needed is missing."
+        return f"{name} wasn't found." if name else "A file or folder that was needed is missing."
     if exc.strerror:
         return f"{exc.strerror}{about}"
     return str(exc) or type(exc).__name__

@@ -236,7 +236,7 @@ async def test_delete_failure_is_reported_not_fatal(tmp_path, monkeypatch):
         pane.action_remove()
         (await dialog(pilot, Wd.Confirm)).query_one("#yes", Button).press()
         msg = await dialog(pilot, Wd.Message)
-        assert "Permission denied" in msg.body
+        assert "wasn't allowed to change" in msg.body
         assert app.is_running
         await pilot.press("escape")
         await closed(pilot)
