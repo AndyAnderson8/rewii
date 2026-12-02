@@ -97,7 +97,7 @@ def check_drive(drive: Drive) -> list[Finding]:
     want = expected_cluster(drive.size) if drive.size else RECOMMENDED_CLUSTER
     # a small drive can't have 32 KB clusters: what ReWii's formatter chose is right for it
     if fs == FAT32 and cs and cs not in (RECOMMENDED_CLUSTER, want):
-        out.append(Finding("cluster_size", WARN,
+        out.append(Finding("cluster_size", INFO,
                            f"{cs // 1024 or cs} {'KB' if cs >= 1024 else 'byte'} clusters; "
                            f"{want // 1024} KB load games faster. Reformatting fixes this.",
                            Fix.FORMAT_DRIVE, data={"cluster_size": cs, "expected": want}))
@@ -167,7 +167,7 @@ def check_apps(layout: DriveLayout) -> list[Finding]:
         return out
     nested = _ci_child(apps, APPS_DIR)
     if nested is not None and nested.is_dir():
-        out.append(Finding("nested_apps", ERROR,
+        out.append(Finding("nested_apps", WARN,
                            "Apps inside apps/apps, where the Homebrew Channel can't see them.",
                            Fix.FLATTEN_NESTED_APPS, nested))
     present = set()
@@ -188,7 +188,7 @@ def check_apps(layout: DriveLayout) -> list[Finding]:
         present.add(app.name.lower())
         inner_apps = _ci_child(app, APPS_DIR)
         if inner_apps is not None and inner_apps.is_dir():
-            out.append(Finding("nested_apps", ERROR,
+            out.append(Finding("nested_apps", WARN,
                                f"apps/{app.name} contains another apps folder; the app inside "
                                "won't show up. ReWii can move it to the right place.",
                                Fix.FLATTEN_NESTED_APPS, inner_apps))
@@ -292,12 +292,12 @@ def check_wii_games(layout: DriveLayout, fat32_target: bool = True) -> list[Find
                                Fix.MOVE_WII_GAME, p, {"game_id": gid}))
         if _big(p, fat32_target):
             if ext == ".wbfs":
-                out.append(Finding("file_too_big", ERROR,
+                out.append(Finding("file_too_big", WARN,
                                    f"{p.name} is larger than 4 GB, which FAT32 can't store. "
                                    "ReWii can split it into .wbfs + .wbf1 parts.",
                                    Fix.SPLIT_FILE, p))
             else:
-                out.append(Finding("file_too_big", ERROR,
+                out.append(Finding("file_too_big", WARN,
                                    f"{p.name} is larger than 4 GB, which FAT32 can't store. Re-add "
                                    "the game with ReWii to store it as split WBFS.",
                                    Fix.CONVERT_GAME, p))
@@ -308,11 +308,11 @@ def check_wii_games(layout: DriveLayout, fat32_target: bool = True) -> list[Find
             sfx = f.suffix.lower()
             if sfx.startswith(".wbf") and sfx[4:].isdigit():
                 if f"{f.stem.lower()}.wbfs" not in names:
-                    out.append(Finding("orphan_split", ERROR,
+                    out.append(Finding("orphan_split", WARN,
                                        f"{f.name} is part of a split game but the main "
                                        f"{f.stem}.wbfs file is missing. Re-add the game.", None, f))
                 elif int(sfx[4:]) > 1 and f"{f.stem.lower()}.wbf{int(sfx[4:]) - 1}" not in names:
-                    out.append(Finding("split_gap", ERROR,
+                    out.append(Finding("split_gap", WARN,
                                        f"{f.stem}.wbf{int(sfx[4:]) - 1} is missing, so this game "
                                        "is incomplete. Re-add the game.", None, f))
 
@@ -399,7 +399,7 @@ def check_mac_junk(layout: DriveLayout) -> list[Finding]:
     junk = list(_walk_junk(layout.root))
     if not junk:
         return []
-    return [Finding("mac_junk", INFO if len(junk) < 5 else WARN,
+    return [Finding("mac_junk", INFO,
                     f"Found {len(junk)} hidden macOS file(s) (like ._ files and .Spotlight). They "
                     "can show up as broken entries on the Wii. ReWii can delete them.",
                     Fix.DELETE_MAC_JUNK, layout.root, {"paths": [str(p) for p in junk]})]

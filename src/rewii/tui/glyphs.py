@@ -30,7 +30,6 @@ STAR = pick("★", "*")           # an essential guide
 WARN = pick("⚠ ", "")           # before "damaged" (the row is yellow as well)
 EDIT = pick("✎", "*")           # a cheat that needs a value typed in
 OK = pick("✔", "√")
-ERROR = pick("✖", "×")
 UP = pick("⬆", "↑")
 DOWN = pick("⬇", "↓")
 FOLDER = pick("📁", "►")

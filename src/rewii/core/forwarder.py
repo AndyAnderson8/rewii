@@ -10,6 +10,7 @@ Loading screen styles (Settings.forwarder_style):
                   (CFG's built-in splash image is replaced with the cover)
   * ``black``   - a plain black screen until the game starts
                   (``intro=0`` is passed to CFG through the DOL's argv area)
+  * ``original`` - CFG's own start-up screen, untouched (what CRAP/WiiGSC channels show)
 
 Ported from Andy's make_wad.py (which replaced CRAP).
 """
@@ -32,7 +33,7 @@ from .fileops import align, part_path
 from .ids import BRACKETED_ID_BYTES_RE
 from .layout import safe_name
 
-STYLES = ("cover", "black")
+STYLES = ("cover", "black", "original")
 
 # Games whose banners brick the Wii Menu when installed as a channel
 # (wii.hacks.guide/wiigsc). Matched on the first 3 characters of the game ID.

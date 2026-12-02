@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Any, Generic, Optional, TypeVar
 from collections.abc import Callable, Iterable, Sequence
 
-from rich.segment import Segment
 from rich.style import Style
 from rich.text import Text
 from textual import events, on
@@ -45,14 +44,14 @@ def cursor_key(table: DataTable) -> Optional[str]:
 CHECKED, UNCHECKED = f"[{glyphs.CHECK}]", "[ ]"
 
 
-#: How a group heading in a list looks: a colour no item uses (damaged games are yellow),
-#: bold and underlined, so "Wii games" never reads as a game.
-HEADING_STYLE = "bold underline #9ab8ff"
+#: How a group heading in a list looks: bold and a quiet grey, so "Wii games" reads as a
+#: label, not as one of the items (or as a link).
+HEADING_STYLE = "bold #a0a4ab"
 
 
 def heading_text(group: str, count: int) -> Text:
-    t = Text.assemble((group, HEADING_STYLE))     # only the name underlined, not the count
-    t.append(f" ({count})", style="dim")
+    t = Text.assemble((group, HEADING_STYLE))
+    t.append(f" ({count})", style="#7d828a")
     return t
 
 
@@ -95,6 +94,7 @@ class MarkTable(DataTable):
         self._col_index: dict[Any, int] = {}
         self._rows: list[tuple[str, list[Any]]] = []
         self._groups: dict[str, str] = {}
+        self._members: dict[str, list[str]] = {}     # heading key -> the row keys under it
 
     def set_columns(self, *labels: str, checkboxes: bool = True, sort: int | None = None) -> None:
         """The columns (after the checkbox one, unless ``checkboxes`` is False). ``sort`` is
@@ -149,6 +149,7 @@ class MarkTable(DataTable):
         """The rows in display order: sorted by the chosen column (ties keep the order they
         were given in), then gathered under their group headings."""
         rows = list(self._rows)
+        self._members = {}
         if self._sort is not None and self._sort[0] in self._col_index:
             col, desc = self._sort
             i = self._col_index[col]
@@ -165,9 +166,16 @@ class MarkTable(DataTable):
         for n, g in enumerate(order):
             members = [r for r in rows if self._groups.get(r[0], "") == g]
             if g:
-                out.append((f"{self.GROUP_PREFIX}{n}", [heading_text(g, len(members))] + [""] * (width - 1)))
+                key = f"{self.GROUP_PREFIX}{n}"
+                self._members[key] = [k for k, _cells in members]
+                out.append((key, [heading_text(g, len(members))] + [""] * (width - 1)))
             out += members
         return out
+
+    def _group_box(self, heading: str) -> str:
+        """A heading's checkbox: ticked when every item under it is."""
+        keys = [k for k in self._members.get(heading, []) if k not in self.boxless]
+        return CHECKED if keys and all(k in self.marked for k in keys) else UNCHECKED
 
     def _show_rows(self) -> None:
         keep, keep_row = self.current_key(), self.cursor_row
@@ -179,9 +187,9 @@ class MarkTable(DataTable):
             if self._mark_col is None:
                 self.add_row(*cells, key=key, height=height)
             else:
-                box = "" if heading or key in self.boxless else CHECKED if key in self.marked else UNCHECKED
+                box = (self._group_box(key) if heading else "" if key in self.boxless
+                       else CHECKED if key in self.marked else UNCHECKED)
                 self.add_row(box, *cells, key=key, height=height)
-        self.boxless |= {k for k in self.row_keys() if self.is_heading(k)}
         shown = self.row_keys()
         if shown:
             row = shown.index(keep) if keep in shown else min(keep_row, len(shown) - 1)
@@ -194,9 +202,17 @@ class MarkTable(DataTable):
         """The ticked rows that are shown, in display order (empty when none are ticked)."""
         return [k for k in self.row_keys() if k in self.marked]
 
+    def _items(self) -> list[str]:
+        """The shown rows that can be ticked (not headings, not box-less rows)."""
+        return [k for k in self.row_keys() if k not in self.boxless and not self.is_heading(k)]
+
     def _marks_changed(self) -> None:
-        keys = [k for k in self.row_keys() if k not in self.boxless]
+        keys = self._items()
         all_on = bool(keys) and all(k in self.marked for k in keys)
+        if self._mark_col is not None:
+            for h in self._members:
+                if h in self.rows:
+                    self.update_cell(h, self._mark_col, self._group_box(h))
         if self._mark_col is not None and self._mark_col in self.columns:
             self.columns[self._mark_col].label = Text(CHECKED if all_on else UNCHECKED)
             self.refresh()
@@ -205,7 +221,7 @@ class MarkTable(DataTable):
     def set_marks(self, keys: Iterable[str]) -> None:
         if self._mark_col is None:
             return
-        shown = [k for k in self.row_keys() if k not in self.boxless]
+        shown = self._items()
         self.marked = {k for k in keys if k in shown}
         for k in shown:
             self.update_cell(k, self._mark_col, CHECKED if k in self.marked else UNCHECKED)
@@ -215,28 +231,27 @@ class MarkTable(DataTable):
         self.set_marks([])
 
     def toggle(self, key: str) -> None:
+        """Tick or untick a row; a group heading ticks (or unticks) everything under it."""
         if self._mark_col is None or key in self.boxless:
             return
-        self.marked.symmetric_difference_update({key})
-        self.update_cell(key, self._mark_col, CHECKED if key in self.marked else UNCHECKED)
+        if self.is_heading(key):
+            keys = [k for k in self._members.get(key, []) if k not in self.boxless]
+            on = self._group_box(key) != CHECKED
+            self.marked = (self.marked | set(keys)) if on else (self.marked - set(keys))
+            for k in keys:
+                self.update_cell(k, self._mark_col, CHECKED if on else UNCHECKED)
+        else:
+            self.marked.symmetric_difference_update({key})
+            self.update_cell(key, self._mark_col, CHECKED if key in self.marked else UNCHECKED)
         self._marks_changed()
 
     def _render_line_in_row(self, row_key: Any, line_no: int, base_style: Style,
                             cursor_location: Any, hover_location: Any) -> Any:
-        """Group headings are drawn across the whole row, from the left edge (in line with
-        the checkboxes), never highlighted; the other rows as usual."""
-        if not self.is_heading(row_key.value):
-            return super()._render_line_in_row(row_key, line_no, base_style, cursor_location, hover_location)
-        width = max(self.size.width, self.virtual_size.width)
-        style = base_style + Style.from_meta({"row": self._row_locations.get(row_key), "column": 0,
-                                              "out_of_bounds": True})
-        last = line_no == self.rows[row_key].height - 1
-        text = next((c for c in self.get_row(row_key) if isinstance(c, Text)), Text()) if last else Text()
-        line = Text(" ") + text
-        line.truncate(width, pad=True)
-        segs = [Segment(seg.text, style + seg.style if seg.style else style)
-                for seg in line.render(self.app.console, end="")]
-        return [], [segs]
+        """A group heading after the first is two lines high: the blank line goes above it
+        (the table would put it below)."""
+        if self.is_heading(row_key.value) and self.rows[row_key].height == 2:
+            line_no = 1 - line_no
+        return super()._render_line_in_row(row_key, line_no, base_style, cursor_location, hover_location)
 
     # the keyboard cursor steps over group headings (they aren't items)
     def _off_heading(self, step: int) -> None:
@@ -301,7 +316,7 @@ class MarkTable(DataTable):
             self.sort_by(ev.column_key)
 
     def toggle_all(self) -> None:
-        keys = [k for k in self.row_keys() if k not in self.boxless]
+        keys = self._items()
         self.set_marks([] if keys and all(k in self.marked for k in keys) else keys)
 
     async def _on_click(self, event: events.Click) -> None:
@@ -313,12 +328,18 @@ class MarkTable(DataTable):
             if row == -1:                       # the header's checkbox
                 self.toggle_all()
             elif isinstance(row, int) and 0 <= row < self.row_count:
-                self.move_cursor(row=row)
-                key = self.current_key()
-                if key is not None:
+                key = self.row_keys()[row]
+                if self.is_heading(key):
+                    self.toggle(key)                # ticks the group; the cursor stays where it is
+                else:
+                    self.move_cursor(row=row)
                     self.toggle(key)
             return
         row = meta.get("row")
+        if isinstance(row, int) and 0 <= row < self.row_count and self.is_heading(self.row_keys()[row]):
+            event.stop()                            # a heading's name: nothing to open
+            event.prevent_default()
+            return
         if self.cursor_type == "row" and isinstance(row, int) and 0 <= row < self.row_count:
             # handled here, not by the stock table: that one selects a row only when the mouse
             # happened to hover it first, which felt random

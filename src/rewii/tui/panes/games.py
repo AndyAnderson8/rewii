@@ -15,6 +15,7 @@ from textual.widgets import Button, DataTable, Input, Label, Static
 from ...core import channels as CH
 from ...core import games as G
 from ...core import wad as W
+from ...core.config import FORWARDER_STYLE_LABELS
 from ...core.disc import PICKABLE_EXTS, cleanrip_part
 from ...core.forwarder import brick_risk
 from ...core.layout import DriveLayout
@@ -504,7 +505,8 @@ class GamesPane(Pane):
         need_art = [g for g in wii if CH.cached_channel_cover(g.game_id) is None] if cover else []
         body = (f"Create {len(games)} channel(s) in the drive's wad/ folder:\n"
                 + titles([g.title for g in games])
-                + (f"\n\nLoading screen: {'cover art and title' if cover else 'black'}" if wii else "")
+                + (f"\n\nLoading screen: {FORWARDER_STYLE_LABELS.get(s.forwarder_style, s.forwarder_style).lower()}"
+                   if wii else "")
                 + ("\nGameCube games start straight in Nintendont." if n_gc else "")
                 + (f"\n\nCover art for {len(need_art)} game(s) will be downloaded from GameTDB." if need_art else "")
                 + ("\n\nThe Wii Menu holds about 48 channels." if len(games) > 20 else ""))

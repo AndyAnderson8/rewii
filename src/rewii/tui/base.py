@@ -21,7 +21,6 @@ from ..core.findings import Severity
 from ..core.layout import DriveLayout
 from ..core.progress import Cancelled
 from .widgets import Checklist, Choice, Confirm, Details, JobFailed, MarkTable, Message, NoDrive, Options, PickPath
-from . import glyphs
 
 if TYPE_CHECKING:
     from .app import ReWiiApp
@@ -30,9 +29,10 @@ log = logging.getLogger("rewii")
 
 
 #: How each severity looks, in one place: its icon, its colour and the word for it.
-SEVERITY_ICON = {Severity.ERROR: glyphs.ERROR, Severity.WARNING: "!", Severity.INFO: "i"}
+# one narrow character each, so they line up (✖ drew wider than "i")
+SEVERITY_ICON = {Severity.ERROR: "×", Severity.WARNING: "!", Severity.INFO: "i"}
 SEVERITY_STYLE = {Severity.ERROR: "bold red", Severity.WARNING: "bold yellow", Severity.INFO: "bold cyan"}
-SEVERITY_WORD = {Severity.ERROR: "Problem", Severity.WARNING: "Warning", Severity.INFO: "Note"}
+SEVERITY_WORD = {Severity.ERROR: "Error", Severity.WARNING: "Warning", Severity.INFO: "Info"}
 
 
 def severity_icon(severity: object) -> str:

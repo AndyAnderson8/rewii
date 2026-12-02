@@ -8,7 +8,7 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal, VerticalScroll
 from textual.widgets import Button, Label, Select, Static, Switch
 
-from ...core.config import CONSOLE_TYPES, COVER_LANGS, FORWARDER_STYLES, REGIONS
+from ...core.config import CONSOLE_TYPES, COVER_LANGS, FORWARDER_STYLE_LABELS, FORWARDER_STYLES, REGIONS
 from ...core.console import CONSOLE_CHOICE_LABELS, REGION_CHOICE_LABELS
 from ... import __version__
 from ..base import FAILED, Pane, action
@@ -35,7 +35,7 @@ class SettingsPane(Pane):
             yield Label("Games and channels", classes="group")
             with Horizontal(classes="row"):
                 yield Label("Channel loading screen")
-                yield Select([("Cover art and title", "cover"), ("Black", "black")],
+                yield Select([(FORWARDER_STYLE_LABELS[x], x) for x in FORWARDER_STYLES],
                              value=s.forwarder_style if s.forwarder_style in FORWARDER_STYLES else "cover",
                              allow_blank=False, compact=True, id="style")
                 yield Static("For channels you create from now on.", classes="note")

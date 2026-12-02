@@ -92,6 +92,16 @@ to be simpler. Everything below is compared with 0.1.0.
   have Wii folders, then the rest.
 - Uninstalling a core app (USB Loader GX, Nintendont, YAWMME, SaveGame Manager GX) asks
   first, saying what stops working without it.
+- Group headings in lists (Wii games, Core apps…) have their own checkbox, which ticks
+  everything under them, and a quiet grey style.
+- The drive check uses three levels, each with one meaning: Error (the Wii can't use the
+  drive), Warning (something on it won't work, like a game or a missing core app) and Info
+  (works, but good to know). Their icons are the same width.
+- Homebrew lists softmod tools (cIOS installers, SysCheck, Priiloader, NAND dumpers…) in
+  their own group, so it's clear they aren't needed day to day. Priiloader is no longer
+  offered when setting up a drive (the softmod guide installs it).
+- Channel loading screen has a third choice, "Original (the loader's own)": the loader's
+  start-up screen, as CRAP and WiiGSC channels show it.
 - Regions are named by the letter Wii Settings shows after the version (U - Americas,
   E - Europe, Australia, J - Japan, K - Korea).
 - "Shrink games" (on by default) now covers GameCube games too: they're stored as CISO,

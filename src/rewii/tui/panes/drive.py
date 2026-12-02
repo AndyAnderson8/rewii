@@ -357,9 +357,9 @@ class DrivePane(Pane):
         if fs:
             lv.index = 0
         n = {s: sum(Severity(f.severity) == s for f in fs) for s in Severity}
-        parts = [f"{n[Severity.ERROR]} problem" + ("s" if n[Severity.ERROR] != 1 else "")] if n[Severity.ERROR] else []
-        parts += [f"{n[Severity.WARNING]} warning" + ("s" if n[Severity.WARNING] != 1 else "")] if n[Severity.WARNING] else []
-        parts += [f"{n[Severity.INFO]} note" + ("s" if n[Severity.INFO] != 1 else "")] if n[Severity.INFO] else []
+        words = {Severity.ERROR: "error", Severity.WARNING: "warning", Severity.INFO: "info"}
+        parts = [f"{n[sev]} {words[sev]}" + ("s" if n[sev] != 1 and sev is not Severity.INFO else "")
+                 for sev in (Severity.ERROR, Severity.WARNING, Severity.INFO) if n[sev]]
         d = self.checked
         if d is None and not self.layout_:
             self.query_one("#checked", Label).update("")

@@ -19,6 +19,7 @@ from ._kit import CORE_GROUP
 
 CORE = "__core__"      # the "Core apps" category: the apps a ReWii drive uses
 NOT_SHOP = "Not from the shop"
+SOFTMOD = "Softmod tools"
 
 
 class HomebrewPane(Pane):
@@ -148,9 +149,9 @@ class HomebrewPane(Pane):
                     rows.append((k, [i.display_name, "(not from the shop)" if not i.nested else "(misplaced copy)",
                                      "", i.version or "?", "", i.coder[:20]]))
         # core apps first, under their own heading; then the rest (sorted within each)
-        groups = {k: (CORE_GROUP if k in core else NOT_SHOP if k.startswith("dir:") else "Other apps")
-                  for k, _cells in rows}
-        order = {CORE_GROUP: 0, "Other apps": 1, NOT_SHOP: 2}
+        groups = {k: (CORE_GROUP if k in core else NOT_SHOP if k.startswith("dir:")
+                      else SOFTMOD if k in osc.SOFTMOD_TOOLS else "Other apps") for k, _cells in rows}
+        order = {CORE_GROUP: 0, "Other apps": 1, SOFTMOD: 2, NOT_SHOP: 3}
         rows.sort(key=lambda r: order[groups[r[0]]])
         self.table.fill(rows, groups=groups)
         n_up = len(self.updates)

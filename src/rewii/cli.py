@@ -15,7 +15,7 @@ from typing import Any, Optional
 from collections.abc import Callable
 
 from . import __version__
-from .core.config import Settings
+from .core.config import FORWARDER_STYLES, Settings
 from .core.console import CONSOLE_TYPES
 from .core.fileops import user_path
 from .core.layout import DriveLayout
@@ -499,7 +499,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("channel", help="make a Wii Menu channel (WAD) for a game")
     p.add_argument("files", nargs="+")
-    p.add_argument("--style", choices=["cover", "black"])
+    p.add_argument("--style", choices=list(FORWARDER_STYLES))
     p.add_argument("--out")
     p.add_argument("--wbfs-partition", action="store_true",
                    help="for old WBFS-formatted drives instead of FAT32")
