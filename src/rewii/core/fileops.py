@@ -506,3 +506,13 @@ def is_inside(path: Path, base: Path) -> bool:
         return path.resolve().is_relative_to(base.resolve())
     except OSError:
         return False
+
+
+def open_with_default_app(path: Path) -> None:
+    """Open a file in the computer's own app for it (an image viewer for a PNG)."""
+    import subprocess
+    if sys.platform == "win32":
+        os.startfile(str(path))  # type: ignore[attr-defined]  # noqa: S606 - Windows only
+    else:
+        subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(path)],  # noqa: S603,S607
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

@@ -148,14 +148,23 @@ def assign_channel_id(game_id: str, platform: str = "wii",
     return cid
 
 
-def cover_for_channel(game_id: str, lang: str = "EN") -> bytes | None:
-    """Front cover art for the "cover" launch style: the cache first, then GameTDB
-    (network). None when there is no cover or it can't be fetched."""
+def cached_channel_cover(game_id: str) -> Optional[Path]:
+    """The cover art a "cover" loading screen would use, if it is already downloaded."""
     from . import covers
     for kind in ("cover", "coverfullHQ", "cover3D"):
         p = covers.cached_cover_path(game_id, kind)
         if p is not None:
-            return p.read_bytes()
+            return p
+    return None
+
+
+def cover_for_channel(game_id: str, lang: str = "EN") -> bytes | None:
+    """Front cover art for the "cover" launch style: the cache first, then GameTDB
+    (network). None when there is no cover or it can't be fetched."""
+    from . import covers
+    p = cached_channel_cover(game_id)
+    if p is not None:
+        return p.read_bytes()
     try:
         data, _region = covers.download_cover(game_id, "cover", lang)
     except Exception:  # noqa: BLE001 - a channel without cover art is still a channel
@@ -164,6 +173,18 @@ def cover_for_channel(game_id: str, lang: str = "EN") -> bytes | None:
         with contextlib.suppress(OSError):
             write_atomic(covers.cache_path(game_id, "cover"), data)
     return data
+
+
+def _details(info: Any) -> str:
+    """The "publisher · year" line under the title on a loading screen."""
+    return " · ".join(str(x) for x in (getattr(info, "publisher", ""), getattr(info, "year", "")) if x)
+
+
+def loading_screen_preview(game_id: str, title: str, settings: Settings, info: Any = None) -> bytes:
+    """The "cover" loading screen a Wii game's channel would get, as a PNG (fetches the
+    cover art the same way building the channel does)."""
+    from .forwarder import splash_png
+    return splash_png(cover_for_channel(game_id, settings.cover_lang), title=title, details=_details(info))
 
 
 def fetch_cert_chain() -> bytes:
@@ -220,7 +241,7 @@ def build_channel(game_path: Path, settings: Settings, *, layout: DriveLayout | 
             cov = cover_for_channel(di.game_id, settings.cover_lang)
         rep.note("Building the channel")
         cid = assign_channel_id(di.game_id, "wii", layout)
-        details = " · ".join(str(x) for x in (getattr(info, "publisher", ""), getattr(info, "year", "")) if x)
+        details = _details(info)
         return _replace_older(make_channel(game_path, out_dir, style=settings.forwarder_style,
                                            cover_png=cov, title=title, details=details, fat=fat,
                                            cert_chain=cert_chain, channel_id=cid))

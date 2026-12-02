@@ -49,7 +49,6 @@ class Row:
         self.game = game
         self.wad = wad
         self.duplicate = duplicate
-        self.cover = ""
         self.channel = CH_NONE
         self.channel_wads: list[Path] = []      # this game's channel WAD(s) in wad/
         self.damaged = ""                       # what the last damage check found ("" = fine/unchecked)
@@ -164,7 +163,7 @@ class GamesPane(Pane):
         yield Static("", id="summary", markup=False)
 
     def on_mount(self) -> None:
-        self.table.set_columns("Title", "ID", "Region", "Size", "Cover", "Channel", "Status", sort=0)
+        self.table.set_columns("Title", "ID", "Region", "Size", "Channel", "Status", sort=0)
 
     def button_actions(self) -> dict[str, Callable[[], Any]]:
         return {"add": self.action_add, "remove": self.action_remove, "channel": self.action_channel}
@@ -196,7 +195,6 @@ class GamesPane(Pane):
         """The rows to show and the free-space note (runs in the scan thread)."""
         if lay is None:
             return [], ""
-        from ...core import covers
         games = G.scan_drive(lay, self.rapp.title_lookup)
         known = CH.ChannelIdRegistry.open(lay).ids
         moved = {m.game_id for m in CH.find_moved_gamecube_channels(lay, games)}
@@ -206,11 +204,6 @@ class GamesPane(Pane):
             if r.game is None:
                 continue
             r.damaged = bad.get(str(r.game.path), "")
-            try:
-                st = covers.cover_status(lay, r.game.game_id)
-                r.cover = "yes" if any(v for k, v in st.items() if k != "cached") else "-"
-            except Exception:  # noqa: BLE001 - cosmetic
-                r.cover = "?"
         try:
             free = f" · {human_size(G.free_space(lay.root))} free on the drive"
         except OSError:
@@ -255,14 +248,14 @@ class GamesPane(Pane):
             if r.game is not None:
                 g = r.game
                 cells: list[Any] = [r.title, g.game_id, g.region,
-                                    human_size(g.size), r.cover, r.channel, self._status(r)]
+                                    human_size(g.size), r.channel, self._status(r)]
                 if r.damaged:
                     cells = [Text(str(c), style="bold yellow") for c in cells]
                 ident = g.game_id
             else:
                 w = r.wad
                 assert w is not None
-                cells = [r.title, w.title_ascii, w.region, human_size(w.file_size), "",
+                cells = [r.title, w.title_ascii, w.region, human_size(w.file_size),
                          r.channel, self._status(r)]
                 ident = w.title_ascii
             if self.filter and self.filter not in f"{r.title} {ident}".lower():
@@ -504,15 +497,26 @@ class GamesPane(Pane):
         if not games:
             return
         s, rapp = self.settings, self.rapp
-        n_gc = sum(1 for g in games if not g.is_wii)
-        body = (f"Create {len(games)} channel(s) and put them in the drive's wad/ folder:\n"
+        wii = [g for g in games if g.is_wii]
+        n_gc = len(games) - len(wii)
+        cover = s.forwarder_style == "cover"
+        need_art = [g for g in wii if CH.cached_channel_cover(g.game_id) is None] if cover else []
+        body = (f"Create {len(games)} channel(s) in the drive's wad/ folder:\n"
                 + titles([g.title for g in games])
-                + (f"\n\nWii games: {'a loading screen with the cover art and title' if s.forwarder_style == 'cover' else 'a black loading screen'} "
-                   "while the game starts (change it in Settings)." if n_gc < len(games) else "")
+                + (f"\n\nLoading screen: {'cover art and title' if cover else 'black'}" if wii else "")
                 + ("\nGameCube games start straight in Nintendont." if n_gc else "")
+                + (f"\n\nCover art for {len(need_art)} game(s) will be downloaded from GameTDB." if need_art else "")
                 + ("\n\nThe Wii Menu holds about 48 channels." if len(games) > 20 else ""))
-        if not await self.confirm("Create channels", body, yes="Create"):
-            return
+        while True:
+            if wii and cover:
+                ch = await self.choose("Create channels", body, a="Create", b="Preview…")
+            else:
+                ch = "a" if await self.confirm("Create channels", body, yes="Create") else None
+            if ch is None:
+                return
+            if ch == "a":
+                break
+            await self._preview_loading_screen(wii[0])
         res = await self.job("Making channels", lambda p, c: build_channels(
             games, s, layout, rapp.game_info, p, c))
         self.reload()
@@ -525,6 +529,19 @@ class GamesPane(Pane):
             await self.message("Channels ready", "\n".join(c.path.name for c in built) + "\n\n" + INSTALL_HINT
                                + ("\n\nGameCube channels open the game from where it is on the drive now. "
                                   "If it is moved, the drive check offers to rebuild its channel." if n_gc else ""))
+
+    async def _preview_loading_screen(self, g: G.Game) -> None:
+        """Show the loading screen a game's channel would get, in the computer's image viewer."""
+        from ...core import config
+        from ...core.fileops import open_with_default_app, write_atomic
+
+        def make() -> Path:
+            png = CH.loading_screen_preview(g.game_id, g.title, self.settings, self.rapp.game_info(g.game_id))
+            out = config.cache_dir() / "preview" / "loading-screen.png"
+            write_atomic(out, png)
+            open_with_default_app(out)
+            return out
+        await self.bg("Drawing the loading screen", make)
 
     # ------------------------------------------------------------------ details
     @action("games-view")           # alongside a running copy: looking never waits

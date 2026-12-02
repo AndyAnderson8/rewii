@@ -367,7 +367,7 @@ async def test_job_tells_failure_apart_from_a_none_result(tmp_path):
     app = make_app(tmp_path)
     out = {}
     async with app.run_test(size=SIZE) as pilot:
-        pane = app.pane("home")
+        pane = app.pane("guides")
 
         async def go():
             out["none"] = await pane.job("Quiet work", lambda p, c: None, quiet=True)
@@ -422,7 +422,7 @@ async def test_settings_save_keeps_a_profile_set_elsewhere(tmp_path):
         app.action_section("settings")
         await settle(pilot)
         # what the first-start question and "Send to Wii" do while Settings is not showing
-        app.action_section("home")
+        app.action_section("guides")
         app.settings.console_type, app.settings.console_region = "wii", "PAL"
         app.settings.wii_ip = "192.168.1.50"
         app.action_section("settings")
@@ -438,16 +438,38 @@ async def test_settings_save_keeps_a_profile_set_elsewhere(tmp_path):
         assert (saved.console_type, saved.console_region, saved.cover_lang) == ("wii", "PAL", "FR")
 
 
-async def test_first_start_asks_only_the_console(tmp_path):
+async def test_first_start_asks_the_console_and_the_drive(tmp_path, monkeypatch):
+    from textual.widgets import OptionList
+    from rewii.tui.panes._welcome import Welcome
+    usb = DR.Drive("d1", "/dev/sdz", 64 * 10**9, model="Stick",
+                   volumes=[DR.Volume("/dev/sdz1", 64 * 10**9, filesystem="FAT32", mount_points=[str(tmp_path / "drive")])])
+    monkeypatch.setattr(DR, "list_drives", lambda *a, **k: [usb])
+    app = make_app(tmp_path, drive=False, first_run_done=False)
+    async with app.run_test(size=SIZE) as pilot:
+        dlg = await dialog(pilot, Welcome)
+        assert app.query_one("#content").current == "drive"            # no Home section any more
+        assert dlg.query_one("#ok", Button).disabled                   # the console must be chosen
+        await until(pilot, lambda: dlg.query_one("#drives", OptionList).option_count == 1, "the drive list")
+        dlg.query_one("#ct-vwii").value = True
+        await until(pilot, lambda: not dlg.query_one("#ok", Button).disabled, "Continue to be enabled")
+        dlg.query_one("#ok", Button).press()
+        await until(pilot, lambda: app.drive_layout is not None, "the drive to be used")
+        setup = await dialog(pilot, Wd.Confirm)                         # an empty drive: offered set-up
+        assert "Set up" in setup.t
+        setup.query_one("#no", Button).press()
+        await until(pilot, lambda: not any(w.group == "drv" and w.is_running for w in app.workers), "the use flow")
+    s = Settings.load()
+    assert (s.console_type, s.first_run_done) == ("vwii", True)
+    assert app.drive_layout.root == tmp_path / "drive"
+
+
+async def test_skipping_the_first_start_does_not_ask_again(tmp_path):
+    from rewii.tui.panes._welcome import Welcome
     app = make_app(tmp_path, first_run_done=False)
     async with app.run_test(size=SIZE) as pilot:
-        (await dialog(pilot, Wd.Message)).query_one("#ok", Button).press()
-        await until(pilot, lambda: isinstance(app.screen, Wd.Options), "the console question")
-        await settle(pilot, 2)
-        app.screen.query_one("#opt1", Button).press()                    # Wii U
+        (await dialog(pilot, Welcome)).query_one("#skip", Button).press()
         await until(pilot, lambda: app.settings.first_run_done, "the first start to finish")
-    s = Settings.load()
-    assert (s.console_type, s.console_region, s.first_run_done) == ("vwii", "", True)   # no region question
+    assert Settings.load().console_type == ""
 
 
 @pytest.mark.parametrize("section,guide_id", [("saves", "saves")])
@@ -541,7 +563,7 @@ async def test_pickpath_opens_folders_and_remembers_where_it_was(tmp_path):
     (sub / "Mario.iso").write_bytes(b"x")
     app = make_app(tmp_path)
     async with app.run_test(size=SIZE) as pilot:
-        pane = app.pane("home")
+        pane = app.pane("guides")
         got = []
 
         async def go():
@@ -603,7 +625,7 @@ async def test_pickpath_any_path_takes_a_typed_device_and_either_takes_a_folder(
 
 # --------------------------------------------------------------------------- smoke
 GROUPS = {"games-act", "games-view", "hb", "hb-view", "sv", "bk", "drv", "cheats", "mods", "guide",
-          "settings-update", "home"}
+          "settings-update"}
 
 
 async def _dismiss_all(app) -> None:
@@ -928,7 +950,7 @@ async def test_jobs_run_in_the_bottom_bar_and_the_app_stays_usable(tmp_path):
     gate = threading.Event()
     out = {}
     async with app.run_test(size=SIZE, notifications=True) as pilot:
-        pane = app.pane("home")
+        pane = app.pane("guides")
 
         async def go():
             out["first"] = await pane.job("Long work", lambda p, c: gate.wait(10) and "done")
@@ -1103,7 +1125,7 @@ async def test_quitting_waits_for_the_job_to_stop_and_clean_up(tmp_path):
         time.sleep(0.2)                                         # undoing the half-done item takes a moment
         state["cleaned"] = True
     async with app.run_test(size=SIZE) as pilot:
-        pane = app.pane("home")
+        pane = app.pane("guides")
         app.run_worker(pane.job("Copying", work))
         await until(pilot, lambda: app.job_bar.busy, "the job to start")
         await app.action_quit()
@@ -1115,7 +1137,7 @@ async def test_quitting_waits_for_the_job_to_stop_and_clean_up(tmp_path):
     # a job that can't be stopped is waited for instead of being cut off
     app = make_app(tmp_path)
     async with app.run_test(size=SIZE) as pilot:
-        pane = app.pane("home")
+        pane = app.pane("guides")
         app.run_worker(pane.job("Removing", lambda p, c: time.sleep(0.3) or state.update(done=True),
                                 cancellable=False))
         await until(pilot, lambda: app.job_bar.busy, "the job to start")
@@ -1231,7 +1253,7 @@ async def test_settings_keep_an_unsaved_choice_and_still_show_changes_made_elsew
         pane = app.pane("settings")
         await settle(pilot)
         pane.query_one("#lang", Select).value = "FR"            # changed, not saved yet
-        app.action_section("home")
+        app.action_section("guides")
         app.settings.console_type = "vwii"                      # answered in a dialog elsewhere
         app.action_section("settings")
         await settle(pilot)
@@ -1332,9 +1354,10 @@ async def test_set_up_shows_what_is_on_the_drive_and_marks_core_apps(tmp_path, m
         assert row("wiixplorer")[3] == "-"                                       # optional: no nagging
         assert "usbloader_gx" not in t.marked and "Nintendont" in t.marked       # only what's missing
         assert "wiixplorer" not in t.marked
-        name = t.get_row("Nintendont")[1]
-        assert isinstance(name, Text) and name.style == Wd.CORE_STYLE
-        assert "Core" in str(dlg.query_one("#legend", Static).render())
+        keys = t.row_keys()                                                      # core apps first, under a heading
+        assert t.is_heading(keys[0]) and "Core apps" in t.get_row(keys[0])[1].plain
+        assert keys.index("Nintendont") < keys.index("wiixplorer")
+        assert any(t.is_heading(k) and "Optional" in t.get_row(k)[1].plain for k in keys)
         dlg.dismiss(None)
         await closed(pilot)
 
@@ -1342,7 +1365,7 @@ async def test_set_up_shows_what_is_on_the_drive_and_marks_core_apps(tmp_path, m
 async def test_jobs_are_written_to_the_drive_history(tmp_path):
     app = make_app(tmp_path)
     async with app.run_test(size=SIZE) as pilot:
-        pane = app.pane("home")
+        pane = app.pane("guides")
         await pane.job("Adding 1 game(s) to the drive", lambda p, c: None, quiet=True)
         await settle(pilot)
     hist = (tmp_path / "drive" / "rewii" / "history.log").read_text()
@@ -1361,10 +1384,14 @@ async def test_arrow_keys_in_the_sidebar_switch_sections_and_stay_in_the_sidebar
         lv = app.query_one("#sidebar", ListView)
         lv.focus()
         await settle(pilot)
+        assert app.query_one(ContentSwitcher).current == "drive"        # where ReWii opens
         await pilot.press("down")
         await settle(pilot)
-        assert app.query_one(ContentSwitcher).current == "drive" and app.focused is lv
+        assert app.query_one(ContentSwitcher).current == "games" and app.focused is lv
         await pilot.press("down")
+        await settle(pilot)
+        assert app.query_one(ContentSwitcher).current == "saves" and app.focused is lv
+        await pilot.press("up")
         await settle(pilot)
         assert app.query_one(ContentSwitcher).current == "games" and app.focused is lv
         await pilot.press("enter")                       # Enter goes into the section
@@ -1373,7 +1400,7 @@ async def test_arrow_keys_in_the_sidebar_switch_sections_and_stay_in_the_sidebar
 
 
 async def test_a_late_sidebar_highlight_never_switches_back(tmp_path):
-    """On a slow machine the sidebar's start-up "Home is highlighted" can arrive after a
+    """On a slow machine the sidebar's start-up "Drive is highlighted" can arrive after a
     section was opened; it must not switch the view back."""
     from textual.widgets import ContentSwitcher, ListView
     app = make_app(tmp_path)
@@ -1408,3 +1435,23 @@ async def test_sections_that_need_a_drive_say_so_until_one_is_chosen(tmp_path):
         pane = app.pane("games")
         assert not pane.query_one(Wd.NoDrive).display and pane.query_one("#table").display
         assert not app.query_one("#nav-games", ListItem).has_class("-nodrive")
+
+
+async def test_the_keyboard_cursor_steps_over_group_headings(tmp_path):
+    app = make_app(tmp_path)
+    async with app.run_test(size=SIZE) as pilot:
+        t = Wd.MarkTable()
+        await app.screen.mount(t)
+        t.set_columns("Name")
+        t.fill([("a", ["A"]), ("b", ["B"]), ("c", ["C"])], groups={"a": "One", "b": "One", "c": "Two"})
+        t.focus()
+        await settle(pilot)
+        keys = t.row_keys()
+        assert t.is_heading(keys[0]) and t.current_key() == "a"
+        assert "One" in t.get_row(keys[0])[1].plain and t.get_row(keys[0])[1].style == ""   # styled spans
+        await pilot.press("down", "down")
+        assert t.current_key() == "c"                     # over the "Two" heading
+        await pilot.press("up")
+        assert t.current_key() == "b"
+        await pilot.press("up", "up")
+        assert t.current_key() == "a"                     # never onto the first heading

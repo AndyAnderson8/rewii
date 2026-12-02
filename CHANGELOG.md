@@ -25,7 +25,7 @@ to be simpler. Everything below is compared with 0.1.0.
 - Setting up a drive also puts the files the d2x cIOS installer needs on it (the d2xl
   installer on a Wii mini), so the Wii is ready for the cIOS step.
 - Click a column header to sort any list by it (again to reverse); sizes sort as sizes.
-- The apps a ReWii drive uses ("core" apps) are shown in their own colour, with a legend, in
+- The apps a ReWii drive uses ("core" apps) are listed first, under their own heading, in
   Homebrew and in the app checklist, which also says which apps are already on the drive and
   ticks only the missing core ones. A "Core apps" category lists just them.
 - ReWii keeps a plain-text history of what it did to a drive in `rewii/history.log` on the
@@ -34,7 +34,7 @@ to be simpler. Everything below is compared with 0.1.0.
 - ReWii has an icon, and names its window "ReWii".
 
 ### Changed
-- New tagline: "ReWii – Your all-in-one Wii USB drive manager" (Home, README, `rewii --help`).
+- New tagline: "ReWii – All-in-one terminal toolkit for softmodded Wiis" (README, `rewii --help`).
 - Games and channels go straight onto the drive: "Add games…" takes Wii and GameCube
   games and channel WADs together, converts what needs converting and copies them there.
   "Create channels" builds channels into the drive's wad/ folder, and the list shows each
@@ -75,14 +75,21 @@ to be simpler. Everything below is compared with 0.1.0.
 - Sections that work on the drive (Games, Saves, Cheats, Mods, Homebrew, Drive backup) show
   "No Wii drive chosen yet" with a Choose drive button until one is chosen, and are dimmed in
   the sidebar meanwhile.
-- Home shows your setup (drive and console, each with Change…) and the one thing to do next.
+- ReWii opens on Drive. The first start has one window to select your console and its USB
+  drive, then carries on as if Use drive was pressed (format and
+  set-up offers). The Home section is gone.
 - Settings' Save button is under the settings; the version reads "Current version: v0.2.0".
-- Guides has a Credits page naming the projects ReWii is built on.
+- Guides has a Credits page naming the projects ReWii uses, each with its authors and link.
 - Every list starts sorted by its first column (drive, title, game, mod, app), with the arrow
   showing; ties keep a sensible order. Games are grouped under headings - Wii games, GameCube
   games, WiiWare, Virtual Console and other channels waiting in wad/ - instead of a Type
   column, and Homebrew lists the core apps first under their own heading. Sorting sorts
-  within each group.
+  within each group. Headings are underlined in the accent colour so they never read as an
+  item, and the keyboard cursor steps over them.
+- Games has no Cover column any more (cover art is still downloaded when games are added,
+  and the drive check offers any that are missing).
+- "Create channels" names the loading screen the channels get, has a Preview… button that
+  opens it in the computer's image viewer, and says when cover art will be downloaded.
 - On Windows the console window really gets ReWii's icon now (the handles were cut to 32 bits
   and the console could ignore the request); ReWii's log says what happened.
 - On Windows, a double-clicked ReWii that opens in Windows Terminal re-opens itself in its

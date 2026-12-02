@@ -13,11 +13,12 @@ from ...core import osc
 from ...core.layout import DriveLayout
 from ...core.progress import UNIT_STEPS, Cancelled, Reporter
 from ..base import FAILED, Pane, action, titles
-from rich.text import Text
 
-from ..widgets import CORE_STYLE, MarkTable, human_size
+from ..widgets import MarkTable, human_size
+from ._kit import CORE_GROUP
 
-CORE = "__core__"      # the "Core apps" category: the apps a ReWii drive uses (coloured in the list)
+CORE = "__core__"      # the "Core apps" category: the apps a ReWii drive uses
+NOT_SHOP = "Not from the shop"
 
 
 class HomebrewPane(Pane):
@@ -138,7 +139,7 @@ class HomebrewPane(Pane):
             ver = inst.version if inst else ""
             if a.slug in self.updates:
                 ver += "  (update)"
-            rows.append((a.slug, [Text(a.name, style=CORE_STYLE if a.slug in core else ""), a.category, a.version, ver or "-",
+            rows.append((a.slug, [a.name, a.category, a.version, ver or "-",
                                   human_size(a.file_size), a.author[:20]]))
         if self.only_installed:
             words = self.text.casefold().split()
@@ -147,9 +148,9 @@ class HomebrewPane(Pane):
                     rows.append((k, [i.display_name, "(not from the shop)" if not i.nested else "(misplaced copy)",
                                      "", i.version or "?", "", i.coder[:20]]))
         # core apps first, under their own heading; then the rest (sorted within each)
-        groups = {k: ("Core apps (required for a ReWii drive)" if k in core else "Apps not from the shop" if k.startswith("dir:") else "Other apps")
+        groups = {k: (CORE_GROUP if k in core else NOT_SHOP if k.startswith("dir:") else "Other apps")
                   for k, _cells in rows}
-        order = {"Core apps (required for a ReWii drive)": 0, "Other apps": 1, "Apps not from the shop": 2}
+        order = {CORE_GROUP: 0, "Other apps": 1, NOT_SHOP: 2}
         rows.sort(key=lambda r: order[groups[r[0]]])
         self.table.fill(rows, groups=groups)
         n_up = len(self.updates)
