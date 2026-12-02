@@ -1,4 +1,5 @@
 """Tests for rewii.core.nus with a mocked NUS (no network)."""
+
 from __future__ import annotations
 
 
@@ -62,7 +63,8 @@ def test_cert_chain_is_fetched_through_net_once_and_cached(fake):
     from rewii.core import config
     from rewii.core.channels import fetch_cert_chain
     from rewii.core.forwarder import ForwarderError
-    with pytest.raises(ForwarderError, match="internet"):       # nothing cached, server has nothing
+
+    with pytest.raises(ForwarderError, match="internet"):  # nothing cached, server has nothing
         fetch_cert_chain()
     fake.add(menu())
     chain = nus.cert_chain()
@@ -73,7 +75,7 @@ def test_cert_chain_is_fetched_through_net_once_and_cached(fake):
     n = len(fake.requests)
     assert {r.url.path.rsplit("/", 1)[1] for r in fake.requests[-2:]} == {"tmd.513", "cetk"}
     assert nus.cert_chain() == chain and fetch_cert_chain() == chain and len(fake.requests) == n
-    cache.write_bytes(b"cut off")                               # a damaged cache is replaced
+    cache.write_bytes(b"cut off")  # a damaged cache is replaced
     assert nus.cert_chain() == chain and cache.read_bytes() == chain
 
 
@@ -83,7 +85,7 @@ def test_login_page_instead_of_certificates_is_a_nus_error(fake):
     fake.files[f"{MENU_PATH}/cetk"] = html
     with pytest.raises(nus.NusError):
         nus.cert_chain()
-    fake.files[f"{MENU_PATH}/cetk"] = bytes(nus.MAX_META_BYTES + 1)   # endless/oversized body
+    fake.files[f"{MENU_PATH}/cetk"] = bytes(nus.MAX_META_BYTES + 1)  # endless/oversized body
     with pytest.raises(nus.NusError, match="too much"):
         nus.cert_chain()
 
@@ -92,6 +94,7 @@ def test_a_certificate_chain_that_is_not_nintendos_is_refused(fake, monkeypatch)
     """NUS is plain http: a chain of the right shape but without Nintendo's signatures
     (a proxy, a hostile network) must never be cached or built into a channel."""
     from rewii.core import config
+
     monkeypatch.setattr(nus, "_chain_signed", REAL_CHAIN_SIGNED)
     fake.add(menu())
     assert not nus._chain_ok(CA + CP + XS)

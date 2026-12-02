@@ -7,6 +7,7 @@ checks Nintendo's signatures on it and caches it.
 The HTTP calls go through :mod:`rewii.core.net`. Endpoints and the
 ``wii libnup/1.0`` User-Agent match libWiiPy's ``title/nus.py``.
 """
+
 from __future__ import annotations
 
 import contextlib
@@ -25,9 +26,9 @@ NUS_USER_AGENT = "wii libnup/1.0"
 TMD_HEADER = 0x1E4
 TMD_RECORD = 36
 TICKET_SIZE = 0x2A4
-CERT_RSA2048 = 0x300   # CP / XS certificates (signed by the 4096-bit CA)
-CERT_RSA4096 = 0x400   # CA certificate (signed by Root)
-MAX_META_BYTES = 1024 * 1024       # a TMD or cetk is a few KB
+CERT_RSA2048 = 0x300  # CP / XS certificates (signed by the 4096-bit CA)
+CERT_RSA4096 = 0x400  # CA certificate (signed by Root)
+MAX_META_BYTES = 1024 * 1024  # a TMD or cetk is a few KB
 
 
 class NusError(ReWiiError):
@@ -58,8 +59,7 @@ def _fetch(url: str, ok404: bool = False) -> Optional[bytes]:
                 for chunk in r.iter_bytes(256 * 1024):
                     buf += chunk
                     if len(buf) > MAX_META_BYTES:
-                        raise NusError(f"Nintendo's server sent too much data for {what}; "
-                                       "the download is not genuine")
+                        raise NusError(f"Nintendo's server sent too much data for {what}; the download is not genuine")
             return bytes(buf)
         except (httpx.HTTPError, httpx.InvalidURL) as e:
             last_err = e
@@ -91,22 +91,25 @@ def build_cert_chain(raw_tmd: bytes, cetk: bytes) -> bytes:
     NUS appends CP + CA certs after the TMD and XS + CA certs after the ticket.
     """
     tl = tmd_length(raw_tmd)
-    cp = raw_tmd[tl:tl + CERT_RSA2048]
-    xs = cetk[TICKET_SIZE:TICKET_SIZE + CERT_RSA2048]
-    ca = cetk[TICKET_SIZE + CERT_RSA2048:TICKET_SIZE + CERT_RSA2048 + CERT_RSA4096]
+    cp = raw_tmd[tl : tl + CERT_RSA2048]
+    xs = cetk[TICKET_SIZE : TICKET_SIZE + CERT_RSA2048]
+    ca = cetk[TICKET_SIZE + CERT_RSA2048 : TICKET_SIZE + CERT_RSA2048 + CERT_RSA4096]
     if len(cp) != CERT_RSA2048 or len(xs) != CERT_RSA2048 or len(ca) != CERT_RSA4096:
         raise NusError("Nintendo's server sent incomplete certificates")
     return ca + cp + xs
 
 
-CERT_CHAIN_SIZE = CERT_RSA4096 + 2 * CERT_RSA2048        # CA + CP + XS = 2560 bytes
+CERT_CHAIN_SIZE = CERT_RSA4096 + 2 * CERT_RSA2048  # CA + CP + XS = 2560 bytes
 CERT_CHAIN_CACHE = "cert_chain.bin"
 
 
 def _chain_signed(chain: CertificateChain) -> bool:
     """Nintendo's Root key signed the CA certificate, and the CA signed the other two."""
-    return bool(verify_ca_cert(chain.ca_cert) and verify_cert_sig(chain.ca_cert, chain.tmd_cert)
-                and verify_cert_sig(chain.ca_cert, chain.ticket_cert))
+    return bool(
+        verify_ca_cert(chain.ca_cert)
+        and verify_cert_sig(chain.ca_cert, chain.tmd_cert)
+        and verify_cert_sig(chain.ca_cert, chain.ticket_cert)
+    )
 
 
 def _chain_ok(data: bytes) -> bool:
@@ -144,8 +147,10 @@ def cert_chain() -> bytes:
         raise NusError("Nintendo's server didn't send the certificates")
     data = build_cert_chain(raw_tmd, cetk)
     if not _chain_ok(data):
-        raise NusError("The certificates Nintendo's server sent aren't genuine (a Wi-Fi login page or a "
-                       "proxy can cause this); not using them")
-    with contextlib.suppress(OSError):          # a read-only cache only means downloading again
+        raise NusError(
+            "The certificates Nintendo's server sent aren't genuine (a Wi-Fi login page or a "
+            "proxy can cause this); not using them"
+        )
+    with contextlib.suppress(OSError):  # a read-only cache only means downloading again
         write_atomic(p, data)
     return data

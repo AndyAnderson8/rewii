@@ -1,4 +1,5 @@
 """Channel building for the Games and Drive sections."""
+
 from __future__ import annotations
 
 from typing import Any
@@ -12,8 +13,14 @@ from ...core.layout import DriveLayout
 from ...core.progress import Cancelled, ProgressEvent, Reporter, UNIT_STEPS
 
 
-def build_channels(games: Sequence[G.Game], settings: Settings, layout: DriveLayout,
-                   info: Callable[[str], Any], progress: Any, cancel: Any) -> tuple[list[Any], list[str]]:
+def build_channels(
+    games: Sequence[G.Game],
+    settings: Settings,
+    layout: DriveLayout,
+    info: Callable[[str], Any],
+    progress: Any,
+    cancel: Any,
+) -> tuple[list[Any], list[str]]:
     """Build a channel WAD per game into the drive's wad/ folder (where YAWMME installs
     it from). Returns ``(channels, errors)``; one failing game doesn't stop the rest."""
     rep = Reporter(progress, cancel, total=len(games), unit=UNIT_STEPS)
@@ -27,8 +34,9 @@ def build_channels(games: Sequence[G.Game], settings: Settings, layout: DriveLay
     for g in games:
         rep.note(f"Building channel for {g.title}")
         try:
-            ci = CH.build_channel(g.path, settings, layout=layout,
-                                  title=g.title, info=info(g.game_id), progress=step_notes(g.title))
+            ci = CH.build_channel(
+                g.path, settings, layout=layout, title=g.title, info=info(g.game_id), progress=step_notes(g.title)
+            )
             out.append(ci)
         except Cancelled:
             raise
@@ -43,6 +51,7 @@ async def offer_moved_channel_rebuild(pane: Any) -> None:
     location, offer to rebuild it (same channel ID, so reinstalling it replaces the
     broken one). ``pane`` is the calling Pane (for its dialogs and job runner)."""
     from ..base import FAILED
+
     layout = pane.live_layout
     if layout is None:
         return
@@ -54,28 +63,42 @@ async def offer_moved_channel_rebuild(pane: Any) -> None:
     gone = [m for m in moved if not m.can_rebuild]
     body = ""
     if fixable:
-        body += ("These GameCube channels look for their game where it used to be, so they won't "
-                 "start it any more:\n" + "\n".join(f"  {m.game.title} [{m.game_id}]" for m in fixable)
-                 + "\n\nRebuild them for the game's new place (in the drive's wad/ folder)? "
-                 "Then install them with YAWMME: each replaces its broken channel.")
+        body += (
+            "These GameCube channels look for their game where it used to be, so they won't "
+            "start it any more:\n"
+            + "\n".join(f"  {m.game.title} [{m.game_id}]" for m in fixable)
+            + "\n\nRebuild them for the game's new place (in the drive's wad/ folder)? "
+            "Then install them with YAWMME: each replaces its broken channel."
+        )
     if gone:
-        body += ("\n\n" if body else "") + ("These GameCube channels' games aren't on the drive any "
-                                             "more:\n" + "\n".join(f"  {m.game_id}" for m in gone)
-                 + "\nPut the game back, or uninstall the channel on the Wii.")
+        body += ("\n\n" if body else "") + (
+            "These GameCube channels' games aren't on the drive any "
+            "more:\n"
+            + "\n".join(f"  {m.game_id}" for m in gone)
+            + "\nPut the game back, or uninstall the channel on the Wii."
+        )
     if not fixable:
         await pane.message("GameCube channels", body)
         return
     if not await pane.confirm("GameCube channels", body, yes="Rebuild"):
         return
     rapp = pane.rapp
-    res = await pane.job("Rebuilding channels", lambda p, c: CH.rebuild_moved_channels(
-        s, layout, moved, rapp.game_info, p, c))
+    res = await pane.job(
+        "Rebuilding channels", lambda p, c: CH.rebuild_moved_channels(s, layout, moved, rapp.game_info, p, c)
+    )
     if res is FAILED:
         return
     built, problems = res
     lines = [f"{c.path.name} ({c.channel_id})" for c in built]
-    msg = ("Rebuilt and put in wad/:\n  " + "\n  ".join(lines)
-           + "\n\nOn the Wii: YAWMME → install these. They replace the broken channels.") if lines else ""
+    msg = (
+        (
+            "Rebuilt and put in wad/:\n  "
+            + "\n  ".join(lines)
+            + "\n\nOn the Wii: YAWMME → install these. They replace the broken channels."
+        )
+        if lines
+        else ""
+    )
     if problems:
         msg += ("\n\n" if msg else "") + "Not rebuilt:\n  " + "\n  ".join(problems)
     await pane.message("GameCube channels", msg, error=bool(problems) and not built)

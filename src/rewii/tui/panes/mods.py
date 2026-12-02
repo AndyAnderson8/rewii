@@ -1,4 +1,5 @@
 """Cheats (codes for the games on the drive) and Mods (Riivolution) - two sections."""
+
 from __future__ import annotations
 
 from typing import Any, Optional
@@ -12,7 +13,7 @@ from textual.widgets import Button, DataTable, Label, Static
 
 from ...core import games as G
 from ...core.layout import DriveLayout
-from ..base import FAILED, NO_DRIVE, Pane, action, titles
+from ..base import FAILED, Pane, action, titles
 from ..widgets import MarkTable
 
 
@@ -24,6 +25,7 @@ async def choose_cheats(pane: Pane, g: G.Game) -> bool:
         return False
     from ...core import cheats
     from ..widgets import CheatPicker
+
     # a quick download: it doesn't take the job bar, so it works while a long copy is running
     cf = await pane.bg(f"Getting cheats for {g.title}", lambda: cheats.fetch_cheats(lay, g.game_id))
     if cf is FAILED:
@@ -45,19 +47,26 @@ async def choose_cheats(pane: Pane, g: G.Game) -> bool:
     if res is None:
         return False
     sel, values = res
-    saved = await pane.bg("Saving cheats", lambda: cheats.build_gct(
-        lay, g.game_id, [cf.cheats[i] for i in sel], values))
+    saved = await pane.bg(
+        "Saving cheats", lambda: cheats.build_gct(lay, g.game_id, [cf.cheats[i] for i in sel], values)
+    )
     if saved is FAILED:
         return False
     if not sel:
         pane.app.notify(f"Cheats turned off for {g.title}")
     elif g.is_wii:
-        await pane.message("Cheats saved", f"{len(sel)} cheat(s) saved for {g.title}.\n\n"
-                           "In USB Loader GX, open the game's settings and set Ocarina to On.")
+        await pane.message(
+            "Cheats saved",
+            f"{len(sel)} cheat(s) saved for {g.title}.\n\n"
+            "In USB Loader GX, open the game's settings and set Ocarina to On.",
+        )
     else:
-        await pane.message("Cheats saved", f"{len(sel)} cheat(s) saved for {g.title}.\n\n"
-                           "USB Loader GX: turn on Cheats in the game's Nintendont settings. A GameCube "
-                           "channel uses them if you create it again (Games → Create channels).")
+        await pane.message(
+            "Cheats saved",
+            f"{len(sel)} cheat(s) saved for {g.title}.\n\n"
+            "USB Loader GX: turn on Cheats in the game's Nintendont settings. A GameCube "
+            "channel uses them if you create it again (Games → Create channels).",
+        )
     return True
 
 
@@ -66,11 +75,13 @@ class CheatsPane(Pane):
 
     def __init__(self, **kw: Any) -> None:
         super().__init__(**kw)
-        self.games: dict[str, G.Game] = {}       # by row key
+        self.games: dict[str, G.Game] = {}  # by row key
 
     def compose(self) -> ComposeResult:
         yield Label("Cheats", classes="title")
-        yield Static("Cheat codes for the games on the drive. Double-click a game to choose its cheats.", classes="hint")
+        yield Static(
+            "Cheat codes for the games on the drive. Double-click a game to choose its cheats.", classes="hint"
+        )
         yield MarkTable(id="cheatlist")
         yield Static("", id="summary", markup=False)
 
@@ -86,6 +97,7 @@ class CheatsPane(Pane):
 
     def _read(self, lay: Optional[DriveLayout]) -> tuple[list[G.Game], set[str]]:
         from ...core import cheats
+
         if lay is None:
             return [], set()
         games = [g for g in G.scan_drive(lay, self.rapp.title_lookup) if g.disc_number == 0]
@@ -94,10 +106,12 @@ class CheatsPane(Pane):
     def _fill(self, games: list[G.Game], on: set[str]) -> None:
         self.games = {g.key: g for g in games}
         self.query_one("#cheatlist", MarkTable).fill(
-            [(key, [g.title, g.game_id, Text("On", style="bold green") if g.game_id in on else "Off"])
-             for key, g in self.games.items()])
-        self.query_one("#summary", Static).update(
-            NO_DRIVE if not self.layout_ else f"{len(games)} games · cheats on for {len(on)}")
+            [
+                (key, [g.title, g.game_id, Text("On", style="bold green") if g.game_id in on else "Off"])
+                for key, g in self.games.items()
+            ]
+        )
+        self.query_one("#summary", Static).update(f"{len(games)} games · cheats on for {len(on)}")
 
     @on(DataTable.RowSelected, "#cheatlist")
     def _open(self, ev: DataTable.RowSelected) -> None:
@@ -116,11 +130,14 @@ class ModsPane(Pane):
 
     def __init__(self, **kw: Any) -> None:
         super().__init__(**kw)
-        self.mods: dict[str, Any] = {}           # by name (the row key)
+        self.mods: dict[str, Any] = {}  # by name (the row key)
 
     def compose(self) -> ComposeResult:
         yield Label("Mods", classes="title")
-        yield Static("Riivolution mods (e.g., new levels and tracks). They play from the game disc with the Riivolution app.", classes="hint")
+        yield Static(
+            "Riivolution mods (e.g., new levels and tracks). They play from the game disc with the Riivolution app.",
+            classes="hint",
+        )
         with Horizontal(classes="toolbar"):
             yield Button("Add a mod…", id="addmod", variant="primary")
             yield Button("Remove", id="rmmod", disabled=True)
@@ -144,15 +161,15 @@ class ModsPane(Pane):
     @staticmethod
     def _read(lay: Optional[DriveLayout]) -> list[Any]:
         from ...core import riivolution as RV
+
         return RV.list_installed_mods(lay) if lay is not None else []
 
     def _fill(self, mods: list[Any]) -> None:
         self.mods = {m.name: m for m in mods}
         self.query_one("#modlist", MarkTable).fill(
-            [(m.name, [m.name, ", ".join(m.games) or "any", "ReWii" if m.managed else "you (by hand)"])
-             for m in mods])
-        self.query_one("#summary", Static).update(
-            NO_DRIVE if not self.layout_ else f"{len(mods)} mod(s) on the drive")
+            [(m.name, [m.name, ", ".join(m.games) or "any", "ReWii" if m.managed else "you (by hand)"]) for m in mods]
+        )
+        self.query_one("#summary", Static).update(f"{len(mods)} mod(s) on the drive")
 
     def _ticked(self) -> list[Any]:
         """The ticked mods that ReWii added (the ones it can remove)."""
@@ -170,20 +187,19 @@ class ModsPane(Pane):
         if lay is None:
             return
         from ...core import riivolution as RV
+
         picked = await self.pick("Choose a Riivolution mod (.zip file, or its folder)", exts={".zip"}, either=True)
         if not picked:
             return
         src = picked[0]
-        res = await self.job("Adding the mod", lambda p, c: RV.install_mod(src, lay, progress=p, cancel=c),
-                             quiet=True)
+        res = await self.job("Adding the mod", lambda p, c: RV.install_mod(src, lay, progress=p, cancel=c), quiet=True)
         self.reload()
         if res is FAILED:
             return
         body = f"{res.name}: {len(res.placed)} file(s)/folder(s) put on the drive."
         if res.warnings:
             body += "\n\nCheck these:\n" + "\n".join(f"• {w}" for w in res.warnings)
-        body += ("\n\nOn the Wii: insert the game disc, start Riivolution from the Homebrew Channel and "
-                 "turn the mod on.")
+        body += "\n\nOn the Wii: insert the game disc, start Riivolution from the Homebrew Channel and turn the mod on."
         await self.message("Mod added", body, error=bool(res.warnings))
 
     @action("mods")
@@ -192,13 +208,19 @@ class ModsPane(Pane):
         if lay is None:
             return
         from ...core import riivolution as RV
+
         mods = self._ticked()
         if not mods:
-            self.app.notify("Select mods ReWii added (mods added by hand have to be removed by hand)",
-                            severity="warning")
+            self.app.notify(
+                "Select mods ReWii added (mods added by hand have to be removed by hand)", severity="warning"
+            )
             return
-        if not await self.confirm("Remove mods", "Remove these mods from the drive? Files other mods use "
-                                  "stay.\n" + titles([x.name for x in mods]), danger=True, yes="Remove"):
+        if not await self.confirm(
+            "Remove mods",
+            "Remove these mods from the drive? Files other mods use stay.\n" + titles([x.name for x in mods]),
+            danger=True,
+            yes="Remove",
+        ):
             return
 
         def run() -> int:

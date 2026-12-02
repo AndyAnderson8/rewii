@@ -1,4 +1,5 @@
 """Backup & restore: copy the Wii's USB drive into a folder you choose, and put a backup back."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -27,19 +28,26 @@ class BackupsPane(Pane):
 
     def compose(self) -> ComposeResult:
         yield Label("Backup & restore", classes="title")
-        yield Static("Keep a copy of the Wii's drive on another disk, so nothing is lost if the drive "
-                     "fails.", classes="hint")
+        yield Static(
+            "Keep a copy of the Wii's drive on another disk, so nothing is lost if the drive fails.", classes="hint"
+        )
         with Grid(classes="cards"):
             with Vertical(classes="card"):
                 yield Label(f"{glyphs.DOWN}  Back up the drive", classes="head")
-                yield Static("Copies apps, saves, cover art, settings and channels (and games, if you "
-                             "like) into a folder you choose. Backing up into the same folder again only "
-                             "copies what changed.", classes="body")
+                yield Static(
+                    "Copies apps, saves, cover art, settings and channels (and games, if you "
+                    "like) into a folder you choose. Backing up into the same folder again only "
+                    "copies what changed.",
+                    classes="body",
+                )
                 yield Button("Back up drive…", id="snap", variant="primary")
             with Vertical(classes="card -alt"):
                 yield Label(f"{glyphs.UP}  Restore a backup", classes="head")
-                yield Static("Puts a backup back onto the drive (or onto a new drive). Files that are the "
-                             "same are skipped and nothing else on the drive is deleted.", classes="body")
+                yield Static(
+                    "Puts a backup back onto the drive (or onto a new drive). Files that are the "
+                    "same are skipped and nothing else on the drive is deleted.",
+                    classes="body",
+                )
                 yield Button("Restore drive…", id="restore")
         yield Static("", id="last", markup=False)
 
@@ -60,8 +68,10 @@ class BackupsPane(Pane):
                 found = []
             if found:
                 b = found[0]
-                text = (f"Last backup: {b.when} - {len(b.files)} files, "
-                        f"{human_size(b.size)}{', with games' if b.include_games else ''}\nin {b.dir}")
+                text = (
+                    f"Last backup: {b.when}, {len(b.files)} files, "
+                    f"{human_size(b.size)}{', with games' if b.include_games else ''}\nin {b.dir}"
+                )
         self.from_thread(self._show_last, text)
 
     def _show_last(self, text: str) -> None:
@@ -83,10 +93,14 @@ class BackupsPane(Pane):
         lay = self.need_drive()
         if lay is None:
             return
-        ch = await self.choose("Back up drive", "Include games? Games are big, and you probably still have "
-                               "the game files. Without them the backup is apps, saves, covers, "
-                               "settings and channels, which is usually small.",
-                               a="Everything but games", b="Include games")
+        ch = await self.choose(
+            "Back up drive",
+            "Include games? Games are big, and you probably still have "
+            "the game files. Without them the backup is apps, saves, covers, "
+            "settings and channels, which is usually small.",
+            a="Everything but games",
+            b="Include games",
+        )
         if ch is None:
             return
         games = ch == "b"
@@ -94,21 +108,32 @@ class BackupsPane(Pane):
         if not picked:
             return
         into, root = picked[0], lay.root
-        res = await self.job("Backing up drive", lambda p, c: BK.create_snapshot(
-            root, into, BK.suggest_label(root), include_games=games, progress=p, cancel=c), quiet=True)
+        res = await self.job(
+            "Backing up drive",
+            lambda p, c: BK.create_snapshot(
+                root, into, BK.suggest_label(root), include_games=games, progress=p, cancel=c
+            ),
+            quiet=True,
+        )
         if res is FAILED:
             return
         self._remember(into)
-        await self.message("Backed up", f"{len(res.files)} files ({human_size(res.size)}) in\n\n  {res.dir}\n\n"
-                           "Backing up into the same folder again only copies what changed.")
+        await self.message(
+            "Backed up",
+            f"{len(res.files)} files ({human_size(res.size)}) in\n\n  {res.dir}\n\n"
+            "Backing up into the same folder again only copies what changed.",
+        )
 
     @action("bk")
     async def action_restore(self) -> None:
         lay = self.need_drive()
         if lay is None:
             return
-        picked = await self.pick("Choose the backup (a 'ReWii backup …' folder, or the folder holding them)",
-                                 folder=True, start=self._start())
+        picked = await self.pick(
+            "Choose the backup (a 'ReWii backup …' folder, or the folder holding them)",
+            folder=True,
+            start=self._start(),
+        )
         if not picked:
             return
         folder = picked[0]
@@ -116,25 +141,35 @@ class BackupsPane(Pane):
         if found is FAILED:
             return
         if not found:
-            await self.message("Not a drive backup", f"{folder} isn't a ReWii drive backup and has none "
-                               "inside it.", error=True)
+            await self.message(
+                "Not a drive backup", f"{folder} isn't a ReWii drive backup and has none inside it.", error=True
+            )
             return
         snap = found[0]
         if len(found) > 1:
-            pick = await self.options("Which backup?", "That folder has several backups (newest first).",
-                                      [(str(i), f"{b.label}, {b.when}",
-                                        f"{len(b.files)} files, {human_size(b.size)}"
-                                        + (", with games" if b.include_games else ""))
-                                       for i, b in enumerate(found)])
+            pick = await self.options(
+                "Which backup?",
+                "That folder has several backups (newest first).",
+                [
+                    (
+                        str(i),
+                        f"{b.label}, {b.when}",
+                        f"{len(b.files)} files, {human_size(b.size)}" + (", with games" if b.include_games else ""),
+                    )
+                    for i, b in enumerate(found)
+                ],
+            )
             if pick is None:
                 return
             snap = found[int(pick)]
         if not await self.confirm(
-                "Restore drive",
-                f"Copy the backup from {snap.when} ({len(snap.files)} files, "
-                f"{human_size(snap.size)}) onto {lay.root}?\n\nFiles that are the same are skipped; files "
-                "with the same name are replaced by the backup's version. Nothing else on the drive is "
-                "deleted.", yes="Restore"):
+            "Restore drive",
+            f"Copy the backup from {snap.when} ({len(snap.files)} files, "
+            f"{human_size(snap.size)}) onto {lay.root}?\n\nFiles that are the same are skipped; files "
+            "with the same name are replaced by the backup's version. Nothing else on the drive is "
+            "deleted.",
+            yes="Restore",
+        ):
             return
         root = lay.root
         rep = await self.job("Restoring", lambda p, c: BK.restore_snapshot(snap, root, progress=p, cancel=c))
@@ -143,6 +178,7 @@ class BackupsPane(Pane):
         self._remember(snap.dir.parent if snap.dir.name.startswith(BK.BACKUP_PREFIX) else snap.dir)
         msg = f"Copied {len(rep.copied)} files ({human_size(rep.bytes_copied)}); {len(rep.skipped)} were already the same."
         if rep.failed_verify:
-            msg += "\n\nThese didn't read back correctly, so the drive may be failing:\n  " + \
-                   "\n  ".join(rep.failed_verify[:20])
+            msg += "\n\nThese didn't read back correctly, so the drive may be failing:\n  " + "\n  ".join(
+                rep.failed_verify[:20]
+            )
         await self.message("Restored", msg, error=bool(rep.failed_verify))

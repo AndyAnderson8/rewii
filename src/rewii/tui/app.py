@@ -1,4 +1,5 @@
 """ReWii terminal app."""
+
 from __future__ import annotations
 
 import logging
@@ -7,6 +8,7 @@ from typing import TYPE_CHECKING, Optional
 
 from textual import on, work
 from textual.app import App, ComposeResult
+from textual.notifications import SeverityLevel
 from textual.binding import Binding
 from textual.containers import Horizontal
 from textual.content import Content
@@ -40,15 +42,22 @@ SECTIONS = [
 
 def _make_pane(key: str) -> Pane:
     from .panes import backups, drive, games, guides, homebrew, mods, saves, settings
+
     return {
-        "drive": drive.DrivePane, "games": games.GamesPane, "saves": saves.SavesPane,
-        "cheats": mods.CheatsPane, "mods": mods.ModsPane, "homebrew": homebrew.HomebrewPane,
-        "backups": backups.BackupsPane, "guides": guides.GuidesPane, "settings": settings.SettingsPane,
+        "drive": drive.DrivePane,
+        "games": games.GamesPane,
+        "saves": saves.SavesPane,
+        "cheats": mods.CheatsPane,
+        "mods": mods.ModsPane,
+        "homebrew": homebrew.HomebrewPane,
+        "backups": backups.BackupsPane,
+        "guides": guides.GuidesPane,
+        "settings": settings.SettingsPane,
     }[key](id=key)
 
 
 class ReWiiApp(App):
-    TITLE = f"ReWii (v{__version__})"    # the bar at the top; the window itself is named just "ReWii"
+    TITLE = f"ReWii (v{__version__})"  # the bar at the top; the window itself is named just "ReWii"
     SUB_TITLE = ""
     CSS = """
     #sidebar { width: 22; border-right: solid $primary-background; }
@@ -78,7 +87,7 @@ class ReWiiApp(App):
         self.drive_layout: Optional[DriveLayout] = None
         self._titles: Optional[TitleDB] = None
         self.startup_problems: list[str] = []
-        self.update_info: object = None        # a newer release found at start (core.update.UpdateInfo)
+        self.update_info: object = None  # a newer release found at start (core.update.UpdateInfo)
         start = drive or (Path(self.settings.last_drive) if self.settings.last_drive else None)
         try:
             if start and start.is_dir():
@@ -104,10 +113,11 @@ class ReWiiApp(App):
         self.load_titles()
         self.purge_stale_temp()
         from ..core import update
+
         update.remove_leftovers()
-        if update.UPDATE_REPO:                # no repository configured: nothing to check, no thread
+        if update.UPDATE_REPO:  # no repository configured: nothing to check, no thread
             self.check_update()
-        start = self.pane("drive")               # the section ReWii opens on
+        start = self.pane("drive")  # the section ReWii opens on
         start.show_drive_state()
         start.reload()
         for msg in self.startup_problems:
@@ -118,6 +128,19 @@ class ReWiiApp(App):
     @property
     def job_bar(self) -> JobBar:
         return self.query_one("#jobbar", JobBar)
+
+    def notify(
+        self,
+        message: str,
+        *,
+        title: str = "",
+        severity: SeverityLevel = "information",
+        timeout: float | None = None,
+        markup: bool = False,
+    ) -> None:
+        """Notifications are plain text unless asked otherwise: they carry file, game and
+        error text, whose brackets ("[USA]") or a Windows path ("E:\\") would be read as markup."""
+        super().notify(message, title=title, severity=severity, timeout=timeout, markup=markup)
 
     async def action_quit(self) -> None:
         if self.job_bar.busy:
@@ -131,19 +154,31 @@ class ReWiiApp(App):
         the job has really stopped (and cleaned up after itself) before closing."""
         import asyncio
         from .widgets import Confirm
+
         bar = self.job_bar
         if bar.busy:
             if bar.cancellable:
-                ok = await self.push_screen_wait(Confirm(
-                    "Stop and quit?", f"“{bar.title_text}” is still running. Stop it and quit? What it has "
-                    "finished is kept; the item it is working on is undone.", yes="Stop and quit", no="Keep going"))
+                ok = await self.push_screen_wait(
+                    Confirm(
+                        "Stop and quit?",
+                        f"“{bar.title_text}” is still running. Stop it and quit? What it has "
+                        "finished is kept; the item it is working on is undone.",
+                        yes="Stop and quit",
+                        no="Keep going",
+                    )
+                )
                 if ok is not True:
                     return
                 bar.cancel()
             else:
-                ok = await self.push_screen_wait(Confirm(
-                    "Quit when it's done?", f"“{bar.title_text}” can't be stopped part-way. ReWii will quit as "
-                    "soon as it has finished.", yes="Quit when done", no="Keep going"))
+                ok = await self.push_screen_wait(
+                    Confirm(
+                        "Quit when it's done?",
+                        f"“{bar.title_text}” can't be stopped part-way. ReWii will quit as soon as it has finished.",
+                        yes="Quit when done",
+                        no="Keep going",
+                    )
+                )
                 if ok is not True:
                     return
             self.notify("Finishing up…")
@@ -155,7 +190,7 @@ class ReWiiApp(App):
         self.exit()
 
     def format_title(self, title: str, sub_title: str) -> Content:
-        """"ReWii (v0.2.0) - Drive E:\" - the name bright; the version, a plain hyphen and
+        """ "ReWii (v0.2.0) - Drive E:\" - the name bright; the version, a plain hyphen and
         the drive dimmed."""
         name, sep, version = title.partition(" (")
         parts: list = [Content(name)]
@@ -167,6 +202,7 @@ class ReWiiApp(App):
 
     def pane(self, key: str) -> Pane:
         from .base import Pane
+
         return self.query_one(f"#{key}", Pane)
 
     def _update_subtitle(self) -> None:
@@ -175,6 +211,7 @@ class ReWiiApp(App):
         self.sub_title = f"Drive {d.root}" if d else "No drive"
         # the sections that need a drive are dimmed in the sidebar until one is chosen
         from .base import Pane
+
         for p in self.query(Pane):
             p.show_drive_state()
             item = self.query_one(f"#nav-{p.id}", ListItem)
@@ -188,8 +225,7 @@ class ReWiiApp(App):
         # only the user's own arrowing: the sidebar has the keyboard, and the event is about
         # the row highlighted now (a late one - from start-up, or from a section opened by a
         # button since - must not switch back)
-        if (ev.item is not None and ev.item.id and lv.has_focus
-                and lv.highlighted_child is ev.item):
+        if ev.item is not None and ev.item.id and lv.has_focus and lv.highlighted_child is ev.item:
             self.action_section(ev.item.id[4:], focus=False)
 
     @on(ListView.Selected, "#sidebar")
@@ -218,6 +254,7 @@ class ReWiiApp(App):
     def show_guide(self, guide_id: str) -> None:
         """Open the Guides section with this guide showing (the "How do I…?" buttons)."""
         from .panes.guides import GuidesPane
+
         self.action_section("guides")
         self.query_one("#guides", GuidesPane).show_guide(guide_id)
 
@@ -249,6 +286,7 @@ class ReWiiApp(App):
         db: Optional[TitleDB]
         try:
             from ..core.gametdb import TitleDB
+
             db = TitleDB.load(self.settings)
         except Exception as e:  # offline and no cache: titles come from the discs
             log.info("title database unavailable: %s", e)
@@ -273,6 +311,7 @@ class ReWiiApp(App):
         (listing games no longer does this as a side effect)."""
         try:
             from ..core.games import purge_stale_temp
+
             removed = purge_stale_temp(self.drive_layout)
             if removed:
                 log.info("removed %d leftover temporary file(s): %s", len(removed), ", ".join(map(str, removed)))
@@ -283,6 +322,7 @@ class ReWiiApp(App):
     def check_update(self) -> None:
         try:
             from ..core.update import check_for_update
+
             info = check_for_update(__version__)
         except Exception:
             return
@@ -299,8 +339,7 @@ class ReWiiApp(App):
         if getattr(info, "urgent", False):
             self.pane("settings").offer_update(urgent=True)  # type: ignore[attr-defined]
         else:
-            self.notify(f"ReWii {getattr(info, 'latest', '')} is available: Settings → Update now.",
-                        timeout=15)
+            self.notify(f"ReWii {getattr(info, 'latest', '')} is available: Settings → Update now.", timeout=15)
 
     def title_lookup(self, game_id: str) -> Optional[str]:
         db = self._titles
@@ -328,10 +367,12 @@ def setup_logging() -> Path:
     """ReWii's log, in the settings folder: what it did and every error with its details.
     Kept small: 1 MB, and the 3 before it (``rewii.log.1``...)."""
     from logging.handlers import RotatingFileHandler
+
     p = config.config_dir() / "rewii.log"
     handler = RotatingFileHandler(p, maxBytes=1024 * 1024, backupCount=3, encoding="utf-8")
-    logging.basicConfig(handlers=[handler], level=logging.INFO,
-                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.basicConfig(
+        handlers=[handler], level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+    )
     logging.getLogger("rewii").info("ReWii %s started", __version__)
     return p
 
@@ -341,6 +382,7 @@ def _brand_window() -> None:
     icon. (Windows Terminal keeps its own icon for the tab and taskbar - an app inside it
     can't change that; the classic console window does take it.)"""
     import sys
+
     try:
         if sys.stdout.isatty():
             sys.stdout.write("\x1b]0;ReWii\x07")
@@ -351,6 +393,7 @@ def _brand_window() -> None:
         return
     try:
         from .winconsole import set_console_icon
+
         log.info("window icon: %s", set_console_icon())
     except Exception as e:  # noqa: BLE001 - only cosmetic
         log.info("window icon: failed (%s)", e)
@@ -359,5 +402,5 @@ def _brand_window() -> None:
 def run(drive: Path | None = None) -> None:
     setup_logging()
     _brand_window()
-    glyphs.adapt_textual()             # the classic Windows console: only symbols its font has
+    glyphs.adapt_textual()  # the classic Windows console: only symbols its font has
     ReWiiApp(drive=drive).run()

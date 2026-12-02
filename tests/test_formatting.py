@@ -1,4 +1,5 @@
 """Format planning (fake drives) and execution (image files only - never real devices)."""
+
 from __future__ import annotations
 
 import subprocess
@@ -8,18 +9,24 @@ import pytest
 from rewii.core import formatting as fm
 from rewii.core.drives import Drive, Volume
 from rewii.core.fat32 import MAX_SIZE, PART_START_LBA, parse_boot_sector, parse_mbr
-from rewii.core.formatting import (FormatRefused, execute_plan, helper_args, plan_format,
-                                   relaunch_elevated_command)
+from rewii.core.formatting import FormatRefused, execute_plan, helper_args, plan_format, relaunch_elevated_command
 from rewii.core.fileops import make_sparse, set_length
 
-GiB = 1024 ** 3
+GiB = 1024**3
 
 
 def usb(**kw) -> Drive:
-    base = dict(id="sdb:SER:64000000000", device="/dev/sdb", size=64_000_000_000, model="Ultra Fit",
-                bus="USB", removable=True, is_usb=True, partition_style="GPT",
-                volumes=[Volume("/dev/sdb1", 63_000_000_000, "exFAT", "STICK",
-                                ["/media/me/STICK"], free=10)])
+    base = dict(
+        id="sdb:SER:64000000000",
+        device="/dev/sdb",
+        size=64_000_000_000,
+        model="Ultra Fit",
+        bus="USB",
+        removable=True,
+        is_usb=True,
+        partition_style="GPT",
+        volumes=[Volume("/dev/sdb1", 63_000_000_000, "exFAT", "STICK", ["/media/me/STICK"], free=10)],
+    )
     base.update(kw)
     return Drive(**base)
 
@@ -61,7 +68,7 @@ def test_nvme_partition_naming(monkeypatch):
     monkeypatch.setattr(fm.sys, "platform", "linux")
     monkeypatch.setattr(fm, "_default_run", lambda cmd: ran.append(cmd) or subprocess.CompletedProcess(cmd, 0))
     assert fm.mount_volume(usb(device="/dev/nvme1n1", volumes=[]), fresh=True)
-    assert fm.mount_volume(usb())                             # an existing volume: its own device
+    assert fm.mount_volume(usb())  # an existing volume: its own device
     assert [c[-1] for c in ran] == ["/dev/nvme1n1p1", "/dev/sdb1"] and ran[0][:2] == ["udisksctl", "mount"]
 
 
@@ -95,7 +102,7 @@ def test_small_drive_cluster_warning():
 
 
 # --------------------------------------------------------------------------- execution
-def image_drive(tmp_path, size=256 * 1024 ** 2) -> Drive:
+def image_drive(tmp_path, size=256 * 1024**2) -> Drive:
     img = tmp_path / "usb.img"
     with open(img, "wb") as f:
         make_sparse(f)
@@ -124,7 +131,7 @@ def test_execute_requires_matching_token(tmp_path):
         with pytest.raises(FormatRefused):
             execute_plan(plan, confirm_token=bad)
     with open(d.device, "rb") as f:
-        assert f.read(512) == bytes(512)        # untouched
+        assert f.read(512) == bytes(512)  # untouched
 
 
 def test_execute_device_rechecks_presence_and_never_writes(monkeypatch):
@@ -170,8 +177,12 @@ def test_execute_unmount_failure(monkeypatch):
     monkeypatch.setattr(fm, "is_admin", lambda: True)
     monkeypatch.setattr(fm, "_write", lambda *a: pytest.fail("must not write"))
     with pytest.raises(fm.FormatFailed):
-        execute_plan(plan, plan.drive.id, lister=lambda: [usb()],
-                     runner=lambda cmd: subprocess.CompletedProcess(cmd, 1, "", "target is busy"))
+        execute_plan(
+            plan,
+            plan.drive.id,
+            lister=lambda: [usb()],
+            runner=lambda cmd: subprocess.CompletedProcess(cmd, 1, "", "target is busy"),
+        )
 
 
 def test_elevation_commands(monkeypatch):
@@ -197,7 +208,7 @@ def test_elevation_commands(monkeypatch):
 def test_execute_refuses_internal_disk_unless_plan_was_forced(monkeypatch):
     monkeypatch.setattr(fm, "_write", lambda *a: pytest.fail("must not write"))
     plan = plan_format(usb(), platform="linux")
-    internal = usb(removable=False, is_usb=False)       # same id, but it is really an internal disk
+    internal = usb(removable=False, is_usb=False)  # same id, but it is really an internal disk
     with pytest.raises(FormatRefused):
         execute_plan(plan, plan.drive.id, lister=lambda: [internal])
 
@@ -220,17 +231,41 @@ def test_drives_with_4k_sectors_are_refused():
     with pytest.raises(FormatRefused, match="4096-byte sectors"):
         plan_format(usb(sector_size=4096), platform="linux")
     assert plan_format(usb(sector_size=512), platform="linux")
-    assert plan_format(usb(sector_size=None), platform="linux")      # unknown: as before
+    assert plan_format(usb(sector_size=None), platform="linux")  # unknown: as before
 
 
 def test_sector_size_is_read_on_every_os():
     from rewii.core.drives import parse_lsblk, parse_windows
-    doc = {"blockdevices": [{"name": "sdb", "path": "/dev/sdb", "size": 10**10, "type": "disk",
-                             "tran": "usb", "rm": True, "log-sec": 4096}]}
+
+    doc = {
+        "blockdevices": [
+            {
+                "name": "sdb",
+                "path": "/dev/sdb",
+                "size": 10**10,
+                "type": "disk",
+                "tran": "usb",
+                "rm": True,
+                "log-sec": 4096,
+            }
+        ]
+    }
     assert parse_lsblk(doc)[0].sector_size == 4096
-    win = {"disks": [{"Number": 2, "FriendlyName": "Stick", "Size": 10**10, "BusType": "USB",
-                      "PartitionStyle": "MBR", "LogicalSectorSize": 512}],
-           "partitions": [], "volumes": [], "systemdrive": "C:"}
+    win = {
+        "disks": [
+            {
+                "Number": 2,
+                "FriendlyName": "Stick",
+                "Size": 10**10,
+                "BusType": "USB",
+                "PartitionStyle": "MBR",
+                "LogicalSectorSize": 512,
+            }
+        ],
+        "partitions": [],
+        "volumes": [],
+        "systemdrive": "C:",
+    }
     assert parse_windows(win)[0].sector_size == 512
 
 

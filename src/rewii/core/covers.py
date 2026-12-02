@@ -8,6 +8,7 @@ optionally where WiiFlow Lite looks (``wiiflow/covers`` for flat covers,
 Region selection mirrors USB Loader GX's ``ImageDownloader``: the 4th character of
 the game ID picks the first region to try, then US, EN and the remaining regions.
 """
+
 from __future__ import annotations
 
 import contextlib
@@ -48,7 +49,7 @@ ALL_KINDS = frozenset(COVER_KINDS) | {k for v in KIND_FALLBACKS.values() for k i
 OK = "ok"
 MISSING = "missing"
 ERROR = "error"
-SKIPPED = "skipped"   # already on the drive
+SKIPPED = "skipped"  # already on the drive
 
 
 def cover_regions(game_id: str, lang: str = "EN") -> list[str]:
@@ -75,8 +76,7 @@ def cover_regions(game_id: str, lang: str = "EN") -> list[str]:
 
 
 def _valid_png(data: Optional[bytes]) -> bool:
-    return (data is not None and len(data) > 1024 and data[:8] == _PNG_MAGIC
-            and len(data) not in _PLACEHOLDER_SIZES)
+    return data is not None and len(data) > 1024 and data[:8] == _PNG_MAGIC and len(data) not in _PLACEHOLDER_SIZES
 
 
 def _png_file_ok(path: Path) -> bool:
@@ -120,8 +120,9 @@ def gx_cover_path(layout: DriveLayout, game_id: str, kind: str) -> Path:
     return layout.gx_cover_dir(kind) / f"{id_for_filename(game_id)}.png"
 
 
-def download_cover(game_id: str, kind: str, lang: str = "EN",
-                   cancel: Optional[CancelToken] = None) -> tuple[Optional[bytes], str]:
+def download_cover(
+    game_id: str, kind: str, lang: str = "EN", cancel: Optional[CancelToken] = None
+) -> tuple[Optional[bytes], str]:
     """Try every region (and fallback art types) for one cover.
 
     Returns ``(png_bytes, region)``; ``(None, "")`` when GameTDB has none (every
@@ -163,7 +164,7 @@ class CoverReport:
     """Outcome of :func:`fetch_covers`: ``results[game_id][kind]`` is ok/missing/error/skipped."""
 
     results: dict[str, dict[str, str]] = field(default_factory=dict)
-    errors: dict[str, str] = field(default_factory=dict)   # "ID/kind" -> message
+    errors: dict[str, str] = field(default_factory=dict)  # "ID/kind" -> message
 
     def count(self, status: str) -> int:
         return sum(1 for kinds in self.results.values() for s in kinds.values() if s == status)
@@ -182,8 +183,9 @@ def error_note(report: CoverReport) -> str:
     GameTDB simply doesn't have)."""
     n = len(report.errors)
     why = next(iter(report.errors.values()), "")
-    return (f"{n} cover(s) couldn't be downloaded: {why} "
-            "The drive check offers to get missing covers later.") if n else ""
+    return (
+        (f"{n} cover(s) couldn't be downloaded: {why} The drive check offers to get missing covers later.") if n else ""
+    )
 
 
 def _targets(layout: DriveLayout, game_id: str, kind: str, gx: bool, wiiflow: bool) -> list[Path]:
@@ -197,7 +199,7 @@ def _targets(layout: DriveLayout, game_id: str, kind: str, gx: bool, wiiflow: bo
     return out
 
 
-MISSING_RECHECK_SECONDS = 7 * 86400      # GameTDB keeps adding covers: look again after a week
+MISSING_RECHECK_SECONDS = 7 * 86400  # GameTDB keeps adding covers: look again after a week
 
 
 class MissingCovers:
@@ -236,12 +238,20 @@ class MissingCovers:
             write_atomic(self.path, json.dumps(keep).encode("utf-8"))
 
 
-def fetch_covers(layout: DriveLayout, game_ids: Iterable[str],
-                 kinds: Optional[Iterable[str]], settings: Settings,
-                 progress: Optional[ProgressFn] = None, cancel: Optional[CancelToken] = None,
-                 *, wiiflow: Optional[bool] = None, usbloadergx: bool = True,
-                 refresh: bool = False, overwrite: bool = False,
-                 workers: int = 4) -> CoverReport:
+def fetch_covers(
+    layout: DriveLayout,
+    game_ids: Iterable[str],
+    kinds: Optional[Iterable[str]],
+    settings: Settings,
+    progress: Optional[ProgressFn] = None,
+    cancel: Optional[CancelToken] = None,
+    *,
+    wiiflow: Optional[bool] = None,
+    usbloadergx: bool = True,
+    refresh: bool = False,
+    overwrite: bool = False,
+    workers: int = 4,
+) -> CoverReport:
     """Download covers for many games onto the drive (and the local cache).
 
     ``kinds=None`` means ``settings.cover_types`` (``settings`` is required: the cover
@@ -259,11 +269,9 @@ def fetch_covers(layout: DriveLayout, game_ids: Iterable[str],
     report = CoverReport({g: {} for g in ids})
     jobs = [(g, k) for g in ids for k in kinds_l]
     rep = Reporter(progress, cancel, total=len(jobs), message="Downloading covers", unit=UNIT_STEPS)
-    rep.set_total(len(jobs))
     write_lock = threading.Lock()
-    tok = cancel
     missing = MissingCovers.load()
-    offline: list[str] = []             # the "can't connect" message, once a download hit it
+    offline: list[str] = []  # the "can't connect" message, once a download hit it
 
     def work(gid: str, kind: str) -> tuple[str, str]:
         if not valid_game_id(gid):
@@ -277,12 +285,12 @@ def fetch_covers(layout: DriveLayout, game_ids: Iterable[str],
         if not refresh and _png_file_ok(cp):
             data = cp.read_bytes()
         elif not refresh and missing.known(gid, kind):
-            return MISSING, ""          # GameTDB had none a few days ago: don't ask again yet
+            return MISSING, ""  # GameTDB had none a few days ago: don't ask again yet
         elif offline:
-            return ERROR, offline[0]    # no connection: don't wait for a timeout per cover
+            return ERROR, offline[0]  # no connection: don't wait for a timeout per cover
         else:
             try:
-                data, _region = download_cover(gid, kind, lang, tok)
+                data, _region = download_cover(gid, kind, lang, cancel)
             except net.NetError as e:
                 if isinstance(e, net.Unreachable):
                     offline.append(str(e))
@@ -310,8 +318,14 @@ def fetch_covers(layout: DriveLayout, game_ids: Iterable[str],
         missing.save()
 
 
-def _run(jobs: list[tuple[str, str]], work: Callable[[str, str], tuple[str, str]], report: CoverReport,
-         layout: DriveLayout, rep: Reporter, workers: int) -> CoverReport:
+def _run(
+    jobs: list[tuple[str, str]],
+    work: Callable[[str, str], tuple[str, str]],
+    report: CoverReport,
+    layout: DriveLayout,
+    rep: Reporter,
+    workers: int,
+) -> CoverReport:
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         futs = {pool.submit(work, g, k): (g, k) for g, k in jobs}
         try:

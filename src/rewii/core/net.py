@@ -1,4 +1,5 @@
 """Shared HTTP helpers: one client, a polite User-Agent, on-disk caching, downloads."""
+
 from __future__ import annotations
 
 import errno
@@ -53,9 +54,13 @@ transport: Optional[httpx.BaseTransport] = None
 def client() -> httpx.Client:
     global _client
     if _client is None:
-        _client = httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT,
-                               follow_redirects=True, transport=transport,
-                               event_hooks={"request": [_https_only]})
+        _client = httpx.Client(
+            headers={"User-Agent": USER_AGENT},
+            timeout=TIMEOUT,
+            follow_redirects=True,
+            transport=transport,
+            event_hooks={"request": [_https_only]},
+        )
     return _client
 
 
@@ -65,7 +70,7 @@ def set_client(c: Optional[httpx.Client]) -> None:
     _client = c
 
 
-MAX_BYTES = 64 * 1024 ** 2
+MAX_BYTES = 64 * 1024**2
 """Default cap for in-memory downloads (:func:`get_bytes`, :func:`get_json`, :func:`cached`)."""
 
 
@@ -81,8 +86,7 @@ def _unreachable(url: str, e: BaseException) -> NetError:
     is :class:`Unreachable`; a timeout or a dropped connection half-way may be a one-off."""
     detail = re.sub(r"^\[(Errno|WinError) -?\d+\]\s*", "", str(e)) or type(e).__name__
     kind = Unreachable if isinstance(e, (httpx.ConnectError, httpx.ConnectTimeout)) else NetError
-    return kind("Couldn't connect. Check your internet connection "
-                    f"({_host(url)}: {detail}).")
+    return kind(f"Couldn't connect. Check your internet connection ({_host(url)}: {detail}).")
 
 
 def get_bytes(url: str, ok404: bool = False, *, max_bytes: int | None = MAX_BYTES) -> bytes | None:
@@ -116,9 +120,15 @@ def get_json(url: str, *, max_bytes: int | None = MAX_BYTES):
         raise NetError(f"{_host(url)} sent invalid data") from e
 
 
-def cached(url: str, name: str, max_age: float = 7 * 86400, refresh: bool = False, *,
-           validate: Callable[[Path], bool] | None = None,
-           max_bytes: int | None = MAX_BYTES) -> Path:
+def cached(
+    url: str,
+    name: str,
+    max_age: float = 7 * 86400,
+    refresh: bool = False,
+    *,
+    validate: Callable[[Path], bool] | None = None,
+    max_bytes: int | None = MAX_BYTES,
+) -> Path:
     """Download ``url`` into the cache as ``name`` unless a fresh copy exists.
 
     Falls back to a stale copy when offline. ``validate(path)`` is run on the
@@ -157,12 +167,18 @@ class ChecksumMismatch(NetError):
     """A download finished but isn't the file that was expected (nothing was kept)."""
 
 
-DOWNLOAD_SPACE_MARGIN = 16 * 1024 * 1024     # leave some room for whatever else is writing
+DOWNLOAD_SPACE_MARGIN = 16 * 1024 * 1024  # leave some room for whatever else is writing
 
 
-def download(url: str, dest: Path, *, sha256: str | None = None,
-             progress: ProgressFn | None = None,
-             cancel: CancelToken | None = None, max_bytes: int | None = None) -> Path:
+def download(
+    url: str,
+    dest: Path,
+    *,
+    sha256: str | None = None,
+    progress: ProgressFn | None = None,
+    cancel: CancelToken | None = None,
+    max_bytes: int | None = None,
+) -> Path:
     """Stream a download to ``dest`` with progress.
 
     ``sha256`` (hex) is checked before the file gets its real name: on a mismatch :class:`ChecksumMismatch` is raised and nothing is kept.
@@ -188,8 +204,7 @@ def download(url: str, dest: Path, *, sha256: str | None = None,
                 # fail before downloading anything rather than after filling the disk
                 free = shutil.disk_usage(dest.parent).free
                 if free < length + DOWNLOAD_SPACE_MARGIN:
-                    raise OSError(errno.ENOSPC, f"needs {length:,} bytes but only {free:,} are free",
-                                  str(dest))
+                    raise OSError(errno.ENOSPC, f"needs {length:,} bytes but only {free:,} are free", str(dest))
             rep.set_total(length)
             with open(tmp, "wb") as f:
                 for chunk in r.iter_bytes(256 * 1024):

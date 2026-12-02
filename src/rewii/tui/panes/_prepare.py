@@ -1,5 +1,6 @@
 """What a guide's "Install" button does: put the apps that guide's steps on the Wii need
 onto the drive."""
+
 from __future__ import annotations
 
 from ...core import guides as GD
@@ -14,12 +15,12 @@ PREPARE_APPS: dict[str, list[str]] = {
 async def install_apps(pane: Pane, slugs: list[str]) -> bool:
     """Install apps from the shop onto the drive. True only if every one is there afterwards."""
     from ...core import osc
+
     lay = pane.need_drive()
     if lay is None:
         return False
     plat = pane.settings.console_type
-    rep = await pane.job("Installing apps", lambda p, c: osc.install_starter_kit(lay, plat, slugs, p, c),
-                         quiet=True)
+    rep = await pane.job("Installing apps", lambda p, c: osc.install_starter_kit(lay, plat, slugs, p, c), quiet=True)
     if rep is FAILED:
         return False
     lines, bad = osc.kit_lines(rep)

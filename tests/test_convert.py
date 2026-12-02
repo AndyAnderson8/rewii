@@ -1,4 +1,5 @@
 """Tests for rewii.core.convert using a fake converter script (no network, no real nodtool)."""
+
 from __future__ import annotations
 
 import hashlib
@@ -28,7 +29,7 @@ def gc_header() -> bytes:
     return bytes(h)
 
 
-FAKE_TOOL = r'''#!{python}
+FAKE_TOOL = r"""#!{python}
 import sys, time, os
 args = sys.argv[1:]
 mode = os.environ.get("FAKE_MODE", "ok")
@@ -48,7 +49,7 @@ with open(out, "wb") as f:
             time.sleep(0.5)
 with open(out + ".args", "w") as f:
     f.write("\n".join(args))
-'''
+"""
 
 
 @pytest.fixture
@@ -58,8 +59,9 @@ def fake_tool(tmp_path, monkeypatch):
     p.write_text(FAKE_TOOL.format(python=sys.executable, header=gc_header(), size=OUT_SIZE))
     p.chmod(0o755)
     # the cached tool is only run if it matches the digest pinned for this computer
-    monkeypatch.setitem(convert.NOD_ASSETS, convert.host_platform(),
-                        ("nodtool-fake", hashlib.sha256(p.read_bytes()).hexdigest()))
+    monkeypatch.setitem(
+        convert.NOD_ASSETS, convert.host_platform(), ("nodtool-fake", hashlib.sha256(p.read_bytes()).hexdigest())
+    )
     convert._verified.clear()
     monkeypatch.setattr(convert, "cached_tool_path", lambda: p)
     monkeypatch.setattr(convert, "POLL", 0.05)
@@ -140,14 +142,27 @@ def test_expected_sizes(tmp_path):
 def test_commands():
     src, out = Path("in.rvz"), Path("out.iso")
     assert convert._command(convert.Tool("dolphintool", Path("D")), src, out) == [
-        "D", "convert", "-f", "iso", "-i", "in.rvz", "-o", "out.iso"]
+        "D",
+        "convert",
+        "-f",
+        "iso",
+        "-i",
+        "in.rvz",
+        "-o",
+        "out.iso",
+    ]
     assert convert._command(convert.Tool("wit", Path("wit")), src, out)[:3] == ["wit", "copy", "--iso"]
 
 
-@pytest.mark.parametrize("plat,machine,expected", [
-    ("win32", "AMD64", ("windows", "x86_64")), ("darwin", "arm64", ("macos", "arm64")),
-    ("linux", "aarch64", ("linux", "arm64")), ("linux", "x86_64", ("linux", "x86_64")),
-])
+@pytest.mark.parametrize(
+    "plat,machine,expected",
+    [
+        ("win32", "AMD64", ("windows", "x86_64")),
+        ("darwin", "arm64", ("macos", "arm64")),
+        ("linux", "aarch64", ("linux", "arm64")),
+        ("linux", "x86_64", ("linux", "x86_64")),
+    ],
+)
 def test_host_platform(monkeypatch, plat, machine, expected):
     monkeypatch.setattr(convert.sys, "platform", plat)
     monkeypatch.setattr(convert._platform, "machine", lambda: machine)
@@ -180,6 +195,6 @@ def test_ensure_tool_download(tmp_path, monkeypatch):
         assert convert.find_tool("RVZ").path == p
         assert seen[-1].endswith(f"/{convert.NOD_VERSION}/nodtool-linux-x86_64")
         n = len(seen)
-        assert convert.ensure_tool() == p and len(seen) == n   # cached, no download
+        assert convert.ensure_tool() == p and len(seen) == n  # cached, no download
     finally:
         net.set_client(None)

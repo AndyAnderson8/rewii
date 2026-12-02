@@ -17,6 +17,7 @@ Formats handled
 Backups go into a folder the user picks: ``<folder>/<ID> - <Title>/<timestamp>/<original
 name>`` plus a ``rewii-save.json`` sidecar in each version folder.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -25,7 +26,7 @@ import re
 import shutil
 import struct
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
@@ -69,8 +70,8 @@ KIND_MEMCARD = "gc_memcard"
 KIND_GCI = "gc_gci"
 
 # apps / locations (where a save lives / should be restored to)
-APP_SGM = "sgm_gx"                 # SaveGame Manager GX
-APP_SGM_LEGACY = "sgm_legacy"      # old SaveGame Manager flat saves/<Game>.bin
+APP_SGM = "sgm_gx"  # SaveGame Manager GX
+APP_SGM_LEGACY = "sgm_legacy"  # old SaveGame Manager flat saves/<Game>.bin
 APP_DATA_MGMT = "data_management"  # Wii Menu, SD private/wii/title/<ID4>/data.bin
 APP_NINTENDONT = "nintendont"
 APP_GCMM = "gcmm"
@@ -166,20 +167,22 @@ def _unique_dir(parent: Path, name: str) -> Path:
 @dataclass
 class WiiBanner:
     """Decoded ``WIBN`` banner (title, subtitle, icon count)."""
+
     title: str
     subtitle: str
     flags: int
     icon_count: int
-    banner_image: bytes = field(repr=False, default=b"")   # 192x64 RGB5A3
+    banner_image: bytes = field(repr=False, default=b"")  # 192x64 RGB5A3
     icons: list[bytes] = field(repr=False, default_factory=list)  # 48x48 RGB5A3 each
 
 
 @dataclass
 class WiiSaveFile:
     """One entry inside a ``data.bin``."""
+
     name: str
     size: int
-    type: int            # 1 = file, 2 = directory
+    type: int  # 1 = file, 2 = directory
     permissions: int
     attrib: int
 
@@ -191,6 +194,7 @@ class WiiSaveFile:
 @dataclass
 class WiiSaveInfo:
     """Header information of a Wii ``data.bin``."""
+
     title_id: int
     banner: Optional[WiiBanner]
     banner_size: int
@@ -222,8 +226,7 @@ def parse_banner(data: bytes) -> WiiBanner:
     subtitle = _utf16(data[0x60:0xA0])
     icon_count = max(0, (len(data) - BANNER_BASE_SIZE) // ICON_SIZE)
     image = data[0xA0:BANNER_BASE_SIZE]
-    icons = [data[BANNER_BASE_SIZE + i * ICON_SIZE: BANNER_BASE_SIZE + (i + 1) * ICON_SIZE]
-             for i in range(icon_count)]
+    icons = [data[BANNER_BASE_SIZE + i * ICON_SIZE : BANNER_BASE_SIZE + (i + 1) * ICON_SIZE] for i in range(icon_count)]
     return WiiBanner(title, subtitle, flags, icon_count, image, icons)
 
 
@@ -242,8 +245,11 @@ def header_md5(plain: bytes) -> bytes:
 
 def looks_like_databin(head: bytes) -> bool:
     """Cheap check: ``head`` holds at least 0xF0C8 bytes with the Bk magic at 0xF0C4."""
-    return (len(head) >= HEADER_SIZE + 8 and _u32(head, HEADER_SIZE) == BK_LISTED_SIZE
-            and _u32(head, HEADER_SIZE + 4) == BK_MAGIC)
+    return (
+        len(head) >= HEADER_SIZE + 8
+        and _u32(head, HEADER_SIZE) == BK_LISTED_SIZE
+        and _u32(head, HEADER_SIZE + 4) == BK_MAGIC
+    )
 
 
 def parse_databin(source: Path | bytes) -> WiiSaveInfo:
@@ -254,15 +260,17 @@ def parse_databin(source: Path | bytes) -> WiiSaveInfo:
     """
     if isinstance(source, (bytes, bytearray)):
         data = bytes(source)
-        read = lambda o, n: data[o:o + n]  # noqa: E731
+        read = lambda o, n: data[o : o + n]  # noqa: E731
         fsize = len(data)
         return _parse_databin(read, fsize)
     path = Path(source)
     fsize = path.stat().st_size
     with open(path, "rb") as f:
+
         def read(o: int, n: int) -> bytes:
             f.seek(o)
             return f.read(n)
+
         return _parse_databin(read, fsize)
 
 
@@ -279,7 +287,7 @@ def _parse_databin(read, fsize: int) -> WiiSaveInfo:
     banner: Optional[WiiBanner] = None
     if BANNER_BASE_SIZE <= banner_size <= 0xF0A0:
         try:
-            banner = parse_banner(plain[0x20:0x20 + banner_size])
+            banner = parse_banner(plain[0x20 : 0x20 + banner_size])
         except SaveError:
             banner = None
     ng_id, nfiles = _u32(bk, 8), _u32(bk, 12)
@@ -307,6 +315,7 @@ def _parse_databin(read, fsize: int) -> WiiSaveInfo:
 @dataclass
 class GcSave:
     """One directory entry on a GameCube memory card (or inside a .gci)."""
+
     index: int
     game_code: str
     maker_code: str
@@ -329,10 +338,11 @@ class GcSave:
 @dataclass
 class GcMemcard:
     """Parsed GameCube memory card image."""
+
     size_mbits: int
-    encoding: str        # "cp1252" or "shift_jis"
+    encoding: str  # "cp1252" or "shift_jis"
     saves: list[GcSave]
-    active_dir: int      # 0 or 1
+    active_dir: int  # 0 or 1
     free_blocks: int
 
     @property
@@ -361,7 +371,6 @@ def _gc_time(secs: int) -> Optional[datetime]:
     if secs in (0, 0xFFFFFFFF):
         return None
     try:
-        from datetime import timedelta
         return GC_EPOCH + timedelta(seconds=secs)
     except OverflowError:
         return None
@@ -410,7 +419,7 @@ def looks_like_gci(path: Path) -> bool:
 def _comments(data: bytes, addr: int, encoding: str) -> tuple[str, str]:
     if addr == 0xFFFFFFFF or addr + 0x40 > len(data):
         return "", ""
-    return _cstr(data[addr:addr + 0x20], encoding), _cstr(data[addr + 0x20:addr + 0x40], encoding)
+    return _cstr(data[addr : addr + 0x20], encoding), _cstr(data[addr + 0x20 : addr + 0x40], encoding)
 
 
 def parse_memcard(path: Path) -> GcMemcard:
@@ -423,8 +432,8 @@ def parse_memcard(path: Path) -> GcMemcard:
         hdr = sysblocks[:GC_BLOCK]
         size_mbits = _u16(hdr, 0x22)
         encoding = "shift_jis" if _u16(hdr, 0x24) == 1 else "cp1252"
-        dirs = [sysblocks[GC_BLOCK:2 * GC_BLOCK], sysblocks[2 * GC_BLOCK:3 * GC_BLOCK]]
-        bats = [sysblocks[3 * GC_BLOCK:4 * GC_BLOCK], sysblocks[4 * GC_BLOCK:5 * GC_BLOCK]]
+        dirs = [sysblocks[GC_BLOCK : 2 * GC_BLOCK], sysblocks[2 * GC_BLOCK : 3 * GC_BLOCK]]
+        bats = [sysblocks[3 * GC_BLOCK : 4 * GC_BLOCK], sysblocks[4 * GC_BLOCK : 5 * GC_BLOCK]]
         dir_ok = [_gc_block_ok(d, 0, 0x1FFC, 0x1FFC) for d in dirs]
         ctr = [struct.unpack_from(">h", d, 0x1FFA)[0] for d in dirs]
         if dir_ok[0] and dir_ok[1]:
@@ -438,7 +447,7 @@ def parse_memcard(path: Path) -> GcMemcard:
         saves: list[GcSave] = []
         d = dirs[active]
         for i in range(GC_MAX_DENTRIES):
-            e = d[i * GC_DENTRY_SIZE:(i + 1) * GC_DENTRY_SIZE]
+            e = d[i * GC_DENTRY_SIZE : (i + 1) * GC_DENTRY_SIZE]
             s = _parse_dentry(e, i, encoding)
             if s is None:
                 continue
@@ -515,7 +524,7 @@ def export_gci(card: Path, index: int, dest_dir: Path) -> Path:
         for b in chain:
             f.seek(b * GC_BLOCK)
             body += f.read(GC_BLOCK)
-    dentry = d[index * GC_DENTRY_SIZE:(index + 1) * GC_DENTRY_SIZE]
+    dentry = d[index * GC_DENTRY_SIZE : (index + 1) * GC_DENTRY_SIZE]
     dest_dir = Path(dest_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
     name = safe_name(f"{s.maker_code}-{s.game_code}-{s.filename}", maxlen=120) + ".gci"
@@ -526,6 +535,7 @@ def export_gci(card: Path, index: int, dest_dir: Path) -> Path:
 @dataclass
 class SaveGame:
     """A game whose save lives in a :class:`DriveSave` (cards can hold many)."""
+
     game_id: str
     title: str
     size: int = 0
@@ -535,16 +545,17 @@ class SaveGame:
 @dataclass
 class DriveSave:
     """A save file/folder found on a drive (or anywhere)."""
+
     path: Path
-    kind: str                 # KIND_*
-    app: str                  # APP_* where it was found
-    game_id: str              # primary id (ID4 for Wii, card name for multi cards)
+    kind: str  # KIND_*
+    app: str  # APP_* where it was found
+    game_id: str  # primary id (ID4 for Wii, card name for multi cards)
     title: str
     size: int
     mtime: float
-    title_id: str = ""        # 16-hex Wii title id
+    title_id: str = ""  # 16-hex Wii title id
     games: list[SaveGame] = field(default_factory=list)
-    files: list[str] = field(default_factory=list)   # names inside (Wii files / GC filenames)
+    files: list[str] = field(default_factory=list)  # names inside (Wii files / GC filenames)
     note: str = ""
 
     @property
@@ -570,12 +581,19 @@ def classify_save(path: Path, app: str = "") -> Optional[DriveSave]:
         if looks_like_databin(head):
             info = parse_databin(path)
             title = info.title or path.stem
-            return DriveSave(path, KIND_DATABIN, app, info.game_id, title, size, mtime,
-                             title_id=info.title_id_hex,
-                             games=[SaveGame(info.game_id, title, size,
-                                             datetime.fromtimestamp(mtime))],
-                             files=[f.name for f in info.files],
-                             note=info.banner.subtitle if info.banner else "")
+            return DriveSave(
+                path,
+                KIND_DATABIN,
+                app,
+                info.game_id,
+                title,
+                size,
+                mtime,
+                title_id=info.title_id_hex,
+                games=[SaveGame(info.game_id, title, size, datetime.fromtimestamp(mtime))],
+                files=[f.name for f in info.files],
+                note=info.banner.subtitle if info.banner else "",
+            )
         if looks_like_memcard(path):
             mc = parse_memcard(path)
             games: dict[str, SaveGame] = {}
@@ -592,16 +610,32 @@ def classify_save(path: Path, app: str = "") -> Optional[DriveSave]:
                 title = next(iter(games.values())).title
             else:
                 title = f"Memory card ({stem})"
-            return DriveSave(path, KIND_MEMCARD, app, gid, title, size, mtime,
-                             games=list(games.values()),
-                             files=[f"{s.game_code}: {s.filename}" for s in mc.saves],
-                             note=f"{mc.user_blocks - mc.free_blocks}/{mc.user_blocks} blocks used")
+            return DriveSave(
+                path,
+                KIND_MEMCARD,
+                app,
+                gid,
+                title,
+                size,
+                mtime,
+                games=list(games.values()),
+                files=[f"{s.game_code}: {s.filename}" for s in mc.saves],
+                note=f"{mc.user_blocks - mc.free_blocks}/{mc.user_blocks} blocks used",
+            )
         if looks_like_gci(path):
             s = parse_gci(path)
             title = s.comment or s.filename
-            return DriveSave(path, KIND_GCI, app, s.game_code, title, size, mtime,
-                             games=[SaveGame(s.game_code, title, s.size, s.modified)],
-                             files=[s.filename])
+            return DriveSave(
+                path,
+                KIND_GCI,
+                app,
+                s.game_code,
+                title,
+                size,
+                mtime,
+                games=[SaveGame(s.game_code, title, s.size, s.modified)],
+                files=[s.filename],
+            )
     except (OSError, SaveError, struct.error):
         return None
     return None
@@ -610,8 +644,6 @@ def classify_save(path: Path, app: str = "") -> Optional[DriveSave]:
 def _classify_extracted(path: Path, app: str) -> Optional[DriveSave]:
     """SaveGame Manager GX extracted folder: ``<16 hex tid>/banner.bin`` + files."""
     banner_p = path / "banner.bin"
-    if not (_HEX16.match(path.name) or banner_p.is_file()):
-        return None
     if not banner_p.is_file():
         return None
     try:
@@ -620,17 +652,26 @@ def _classify_extracted(path: Path, app: str) -> Optional[DriveSave]:
         return None
     tid = path.name.lower() if _HEX16.match(path.name) else ""
     gid = _printable_id(bytes.fromhex(tid[8:])) if tid else path.name
-    files = sorted(p.relative_to(path).as_posix() for p in path.rglob("*")
-                   if p.is_file() and p != banner_p)
+    files = sorted(p.relative_to(path).as_posix() for p in path.rglob("*") if p.is_file() and p != banner_p)
     size, mtime = _path_size(path), _path_mtime(path)
-    return DriveSave(path, KIND_EXTRACTED, app, gid, banner.title or gid, size, mtime,
-                     title_id=tid,
-                     games=[SaveGame(gid, banner.title or gid, size, datetime.fromtimestamp(mtime))],
-                     files=files, note=banner.subtitle)
+    return DriveSave(
+        path,
+        KIND_EXTRACTED,
+        app,
+        gid,
+        banner.title or gid,
+        size,
+        mtime,
+        title_id=tid,
+        games=[SaveGame(gid, banner.title or gid, size, datetime.fromtimestamp(mtime))],
+        files=files,
+        note=banner.subtitle,
+    )
 
 
-def discover_saves(layout: DriveLayout | Path, progress: ProgressFn | None = None,
-                   cancel: CancelToken | None = None) -> list[DriveSave]:
+def discover_saves(
+    layout: DriveLayout | Path, progress: ProgressFn | None = None, cancel: CancelToken | None = None
+) -> list[DriveSave]:
     """Find every save on a drive (USB or SD root).
 
     Looks in ``savegames/`` (SaveGame Manager GX), ``saves/`` (Nintendont cards
@@ -667,7 +708,7 @@ def discover_saves(layout: DriveLayout | Path, progress: ProgressFn | None = Non
                 for q in children(p):
                     if q.is_file() and q.suffix.lower() == ".bin":
                         add(q, APP_SGM)
-        elif p.suffix.lower() in (".bin",):
+        elif p.suffix.lower() == ".bin":
             add(p, APP_SGM)
     # saves/: Nintendont .raw cards, GCI, and legacy SaveGame Manager <Game>.bin
     for p in children(lay.nintendont_saves):
@@ -697,8 +738,9 @@ def discover_saves(layout: DriveLayout | Path, progress: ProgressFn | None = Non
 @dataclass
 class SaveVersion:
     """One backed-up version of a save, in a backups folder."""
-    dir: Path                 # version folder
-    path: Path                # the saved file or folder inside it
+
+    dir: Path  # version folder
+    path: Path  # the saved file or folder inside it
     game_id: str
     title: str
     kind: str
@@ -725,14 +767,27 @@ def _read_version(vdir: Path) -> Optional[SaveVersion]:
         meta = json.loads((vdir / SIDECAR).read_text("utf-8"))
         name = meta["name"]
         # the saved item always sits directly inside its version folder
-        if not isinstance(name, str) or name in ("", ".", "..") or Path(name).name != name \
-                or "\\" in name or ":" in name:
+        if (
+            not isinstance(name, str)
+            or name in ("", ".", "..")
+            or Path(name).name != name
+            or "\\" in name
+            or ":" in name
+        ):
             return None
-        return SaveVersion(dir=vdir, path=vdir / meta["name"], game_id=meta["game_id"],
-                           title=meta.get("title", ""), kind=meta["kind"], app=meta.get("app", ""),
-                           sha1=meta["sha1"], source=meta.get("source", ""),
-                           created=meta.get("created", ""), size=int(meta.get("size", 0)),
-                           title_id=meta.get("title_id", ""))
+        return SaveVersion(
+            dir=vdir,
+            path=vdir / meta["name"],
+            game_id=meta["game_id"],
+            title=meta.get("title", ""),
+            kind=meta["kind"],
+            app=meta.get("app", ""),
+            sha1=meta["sha1"],
+            source=meta.get("source", ""),
+            created=meta.get("created", ""),
+            size=int(meta.get("size", 0)),
+            title_id=meta.get("title_id", ""),
+        )
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
 
@@ -781,13 +836,19 @@ def _version_intact(v: SaveVersion) -> bool:
 @dataclass
 class BackupResult:
     """Result of :func:`backup_save`."""
+
     version: SaveVersion
-    created: bool             # False when an identical version already existed
+    created: bool  # False when an identical version already existed
 
 
-def backup_save(save: DriveSave, root: Path, *, now: datetime | None = None,
-                progress: ProgressFn | None = None,
-                cancel: CancelToken | None = None) -> BackupResult:
+def backup_save(
+    save: DriveSave,
+    root: Path,
+    *,
+    now: datetime | None = None,
+    progress: ProgressFn | None = None,
+    cancel: CancelToken | None = None,
+) -> BackupResult:
     """Copy a drive save into the backups folder ``root`` as a new timestamped version.
 
     Identical content (same SHA-1) already there for that game is not copied again;
@@ -810,9 +871,16 @@ def backup_save(save: DriveSave, root: Path, *, now: datetime | None = None,
         if _sha1_path(target) != digest:
             raise SaveError(f"copy of {save.path.name} did not verify")
         meta = {
-            "name": save.path.name, "game_id": save.game_id, "title": save.title,
-            "kind": save.kind, "app": save.app, "sha1": digest, "source": str(save.path),
-            "size": save.size, "mtime": save.mtime, "title_id": save.title_id,
+            "name": save.path.name,
+            "game_id": save.game_id,
+            "title": save.title,
+            "kind": save.kind,
+            "app": save.app,
+            "sha1": digest,
+            "source": str(save.path),
+            "size": save.size,
+            "mtime": save.mtime,
+            "title_id": save.title_id,
             "created": (now or datetime.now()).isoformat(timespec="seconds"),
             "games": [g.game_id for g in save.games],
         }
@@ -882,14 +950,21 @@ def _plain_file_name(name: str) -> str:
 @dataclass
 class RestoreResult:
     """Result of :func:`restore_save`."""
+
     dest: Path
-    copied: bool                          # False if the identical save was already there
-    previous_backup: Optional[SaveVersion] = None   # backup of the replaced drive save
+    copied: bool  # False if the identical save was already there
+    previous_backup: Optional[SaveVersion] = None  # backup of the replaced drive save
 
 
-def restore_save(version: SaveVersion, layout: DriveLayout | Path, target_app: str,
-                 root: Path, *, progress: ProgressFn | None = None,
-                 cancel: CancelToken | None = None) -> RestoreResult:
+def restore_save(
+    version: SaveVersion,
+    layout: DriveLayout | Path,
+    target_app: str,
+    root: Path,
+    *,
+    progress: ProgressFn | None = None,
+    cancel: CancelToken | None = None,
+) -> RestoreResult:
     """Restore a backed-up version to the drive for ``target_app``.
 
     A different save already at the destination is backed up into ``root`` first
@@ -902,8 +977,10 @@ def restore_save(version: SaveVersion, layout: DriveLayout | Path, target_app: s
     rep.check()
     # 1. the backup copy must be there and intact before anything on the drive changes
     if not _version_intact(version):
-        raise SaveError(f"the backup copy of {version.title or version.game_id} "
-                        f"({version.path}) is missing or damaged; nothing was changed")
+        raise SaveError(
+            f"the backup copy of {version.title or version.game_id} "
+            f"({version.path}) is missing or damaged; nothing was changed"
+        )
     prev: Optional[SaveVersion] = None
     if dest.exists():
         if _sha1_path(dest) == version.sha1:
@@ -911,9 +988,16 @@ def restore_save(version: SaveVersion, layout: DriveLayout | Path, target_app: s
         existing = classify_save(dest, target_app)
         if existing is None:
             # not recognisable as a save: still keep a copy under the version's game id
-            existing = DriveSave(dest, version.kind, target_app, version.game_id,
-                                 version.title, _path_size(dest), _path_mtime(dest),
-                                 title_id=version.title_id)
+            existing = DriveSave(
+                dest,
+                version.kind,
+                target_app,
+                version.game_id,
+                version.title,
+                _path_size(dest),
+                _path_mtime(dest),
+                title_id=version.title_id,
+            )
         # 2. back up what is there (backup_save re-checks any copy it reuses)
         prev = backup_save(existing, root).version
         if not _version_intact(prev):
@@ -928,8 +1012,7 @@ def restore_save(version: SaveVersion, layout: DriveLayout | Path, target_app: s
     try:
         _copy_path(version.path, new)
         if _sha1_path(new) != version.sha1:
-            raise SaveError(f"restored copy at {dest} did not verify; the save on the drive "
-                            "was left as it was")
+            raise SaveError(f"restored copy at {dest} did not verify; the save on the drive was left as it was")
         if dest.exists():
             dest.rename(old)
             try:
@@ -955,4 +1038,3 @@ def _remove_path(p: Path) -> None:
             p.unlink(missing_ok=True)
     except OSError:
         pass
-

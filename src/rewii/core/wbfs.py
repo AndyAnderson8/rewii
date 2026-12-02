@@ -3,6 +3,7 @@
 Also reads legacy raw WBFS *partitions* (old WBFS-formatted drives or disk images
 of them) so users can migrate to the FAT32 layout.
 """
+
 from __future__ import annotations
 
 import os
@@ -12,14 +13,23 @@ from pathlib import Path
 from typing import BinaryIO, Optional
 
 from . import fileops
-from .disc import (FAT32_SPLIT, WII_DL_SECTORS, WII_SECTOR, DiscError, DiscReader,
-                   WbfsFileReader, incomplete_reason, parse_header, used_sectors, wii_usage_table)
+from .disc import (
+    FAT32_SPLIT,
+    WII_DL_SECTORS,
+    WII_SECTOR,
+    DiscError,
+    DiscReader,
+    WbfsFileReader,
+    incomplete_reason,
+    parse_header,
+    used_sectors,
+    wii_usage_table,
+)
 from .fileops import make_sparse, set_length
 from .progress import CancelToken, ProgressFn, Reporter
 
-WBFS_SEC_S = 21                    # 2 MiB WBFS blocks, what WBM/wit use for files
-HD_SEC_S = 9                       # 512-byte "hard disk" sectors
-COPY_CHUNK = 4 * 1024 * 1024
+WBFS_SEC_S = 21  # 2 MiB WBFS blocks, what WBM/wit use for files
+HD_SEC_S = 9  # 512-byte "hard disk" sectors
 
 
 class SplitWriter:
@@ -41,7 +51,7 @@ class SplitWriter:
             p = self._name(len(self.files))
             self.paths.append(p)
             f = open(p, "w+b")
-            make_sparse(f)        # unwritten (scrubbed) ranges take no space on NTFS either
+            make_sparse(f)  # unwritten (scrubbed) ranges take no space on NTFS either
             self.files.append(f)
         return self.files[i]
 
@@ -92,37 +102,45 @@ class SplitWriter:
         fileops.remove_quietly(self.paths)
 
 
-
-def write_wbfs(d: DiscReader, dest: Path, *, scrub: bool = True, include_update: bool = False,
-               split: Optional[int] = FAT32_SPLIT, progress: ProgressFn | None = None,
-               cancel: CancelToken | None = None) -> list[Path]:
-    """Write a Wii disc as a WBFS file. Returns the written file paths.
+def write_wbfs(
+    d: DiscReader,
+    dest: Path,
+    *,
+    scrub: bool = True,
+    include_update: bool = False,
+    split: Optional[int] = FAT32_SPLIT,
+    progress: ProgressFn | None = None,
+    cancel: CancelToken | None = None,
+    what: str = "",
+) -> list[Path]:
+    """Write a Wii disc as a WBFS file. Returns the written file paths. ``what`` names
+    the game in the progress (the file name by default).
 
     Raises :class:`DiscError` if the source is missing data the game needs
     (a truncated image, a lost split part); nothing is written then."""
     hdr = d.read(0, 0x100)
     _gid, _t, platform, _n, _v = parse_header(hdr)
     if platform != "wii":
-        raise DiscError("WBFS is only for Wii games; GameCube games stay ISO")
+        raise DiscError("WBFS is only for Wii games")
     sec_sz = 1 << WBFS_SEC_S
     hd_sz = 1 << HD_SEC_S
     per_blk = sec_sz // WII_SECTOR
-    rep = Reporter(progress, cancel, message="Analysing disc")
-    rep.note("Analysing disc")
+    what = what or dest.name
+    rep = Reporter(progress, cancel)
+    rep.note(f"Checking {what}")
     table = wii_usage_table(d, include_update)
     why = incomplete_reason(d, include_update=include_update, table=table)
     if why:
         raise DiscError(f"Can't copy this game: {why}")
     used = used_sectors(d, scrub=scrub, include_update=include_update, table=table)
     n_blocks_disc = WII_DL_SECTORS // per_blk
-    blocks = [b for b in range(n_blocks_disc)
-              if any(used[b * per_blk:(b + 1) * per_blk])]
+    blocks = [b for b in range(n_blocks_disc) if any(used[b * per_blk : (b + 1) * per_blk])]
     total = (len(blocks) + 1) * sec_sz
     w = SplitWriter(dest, split)
     try:
         # header + disc info + wlba table live in WBFS block 0
         wlba = [0] * n_blocks_disc
-        rep.set_total(len(blocks) * sec_sz, "Copying")
+        rep.set_total(len(blocks) * sec_sz, f"Copying {what}")
         for n, b in enumerate(blocks, start=1):
             wlba[b] = n
             data = d.read(b * sec_sz, sec_sz)
@@ -156,7 +174,7 @@ def read_aligned(f: BinaryIO, pos: int, size: int, align: int = RAW_ALIGN) -> by
     end = -(-(pos + size) // align) * align
     f.seek(start)
     buf = f.read(end - start)
-    return buf[pos - start:pos - start + size]
+    return buf[pos - start : pos - start + size]
 
 
 class _RawFile:
@@ -165,7 +183,7 @@ class _RawFile:
     def __init__(self, path: Path, offset: int = 0):
         self.f = open(path, "rb", buffering=0)
         self.offset = offset
-        try:                                   # works for image files and block devices
+        try:  # works for image files and block devices
             end = self.f.seek(0, os.SEEK_END)
         except OSError:
             end = 0
@@ -208,10 +226,10 @@ class WbfsPartition:
         except BaseException:
             self.raw.close()
             raise
-        self.max_discs = (self.hd_sz - 12)
-        self.disc_table = hdr[12:12 + self.max_discs]
+        self.max_discs = self.hd_sz - 12
+        self.disc_table = hdr[12 : 12 + self.max_discs]
         self.n_wbfs_sec_disc = (WII_DL_SECTORS * WII_SECTOR) // self.sec_sz
-        self.skipped: list[tuple[int, str]] = []      # (slot, reason) for unreadable slots
+        self.skipped: list[tuple[int, str]] = []  # (slot, reason) for unreadable slots
 
     @property
     def size(self) -> int:
@@ -253,7 +271,7 @@ def find_wbfs_partition(path: Path | str) -> int | None:
         if head[510:512] != b"\x55\xaa":
             return None
         for i in range(4):
-            e = head[446 + i * 16:462 + i * 16]
+            e = head[446 + i * 16 : 462 + i * 16]
             lba = struct.unpack("<I", e[8:12])[0]
             if lba and read_aligned(f, lba * 512, 4) == b"WBFS":
                 return lba * 512

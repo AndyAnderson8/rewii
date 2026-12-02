@@ -20,12 +20,12 @@ to be simpler. Everything below is compared with 0.1.0.
   yellow. Their cover art is downloaded automatically, and the drive check offers to get
   any that are missing.
 - Cheats and Mods have their own sections: the games on the drive with whether their
-  cheats are on (double-click to choose them), and Riivolution mods (add, or tick and
+  cheats are on (double-click to choose them), and Riivolution mods (add, or check and
   remove). Adding a mod that is already there updates it.
 - Click a column header to sort any list by it (again to reverse); sizes sort as sizes.
 - The apps a ReWii drive uses ("core" apps) are listed first, under their own heading, in
   Homebrew and in the app checklist, which also says which apps are already on the drive and
-  ticks only the missing core ones. A "Core apps" category lists just them.
+  checks only the missing core ones. A "Core apps" category lists just them.
 - ReWii keeps a plain-text history of what it did to a drive in `rewii/history.log` on the
   drive (with the version and time), notes in `rewii/drive.json` which version set the drive
   up and last used it, and its own log on the computer is kept to a few MB.
@@ -37,20 +37,20 @@ to be simpler. Everything below is compared with 0.1.0.
   games and channel WADs together, converts what needs converting and copies them there.
   "Create channels" builds channels into the drive's wad/ folder, and the list shows each
   game's channel. ReWii keeps no copy of your games on the computer, so keep your originals.
-- Lists work like a file explorer: tick rows with their checkboxes (the one in the header
-  ticks all), double-click a row (or press Enter) for its details, and the buttons act on
-  the ticked rows. The number ticked is shown once, at the end of the button row.
+- Lists work like a file explorer: check rows with their checkboxes (the one in the header
+  checks all), double-click a row (or press Enter) for its details, and the buttons act on
+  the checked rows. The number checked is shown once, at the end of the button row.
 - Drive has just "Use drive" and "Rescan"; newly plugged-in drives show up by themselves.
   Using a drive the Wii can't read offers to format it, and a drive without the Wii's apps
   offers a checklist of them. The drive check runs by itself, lists problems worst first,
   and each problem has its own button that says what it does.
 - Homebrew has two tabs, "Installed on the drive" and "Browse all apps", and Install /
-  Update / Uninstall / Update all for the ticked apps; it always shows what will happen
+  Update / Uninstall / Update all for the checked apps; it always shows what will happen
   first.
-- Saves: tick saves and "Back up" into a folder you choose (the same folder keeps every
+- Saves: check saves and "Back up" into a folder you choose (the same folder keeps every
   version), "Restore…" from such a folder, or "Export .gci" from memory cards. A game's
   details link to its saves.
-- "Backups" is "Drive backup": back the drive up into a folder you choose (again into the
+- "Backups" is now "Backup & restore": back the drive up into a folder you choose (again into the
   same folder only copies what changed) and restore it. Every file's checksum is stored,
   a restore reads back what it wrote, and free space is checked before a backup starts.
 - Settings is a short list: channel launch screen, cover language, shrinking games, console
@@ -60,7 +60,7 @@ to be simpler. Everything below is compared with 0.1.0.
 - Guides are their own section and start after the softmod (wii.hacks.guide covers that);
   a guide that needs files on the drive has a "Get the files" button.
 - The essential apps are USB Loader GX, Nintendont, YAWMME and SaveGame Manager GX;
-  Priiloader, WiiXplorer and CleanRip are optional.
+  WiiXplorer, CleanRip and the WiiLink apps are optional.
 - The d2x cIOS is now a prerequisite, like the softmod (wii.hacks.guide covers it): ReWii no
   longer puts the cIOS installer or its files on the drive, and the cIOS guide is gone.
 - WiiWare and Virtual Console WADs no longer get a "not properly signed" warning (that is
@@ -70,10 +70,9 @@ to be simpler. Everything below is compared with 0.1.0.
 - Moving through the sidebar with the arrow keys shows each section right away; Enter or a
   click moves into it.
 - The sidebar's current section stays highlighted the same way when you move into it (it
-  flashed bright on a click, then dimmed). The setting is "Channel loading screen": "Cover
-  art and title" or "Black".
-- Sections that work on the drive (Games, Saves, Cheats, Mods, Homebrew, Drive backup) show
-  "No Wii drive chosen yet" with a Choose drive button until one is chosen, and are dimmed in
+  flashed bright on a click, then dimmed).
+- Sections that work on the drive (Games, Saves, Cheats, Mods, Homebrew, Backup & restore)
+  show "No drive chosen yet" with a Choose drive button until one is chosen, and are dimmed in
   the sidebar meanwhile.
 - ReWii opens on Drive. The first start has one window that says what ReWii needs (a
   softmodded Wii with the Homebrew Channel and the d2x cIOS, with a link to wii.hacks.guide)
@@ -85,9 +84,7 @@ to be simpler. Everything below is compared with 0.1.0.
   showing; ties keep a sensible order. Games are grouped under headings (Wii games, GameCube
   games, WiiWare, Virtual Console and other channels waiting in wad/) instead of a Type
   column, and Homebrew lists the core apps first under their own heading. Sorting sorts
-  within each group. Headings run from the left edge in their own colour, underlined, with
-  the count in brackets and a blank line above each new group; the keyboard cursor steps
-  over them.
+  within each group, and the keyboard cursor steps over the headings.
 - The drive list shows the drive in use first (marked "in use"), then drives that already
   have Wii folders, then the rest.
 - Uninstalling a core app (USB Loader GX, Nintendont, YAWMME, SaveGame Manager GX) asks
@@ -97,15 +94,16 @@ to be simpler. Everything below is compared with 0.1.0.
 - The drive check uses three levels, each with one meaning: Error (the Wii can't use the
   drive), Warning (something on it won't work, like a game or a missing core app) and Info
   (works, but good to know). Their icons are the same width.
-- Homebrew lists softmod tools (e.g., cIOS installers, SysCheck, Priiloader and NAND dumpers) in
-  their own group, so it's clear they aren't needed day to day. Priiloader is no longer
+- Homebrew lists softmod tools (e.g., cIOS installers, SysCheck, Priiloader and NAND
+  dumpers) in their own group, so it's clear they aren't needed day to day. Priiloader is no longer
   offered when setting up a drive (the softmod guide installs it).
-- Drive backup is now "Backup & restore". Text says "USB drive" where it first mentions the
-  Wii's drive. Lists say "check" and "select" instead of "tick".
+- Text says "USB drive" where it first mentions the Wii's drive, and "check" and "select"
+  in lists.
 - A guide that needs an app on the drive (CleanRip) shows it in a banner at the top, with an
   "Install CleanRip" button.
-- Channel loading screen has a third choice, "Original (the loader's own)": the loader's
-  start-up screen, as CRAP and WiiGSC channels show it.
+- The channel setting is "Channel loading screen": "Cover art and title", "Black" or
+  "Original (the loader's own)", the loader's start-up screen as CRAP and WiiGSC channels
+  show it.
 - Regions are named with the letter Wii Settings shows after the version: Americas (U),
   Europe, Australia (E), Japan (J) and Korea (K).
 - "Shrink games" (on by default) now covers GameCube games too: they're stored as CISO,
@@ -117,10 +115,12 @@ to be simpler. Everything below is compared with 0.1.0.
 - "Create channels" names the loading screen the channels get, has a Preview… button that
   opens it in the computer's image viewer, and says when cover art will be downloaded.
 - In the classic Windows console window (Windows 10, or started from cmd) ReWii shows its own
-  icon, and symbols the console's font lacks (they showed as "?" boxes) are drawn with ones it has.
-  One plain button style everywhere, and shorter text at first glance.
-- Command line: `rewii games add` and `rewii channel` need `--drive` (or `--out` for
-  channels); `rewii setup` takes `--console`, `--all` or `--apps`.
+  icon, and symbols the console's font lacks (they showed as "?" boxes) are drawn with
+  ones it has.
+- One plain button style everywhere, and shorter text at first glance.
+- Command line: `rewii games add` puts games on the drive (`--drive`, or the last drive
+  used); `rewii channel` needs `--drive` or `--out`; `rewii setup` takes `--console`,
+  `--all` or `--apps` (unknown app names are refused).
 
 ### Removed
 - The Wii System tools: SysCheck reports, NAND backups and the SD rescue kit, the 4.3
@@ -138,10 +138,10 @@ to be simpler. Everything below is compared with 0.1.0.
   channel loading screen, and the Korean-console setting.
 
 ### Fixed
-- The "cover art" loading screen crushed covers to a few washed-out colours. It is now a
+- The "cover art" loading screen crushed covers to a few washed-out colors. It is now a
   loading screen: the cover on the left at one standard size for every game, the title, publisher and
   year beside it from the cover's top edge, and "Loading…" on a line level with its bottom
-  edge. The cover keeps its real colours, and the background and text are always exact.
+  edge. The cover keeps its real colors, and the background and text are always exact.
 - Homebrew offered updates for apps that were already the newest version (the shop repacks
   its zips without a new release, and writes versions its own way).
 - Clicking a column header sorted the list but clicking it again didn't reverse it (every
@@ -161,7 +161,7 @@ to be simpler. Everything below is compared with 0.1.0.
   job that can't be stopped half-way is waited for instead of being cut off.
 - An unexpected error in an action shows a message instead of closing ReWii.
 - After switching drives, a slow read of the old drive could replace the new drive's list.
-- Saves: a tick could move to a different save when the list was read again. "Export
+- Saves: a check mark could move to a different save when the list was read again. "Export
   .gci" failed on a memory card with a deleted save, and one damaged save hid the whole
   card.
 - A Riivolution mod could put files into protected folders (Wii saves, ReWii's own
@@ -184,7 +184,7 @@ to be simpler. Everything below is compared with 0.1.0.
 - Drive check: moving a misplaced game is all-or-nothing (a failure half-way no longer
   leaves it split across two folders), "Clean up" leaves your own `.partial` folders
   alone, and a failed split of an oversized file can't double its data.
-- Cheats that need a value (✎) showed up unticked when the cheat list was opened again, so
+- Cheats that need a value (✎) showed up unchecked when the cheat list was opened again, so
   saving dropped them. Two cheats with the same name shared their typed-in values.
 - Two games whose IDs share characters 2-4 (Mario Kart Wii `RMCE01` and a mod of it,
   `RMCEA2`) got the same channel ID, so installing one channel replaced the other. Every

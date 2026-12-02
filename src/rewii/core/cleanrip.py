@@ -11,6 +11,7 @@ the 6-character game ID, plus ``-disc2`` for a second disc:
 If the dump matched CleanRip's redump DAT, ``<name>`` is the redump title
 (e.g. ``Wii Sports (USA) (Rev 1)``) instead of the ID.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -29,7 +30,7 @@ from .progress import CancelToken, ProgressFn, Reporter
 from .errors import ReWiiError
 
 CHUNK = 4 * 1024 * 1024
-MIN_SPLIT = 1 << 30      # CleanRip's smallest chunk size; smaller "parts" are not judged by size
+MIN_SPLIT = 1 << 30  # CleanRip's smallest chunk size; smaller "parts" are not judged by size
 _PART = CLEANRIP_PART_RE
 
 
@@ -66,9 +67,9 @@ def parse_dumpinfo(path: Path | str) -> DumpInfo:
 class CleanRipDump:
     """One dumped disc found on a drive or folder."""
 
-    name: str                       # base name (game ID, "GAMEID-disc2" or redump title)
+    name: str  # base name (game ID, "GAMEID-disc2" or redump title)
     folder: Path
-    parts: list[Path]               # in order; one entry for an unsplit .iso
+    parts: list[Path]  # in order; one entry for an unsplit .iso
     dumpinfo: Optional[Path] = None
     missing_parts: list[int] = field(default_factory=list)
 
@@ -99,8 +100,10 @@ class CleanRipDump:
             return f"a part can't be read ({e})"
         if size in VALID_DISC_SIZES:
             return None
-        return (f"the parts add up to {size / 1e9:.2f} GB, which is not a whole disc: "
-                "the last part is probably missing or incomplete")
+        return (
+            f"the parts add up to {size / 1e9:.2f} GB, which is not a whole disc: "
+            "the last part is probably missing or incomplete"
+        )
 
 
 def _ci_lookup(folder: Path) -> dict[str, Path]:
@@ -131,8 +134,15 @@ def find_dumps(folder: Path | str) -> list[CleanRipDump]:
         missing = [i for i in range(top + 1) if i not in parts]
         if not missing:
             missing = _missing_tail([parts[i] for i in sorted(parts)])
-        out.append(CleanRipDump(name=base, folder=folder, parts=[parts[i] for i in sorted(parts)],
-                                dumpinfo=files.get(f"{base}-dumpinfo.txt".lower()), missing_parts=missing))
+        out.append(
+            CleanRipDump(
+                name=base,
+                folder=folder,
+                parts=[parts[i] for i in sorted(parts)],
+                dumpinfo=files.get(f"{base}-dumpinfo.txt".lower()),
+                missing_parts=missing,
+            )
+        )
     for low, p in sorted(files.items()):
         if low.endswith(".iso") and not _PART.match(p.name):
             base = p.name[:-4]
@@ -174,7 +184,7 @@ class VerifyResult:
     md5: str
     sha1: str
     crc32: str
-    platform: Optional[str] = None         # "wii" | "gc" from the disc header
+    platform: Optional[str] = None  # "wii" | "gc" from the disc header
     game_id: str = ""
     dumpinfo_match: Optional[bool] = None  # None = no checksums in dumpinfo to compare
     mismatches: list[str] = field(default_factory=list)
@@ -232,12 +242,14 @@ def _stream(parts: list[Path], dest: Optional[Path], rep: Reporter) -> VerifyRes
         if fo is not None:
             fo.close()
     plat, gid = _header_info(first)
-    return VerifyResult(dest, size, md5.hexdigest(), sha1.hexdigest(), f"{crc & 0xFFFFFFFF:08x}",
-                        platform=plat, game_id=gid)
+    return VerifyResult(
+        dest, size, md5.hexdigest(), sha1.hexdigest(), f"{crc & 0xFFFFFFFF:08x}", platform=plat, game_id=gid
+    )
 
 
-def join_dump(dump: CleanRipDump, dest: Path | str, progress: ProgressFn | None = None,
-              cancel: CancelToken | None = None) -> VerifyResult:
+def join_dump(
+    dump: CleanRipDump, dest: Path | str, progress: ProgressFn | None = None, cancel: CancelToken | None = None
+) -> VerifyResult:
     """Join a dump's parts into one ISO at ``dest`` and verify it.
 
     Checksums are compared with ``-dumpinfo.txt`` when present. The joined file is
@@ -249,7 +261,7 @@ def join_dump(dump: CleanRipDump, dest: Path | str, progress: ProgressFn | None 
     dest = Path(dest)
     if dest.resolve() in {p.resolve() for p in dump.parts}:
         raise CleanRipError("The joined file can't overwrite one of the parts")
-    info = dump.info()                 # read first: nothing may fail once the joined file is in place
+    info = dump.info()  # read first: nothing may fail once the joined file is in place
     dest.parent.mkdir(parents=True, exist_ok=True)
     rep = Reporter(progress, cancel)
     rep.set_total(dump.size, f"Joining {dump.name}")

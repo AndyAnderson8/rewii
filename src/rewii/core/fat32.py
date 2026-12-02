@@ -35,6 +35,7 @@ Limits and assumptions:
 * The data region is aligned to a multiple of the cluster size (by padding the
   reserved area beyond the minimum 32 sectors), which is faster on flash media.
 """
+
 from __future__ import annotations
 
 import os
@@ -51,13 +52,13 @@ from .progress import CancelToken, ProgressFn, Reporter
 from .errors import ReWiiError
 
 SECTOR = 512
-PART_START_LBA = 2048                 # 1 MiB alignment
+PART_START_LBA = 2048  # 1 MiB alignment
 MIN_RESERVED = 32
 NUM_FATS = 2
-MIN_CLUSTERS = 65525                  # fewer than this and it's FAT16 by definition
+MIN_CLUSTERS = 65525  # fewer than this and it's FAT16 by definition
 MAX_CLUSTERS = 0x0FFFFFF5
-MAX_SECTORS = 0xFFFFFFFF              # 32-bit sector counts (MBR length, BPB TotSec32)
-MAX_SIZE = 2 * 1024 ** 4              # 2 TiB: the largest disk we will partition
+MAX_SECTORS = 0xFFFFFFFF  # 32-bit sector counts (MBR length, BPB TotSec32)
+MAX_SIZE = 2 * 1024**4  # 2 TiB: the largest disk we will partition
 MBR_TYPE_FAT32_LBA = 0x0C
 MEDIA_FIXED = 0xF8
 EOC = 0x0FFFFFFF
@@ -65,7 +66,7 @@ WIPE_BYTES = 1024 * 1024
 #: What ReWii formats a drive with unless told otherwise (the wii.hacks.guide recommendation).
 DEFAULT_LABEL = "REWII"
 DEFAULT_CLUSTER = 32768
-_CHUNK = 4 * 1024 * 1024              # write zeros in 4 MiB chunks (multiple of 512)
+_CHUNK = 4 * 1024 * 1024  # write zeros in 4 MiB chunks (multiple of 512)
 
 _LABEL_OK = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 !#$%&'()-@^_`{}~")
 
@@ -79,13 +80,13 @@ class Fat32Error(ReWiiError):
 class Fat32Geometry:
     """Where every structure of the new volume goes. All values in sectors unless noted."""
 
-    total_sectors: int          # whole target (disk or image)
-    partition_start: int        # LBA of the volume (0 when partition=False)
-    partition_sectors: int      # size of the volume
+    total_sectors: int  # whole target (disk or image)
+    partition_start: int  # LBA of the volume (0 when partition=False)
+    partition_sectors: int  # size of the volume
     sectors_per_cluster: int
     reserved_sectors: int
-    fat_sectors: int            # size of ONE FAT
-    cluster_count: int          # usable data clusters
+    fat_sectors: int  # size of ONE FAT
+    cluster_count: int  # usable data clusters
 
     @property
     def cluster_size(self) -> int:
@@ -121,8 +122,9 @@ def _fat_size(volume_sectors: int, reserved: int, spc: int) -> int:
     return (tmp1 + tmp2 - 1) // tmp2
 
 
-def plan_fat32(size_bytes: int, cluster_size: int = DEFAULT_CLUSTER, partition: bool = True,
-               shrink_clusters: bool = True) -> Fat32Geometry:
+def plan_fat32(
+    size_bytes: int, cluster_size: int = DEFAULT_CLUSTER, partition: bool = True, shrink_clusters: bool = True
+) -> Fat32Geometry:
     """Compute the FAT32 layout for a target of ``size_bytes``.
 
     Raises :class:`Fat32Error` for targets that are too small, larger than 2 TiB,
@@ -157,11 +159,12 @@ def plan_fat32(size_bytes: int, cluster_size: int = DEFAULT_CLUSTER, partition: 
         if not shrink_clusters or spc == 1:
             raise Fat32Error(
                 f"Target is too small for FAT32 ({size_bytes // (1024 * 1024)} MiB); "
-                f"it would only have {clusters} clusters.")
+                f"it would only have {clusters} clusters."
+            )
         spc //= 2
     if clusters > MAX_CLUSTERS:
         raise Fat32Error("Too many clusters for FAT32; use a larger cluster size.")
-    if fat * SECTOR // 4 < clusters + 2:   # pragma: no cover - guaranteed by fatgen103
+    if fat * SECTOR // 4 < clusters + 2:  # pragma: no cover - guaranteed by fatgen103
         raise Fat32Error("internal error: FAT too small")
     return Fat32Geometry(total, start, vol, spc, reserved, fat, clusters)
 
@@ -185,8 +188,13 @@ def build_mbr(geo: Fat32Geometry, disk_signature: int) -> bytes:
     mbr[0:3] = b"\xcd\x18\xf4"
     struct.pack_into("<IH", mbr, 440, disk_signature, 0)
     end = geo.partition_start + geo.partition_sectors - 1
-    entry = (b"\x00" + _chs(geo.partition_start) + bytes([MBR_TYPE_FAT32_LBA]) + _chs(end)
-             + struct.pack("<II", geo.partition_start, geo.partition_sectors))
+    entry = (
+        b"\x00"
+        + _chs(geo.partition_start)
+        + bytes([MBR_TYPE_FAT32_LBA])
+        + _chs(end)
+        + struct.pack("<II", geo.partition_start, geo.partition_sectors)
+    )
     mbr[446:462] = entry
     mbr[510:512] = b"\x55\xaa"
     return bytes(mbr)
@@ -197,9 +205,23 @@ def build_boot_sector(geo: Fat32Geometry, volume_id: int, label: str) -> bytes:
     bs = bytearray(SECTOR)
     bs[0:3] = b"\xeb\x58\x90"
     bs[3:11] = b"MSWIN4.1"
-    struct.pack_into("<HBHBHHBHHHII", bs, 11,
-                     SECTOR, geo.sectors_per_cluster, geo.reserved_sectors, NUM_FATS,
-                     0, 0, MEDIA_FIXED, 0, 63, 255, geo.partition_start, geo.partition_sectors)
+    struct.pack_into(
+        "<HBHBHHBHHHII",
+        bs,
+        11,
+        SECTOR,
+        geo.sectors_per_cluster,
+        geo.reserved_sectors,
+        NUM_FATS,
+        0,
+        0,
+        MEDIA_FIXED,
+        0,
+        63,
+        255,
+        geo.partition_start,
+        geo.partition_sectors,
+    )
     struct.pack_into("<IHHIHH", bs, 36, geo.fat_sectors, 0, 0, 2, 1, 6)
     struct.pack_into("<BBBI", bs, 64, 0x80, 0, 0x29, volume_id)
     bs[71:82] = (label or "NO NAME").ljust(11).encode("ascii")
@@ -232,9 +254,9 @@ def build_label_entry(label: str, now: Optional[float] = None) -> bytes:
     e = bytearray(32)
     e[0:11] = label.ljust(11).encode("ascii")
     e[11] = 0x08
-    struct.pack_into("<HH", e, 14, tm, d)        # creation time/date
-    struct.pack_into("<H", e, 18, d)             # last access date
-    struct.pack_into("<HH", e, 22, tm, d)        # write time/date
+    struct.pack_into("<HH", e, 14, tm, d)  # creation time/date
+    struct.pack_into("<H", e, 18, d)  # last access date
+    struct.pack_into("<HH", e, 22, tm, d)  # write time/date
     return bytes(e)
 
 
@@ -243,7 +265,7 @@ def build_label_entry(label: str, now: Optional[float] = None) -> bytes:
 class BootSectorInfo:
     """What :func:`parse_boot_sector` found in a volume's first sector."""
 
-    filesystem: str             # "FAT32" | "FAT16" | "FAT12" | "exFAT" | "NTFS" | "WBFS" | "unknown"
+    filesystem: str  # "FAT32" | "FAT16" | "FAT12" | "exFAT" | "NTFS" | "WBFS" | "unknown"
     bytes_per_sector: int = 0
     sectors_per_cluster: int = 0
     reserved_sectors: int = 0
@@ -273,15 +295,19 @@ def parse_boot_sector(data: bytes) -> BootSectorInfo:
     if data[3:11] == b"EXFAT   ":
         bps = 1 << data[108]
         spc = 1 << data[109]
-        return BootSectorInfo("exFAT", bps, spc, total_sectors=struct.unpack_from("<Q", data, 72)[0],
-                              volume_id=struct.unpack_from("<I", data, 100)[0])
+        return BootSectorInfo(
+            "exFAT",
+            bps,
+            spc,
+            total_sectors=struct.unpack_from("<Q", data, 72)[0],
+            volume_id=struct.unpack_from("<I", data, 100)[0],
+        )
     if data[3:11] == b"NTFS    ":
         bps = struct.unpack_from("<H", data, 11)[0]
         spc = data[13]
-        if spc > 0x80:                        # NTFS encodes big clusters as 2^-n
+        if spc > 0x80:  # NTFS encodes big clusters as 2^-n
             spc = 1 << (256 - spc)
-        return BootSectorInfo("NTFS", bps, spc,
-                              total_sectors=struct.unpack_from("<Q", data, 40)[0])
+        return BootSectorInfo("NTFS", bps, spc, total_sectors=struct.unpack_from("<Q", data, 40)[0])
     if data[510:512] != b"\x55\xaa":
         return BootSectorInfo("unknown")
     bps, spc, rsvd, nfats, root_ents, tot16, _media, fat16 = struct.unpack_from("<HBHBHHBH", data, 11)
@@ -293,14 +319,14 @@ def parse_boot_sector(data: bytes) -> BootSectorInfo:
         fat32, _flags, _ver, root_clus = struct.unpack_from("<IHHI", data, 36)
         vol_id = struct.unpack_from("<I", data, 67)[0]
         label = data[71:82].decode("ascii", "replace").rstrip()
-        return BootSectorInfo("FAT32", bps, spc, rsvd, nfats, total, fat32, root_clus, hidden,
-                              vol_id, label)
+        return BootSectorInfo("FAT32", bps, spc, rsvd, nfats, total, fat32, root_clus, hidden, vol_id, label)
     root_secs = (root_ents * 32 + bps - 1) // bps
     clusters = (total - rsvd - nfats * fat16 - root_secs) // spc
     vol_id = struct.unpack_from("<I", data, 39)[0]
     label = data[43:54].decode("ascii", "replace").rstrip()
-    return BootSectorInfo("FAT12" if clusters < 4085 else "FAT16", bps, spc, rsvd, nfats, total,
-                          fat16, 0, hidden, vol_id, label)
+    return BootSectorInfo(
+        "FAT12" if clusters < 4085 else "FAT16", bps, spc, rsvd, nfats, total, fat16, 0, hidden, vol_id, label
+    )
 
 
 def parse_mbr(data: bytes) -> list[tuple[int, int, int]]:
@@ -313,7 +339,7 @@ def parse_mbr(data: bytes) -> list[tuple[int, int, int]]:
         return []
     out = []
     for i in range(4):
-        e = data[446 + 16 * i: 462 + 16 * i]
+        e = data[446 + 16 * i : 462 + 16 * i]
         ptype = e[4]
         start, count = struct.unpack_from("<II", e, 8)
         if ptype and count:
@@ -342,11 +368,19 @@ def _target_size(f: BinaryIO) -> int:
     return f.tell()
 
 
-def format_fat32(target: str | os.PathLike[str] | BinaryIO, size_bytes: Optional[int] = None,
-                 label: str = DEFAULT_LABEL, cluster_size: int = DEFAULT_CLUSTER, partition: bool = True,
-                 progress: Optional[ProgressFn] = None, cancel: Optional[CancelToken] = None,
-                 *, volume_id: Optional[int] = None, disk_signature: Optional[int] = None,
-                 device_size: Optional[int] = None) -> FormatResult:
+def format_fat32(
+    target: str | os.PathLike[str] | BinaryIO,
+    size_bytes: Optional[int] = None,
+    label: str = DEFAULT_LABEL,
+    cluster_size: int = DEFAULT_CLUSTER,
+    partition: bool = True,
+    progress: Optional[ProgressFn] = None,
+    cancel: Optional[CancelToken] = None,
+    *,
+    volume_id: Optional[int] = None,
+    disk_signature: Optional[int] = None,
+    device_size: Optional[int] = None,
+) -> FormatResult:
     """Write an MBR + FAT32 volume to ``target``.
 
     ``target`` is an image-file path, a raw device path (``/dev/sdX``,
@@ -389,7 +423,7 @@ def format_fat32(target: str | os.PathLike[str] | BinaryIO, size_bytes: Optional
                     path.touch()
                 if path.stat().st_size < size_bytes:
                     with open(path, "r+b") as grow:
-                        make_sparse(grow)          # NTFS would otherwise allocate the whole image
+                        make_sparse(grow)  # NTFS would otherwise allocate the whole image
                         set_length(grow, size_bytes)
         f: BinaryIO = open(path, "r+b", buffering=0)
     else:
@@ -405,8 +439,7 @@ def format_fat32(target: str | os.PathLike[str] | BinaryIO, size_bytes: Optional
         zero: list[tuple[int, int]] = []
         if partition:
             zero.append((1, geo.partition_start - 1))
-        zero.append((geo.partition_start, geo.reserved_sectors + NUM_FATS * geo.fat_sectors
-                     + geo.sectors_per_cluster))
+        zero.append((geo.partition_start, geo.reserved_sectors + NUM_FATS * geo.fat_sectors + geo.sectors_per_cluster))
         if partition:
             tail = WIPE_BYTES // SECTOR
             first = max(geo.data_start + geo.sectors_per_cluster, geo.total_sectors - tail)
