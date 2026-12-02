@@ -33,12 +33,13 @@ class Welcome(Dialog[tuple[str, str, Optional[DR.Drive]]]):
 
     DEFAULT_CSS = """
     Welcome { align: center middle; }
-    Welcome > Vertical { width: 72; max-width: 95%; height: auto; max-height: 95%; border: thick $primary;
+    Welcome > Vertical { width: 84; max-width: 95%; height: auto; max-height: 95%; border: thick $primary;
                          background: $surface; padding: 1 2; }
     Welcome .q { text-style: bold; margin-top: 1; }
     Welcome RadioSet { width: 1fr; border: none; padding: 0; }
     Welcome #region { layout: horizontal; }
-    Welcome #region RadioButton { width: auto; margin-right: 2; }
+    Welcome #region RadioButton { width: auto; margin-right: 1; }
+    Welcome .hint { color: $text-muted; }
     Welcome #needs { color: $text-muted; }
     Welcome OptionList { height: auto; max-height: 8; border: none; padding: 0; }
     Welcome #nodrive { color: $text-muted; }
@@ -63,8 +64,8 @@ class Welcome(Dialog[tuple[str, str, Optional[DR.Drive]]]):
                 for c in CONSOLE_TYPES:
                     yield RadioButton(f"{CONSOLE_CHOICE_LABELS[c]}  [dim]{HINTS.get(c, '')}[/dim]",
                                       value=c == self.console_type, id=f"ct-{c}")
-            yield Label("Select your region  [dim]the letter after the version in Wii Settings (4.3U)[/dim]",
-                        classes="q")
+            yield Label("Select your region", classes="q")
+            yield Static("The letter after the version in Wii Settings (4.3U is U).", classes="hint")
             with RadioSet(id="region"):
                 for n, r in enumerate(REGIONS):
                     yield RadioButton(REGION_CHOICE_LABELS[r], value=r == self.wii_region, id=f"rg-{n}")
