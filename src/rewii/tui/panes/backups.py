@@ -143,6 +143,6 @@ class BackupsPane(Pane):
         self._remember(snap.dir.parent if snap.dir.name.startswith(BK.BACKUP_PREFIX) else snap.dir)
         msg = f"Copied {len(rep.copied)} files ({human_size(rep.bytes_copied)}); {len(rep.skipped)} were already the same."
         if rep.failed_verify:
-            msg += "\n\nThese didn't read back correctly, so the USB drive may be failing:\n  " + \
+            msg += "\n\nThese didn't read back correctly, so the drive may be failing:\n  " + \
                    "\n  ".join(rep.failed_verify[:20])
         await self.message("Restored", msg, error=bool(rep.failed_verify))

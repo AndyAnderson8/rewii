@@ -209,7 +209,7 @@ class HomebrewPane(Pane):
                 await self.details(i.display_name, (i.short_description + "\n\n" if i.short_description else "")
                                    + f"Version {i.version or '?'}" + (f" by {i.coder}" if i.coder else "")
                                    + f"\nFolder: {i.path.name}\n\n"
-                                   + ("A misplaced copy. The USB drive check can move it into place."
+                                   + ("A misplaced copy. The drive check can move it into place."
                                       if i.nested else "Not from the Open Shop Channel, so ReWii can't update it."))
             return
         inst = self.installed.get(a.slug)
@@ -301,7 +301,7 @@ class HomebrewPane(Pane):
             self.app.notify("Select installed apps", severity="warning")
             return
         if any(i.nested for i in targets):
-            self.app.notify("Misplaced copies are fixed in the USB drive section, not removed here",
+            self.app.notify("Misplaced copies are fixed in the Drive section, not removed here",
                             severity="warning")
             return
         kit = {x.slug: x for x in osc.starter_kit("essential")}
@@ -313,7 +313,7 @@ class HomebrewPane(Pane):
             it = "it" if len(core) == 1 else "them"
             ok = await self.confirm(
                 "Uninstall a core app?",
-                f"{'This is a core app' if len(core) == 1 else 'These are core apps'}: every ReWii USB drive "
+                f"{'This is a core app' if len(core) == 1 else 'These are core apps'}: every ReWii drive "
                 f"is set up with {it}, and the drive may not work as intended without {it}.\n\n{lines}"
                 f"\n\nThe drive check will list {it} as missing."
                 + (f"\n\nAlso uninstalls: {', '.join(others)}" if others else ""),
