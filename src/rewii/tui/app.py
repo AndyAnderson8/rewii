@@ -339,8 +339,7 @@ def setup_logging() -> Path:
 def _brand_window() -> None:
     """Name the terminal window "ReWii", and on Windows give the console window ReWii's
     icon. (Windows Terminal keeps its own icon for the tab and taskbar - an app inside it
-    can't change that; the classic console window does take it, which is why a
-    double-clicked ReWii moves itself there - see ``winconsole``.)"""
+    can't change that; the classic console window does take it.)"""
     import sys
     try:
         if sys.stdout.isatty():
@@ -358,9 +357,6 @@ def _brand_window() -> None:
 
 
 def run(drive: Path | None = None) -> None:
-    from .winconsole import move_to_own_window
-    if move_to_own_window():          # Windows: re-opened in a window that can show ReWii's icon
-        return
     setup_logging()
     _brand_window()
     glyphs.adapt_textual()             # the classic Windows console: only symbols its font has
