@@ -285,7 +285,7 @@ async def test_setup_asks_the_console_then_installs_the_ticked_apps(tmp_path, mo
         calls.append((platform, list(which)))
         return osc.StarterKitReport(installed=list(which))
     monkeypatch.setattr(osc, "install_starter_kit", fake_kit)
-    monkeypatch.setattr(online, "set_loader_private_server", lambda *a, **k: None)
+    monkeypatch.setattr(online, "apply_loader_defaults", lambda *a, **k: None)
     app = make_app(tmp_path)
     async with app.run_test(size=SIZE) as pilot:
         app.action_section("drive")
@@ -1003,7 +1003,7 @@ async def test_added_games_are_checked_for_damage_and_flagged(tmp_path, monkeypa
         pane.query_one("#add", Button).press()
         (await dialog(pilot, Wd.PickPath)).dismiss([iso])
         msg = await dialog(pilot, Wd.Message)
-        assert "DAMAGED" in msg.body and "3 damaged clusters" in msg.body
+        assert "damaged" in msg.body and "3 damaged clusters" in msg.body
         msg.query_one("#ok", Button).press()
         await until(pilot, lambda: len(items(pane.table)) == 1, "the game in the list")
         await until(pilot, lambda: "damaged" in pane._status(next(iter(pane.rows.values()))), "the flag")
@@ -1507,9 +1507,9 @@ async def test_a_group_heading_ticks_everything_under_it(tmp_path):
         await settle(pilot)
         one, two = [k for k in t.row_keys() if t.is_heading(k)]
         t.toggle(one)
-        assert t.selected_keys() == ["a", "b"] and t.get_row(one)[0] == Wd.CHECKED
+        assert t.selected_keys() == ["a", "b"] and t.get_row(one)[0].plain == Wd.CHECKED
         t.toggle("a")                                     # one item off: the group box clears
-        assert t.get_row(one)[0] == Wd.UNCHECKED and t.selected_keys() == ["b"]
+        assert t.get_row(one)[0].plain == Wd.UNCHECKED and t.selected_keys() == ["b"]
         t.toggle(one)
         assert t.selected_keys() == ["a", "b"]
         t.toggle(one)

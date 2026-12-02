@@ -259,9 +259,7 @@ def fetch_covers(layout: DriveLayout, game_ids: Iterable[str],
     report = CoverReport({g: {} for g in ids})
     jobs = [(g, k) for g in ids for k in kinds_l]
     rep = Reporter(progress, cancel, total=len(jobs), message="Downloading covers", unit=UNIT_STEPS)
-    rep.set_total(len(jobs))
     write_lock = threading.Lock()
-    tok = cancel
     missing = MissingCovers.load()
     offline: list[str] = []             # the "can't connect" message, once a download hit it
 
@@ -282,7 +280,7 @@ def fetch_covers(layout: DriveLayout, game_ids: Iterable[str],
             return ERROR, offline[0]    # no connection: don't wait for a timeout per cover
         else:
             try:
-                data, _region = download_cover(gid, kind, lang, tok)
+                data, _region = download_cover(gid, kind, lang, cancel)
             except net.NetError as e:
                 if isinstance(e, net.Unreachable):
                     offline.append(str(e))

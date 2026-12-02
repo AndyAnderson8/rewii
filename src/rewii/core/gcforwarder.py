@@ -28,7 +28,7 @@ from . import lz77 as fast_lz77
 from .disc import open_disc, parse_fst, parse_header
 from .disc import DiscError
 from .layout import DriveLayout
-from .forwarder import ChannelInfo, ForwarderError, add_argv, asset, build_wad, default_channel_id, save_channel
+from .forwarder import DISC2_MESSAGE, ChannelInfo, ForwarderError, add_argv, asset, build_wad, default_channel_id, save_channel
 
 NIN_MAGIC = 0x01070CF6
 NIN_CFG_VERSION = 0x0B                  # Nintendont v6.509+
@@ -84,8 +84,8 @@ def get_nintendont_dol(layout: DriveLayout | Path | None = None, allow_download:
         v = nintendont_version(dol)
         if v and v >= NIN_MIN_VERSION:
             return dol
-    raise NintendontMissing("Need Nintendont v6.509 or newer: connect to the internet once, or install "
-                            "Nintendont on the drive from the Homebrew section")
+    raise NintendontMissing("ReWii needs Nintendont v6.509 or newer. Connect to the internet once, or "
+                            "install Nintendont on the drive from the Homebrew section.")
 
 
 def build_nin_cfg(game_path: str, game_id: str, base: bytes | None = None,
@@ -399,7 +399,7 @@ def make_gc_channel(game_path: Path, layout: DriveLayout | Path, out_dir: Path, 
     except ValueError as e:
         raise ForwarderError("the game must be on the Wii's USB drive (put it there first)") from e
     if disc_no:
-        raise ForwarderError("make the channel for disc 1 (Nintendont switches to disc 2 by itself)")
+        raise ForwarderError(DISC2_MESSAGE)
     title = title or disc_title
     gb = read_gc_banner(game_path)
     if not publisher and gb:

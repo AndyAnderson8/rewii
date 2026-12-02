@@ -58,7 +58,6 @@ FAILED: Any = _Failed()
 T = TypeVar("T")
 
 #: What a list says in place of its summary while no drive is chosen.
-NO_DRIVE = "No drive selected. Choose one in the Drive section."
 
 
 def action(group: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
@@ -190,14 +189,12 @@ class Pane(Vertical):
 
     def focus_main(self) -> None:
         """Put the keyboard in the pane (its first table, else its first control), so
-        the pane's shortcuts work right after switching to it."""
-        for table in self.query(DataTable):
-            table.focus()
-            return
-        for w in self.query("*"):
-            if w.focusable and not w.disabled:
-                w.focus()
-                return
+        the pane's shortcuts work right after switching to it. Only what is shown counts:
+        with no drive chosen, that is the "Choose drive" button, not the hidden list."""
+        shown = [w for w in self.screen.focus_chain if self in w.ancestors]
+        target = next((w for w in shown if isinstance(w, DataTable)), shown[0] if shown else None)
+        if target is not None:
+            target.focus()
 
     def need_drive(self) -> Optional[DriveLayout]:
         """The drive in use, or None after telling the user to choose one."""
@@ -323,15 +320,11 @@ class Pane(Vertical):
     async def ensure_console(self, why: str) -> bool:
         """Make sure the console type is known, asking (and saving) it if not.
         False when the user cancelled."""
-        from ..core.console import CONSOLE_CHOICE_LABELS, CONSOLE_TYPES
+        from ..core.console import CONSOLE_CHOICE_LABELS, CONSOLE_HINTS, CONSOLE_TYPES
         if self.settings.console_type in CONSOLE_TYPES:
             return True
-        hints = {"wii": "The usual Wii, white or black, with or without GameCube ports.",
-                 "family": "The sideways-standing Wii without GameCube ports (2011).",
-                 "mini": "The small red Wii with no internet or SD slot.",
-                 "vwii": "The Wii mode inside a Wii U."}
         ct = await self.options("Which console?", why + "\n\nYou can change this later in Settings.",
-                                [(c, CONSOLE_CHOICE_LABELS[c], hints.get(c, "")) for c in CONSOLE_TYPES])
+                                [(c, CONSOLE_CHOICE_LABELS[c], CONSOLE_HINTS[c].capitalize() + ".") for c in CONSOLE_TYPES])
         if ct is None:
             return False
         self.settings.console_type = ct
@@ -365,9 +358,11 @@ class Pane(Vertical):
         return res
 
     async def job(self, title: str, fn: Callable[[Any, Any], Any], cancellable: bool = True,
-                  quiet: bool = False) -> Any:
+                  quiet: bool = False, history: bool = True) -> Any:
         """Run ``fn(progress, cancel)`` in a thread, with its progress in the bar at the
         bottom of the window (the rest of the app stays usable). One job at a time.
+        ``history=False`` for jobs that don't change the drive in use (they aren't written
+        to its history.log).
 
         Returns its result (which may be None), or :data:`FAILED` if it raised or
         was cancelled - the user has been told by then.
@@ -385,7 +380,7 @@ class Pane(Vertical):
             "cancelled" if isinstance(res, Cancelled) else "done")
         log.info("job %s: %s", outcome, title)
         lay = self.rapp.drive_layout
-        if lay is not None:                     # the drive's own record of what was done to it
+        if lay is not None and history:         # the drive's own record of what was done to it
             await asyncio.to_thread(lay.note_history, f"{title}: {outcome}")
         if not self.is_attached:
             # the app closed while the job ran: stop the action quietly instead of carrying on

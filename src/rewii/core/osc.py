@@ -576,9 +576,12 @@ def match_app(inst: InstalledApp, apps: Iterable[App]) -> Optional[App]:
 def _same_version(installed: str, latest: str) -> bool:
     """Do the app's own version (its meta.xml) and the shop's name the same release? The
     two are often written differently ("r1283" / "4.0 r1283", "v2.3" / "2.3"), so one
-    contained in the other counts as the same."""
+    contained in the other as a whole word counts as the same ("1.2" is not "1.21")."""
     a, b = _norm_version(installed), _norm_version(latest)
-    return bool(a and b) and (a == b or a in b or b in a)
+    if not (a and b):
+        return False
+    short, long_ = sorted((a, b), key=len)
+    return re.search(rf"(?<![0-9a-z.]){re.escape(short)}(?![0-9a-z.])", long_) is not None
 
 
 def update_available(installed: Iterable[InstalledApp], apps: Iterable[App]
@@ -634,15 +637,15 @@ STARTER_KIT: tuple[StarterItem, ...] = (
     StarterItem("usbloader_gx", True, "Game loader (Wii + GameCube via Nintendont)",
                 name="USB Loader GX", required=True,
                 without="The Wii has no game list any more: games only start from channels you made."),
-    StarterItem("Nintendont", True, "Plays GameCube games from USB", required=True,
+    StarterItem("Nintendont", True, "Plays GameCube games", required=True,
                 without="GameCube games no longer start from USB Loader GX."),
-    StarterItem("yawmME", True, "Installs WADs/channels from the wad/ folder", name="YAWMME",
+    StarterItem("yawmME", True, "Installs channels (WADs) from the drive's wad/ folder", name="YAWMME",
                 without="Channels and WADs in the drive's wad/ folder can't be installed on the Wii."),
-    StarterItem("SaveGame_Manager_GX", True, "Backs up and restores Wii saves on USB",
+    StarterItem("SaveGame_Manager_GX", True, "Backs up and restores Wii saves",
                 name="SaveGame Manager GX",
                 without="Saves can't be copied between the Wii and the drive, so Saves gets nothing new."),
     StarterItem("wiixplorer", False, "File manager on the Wii", name="WiiXplorer"),
-    StarterItem("CleanRip", False, "Dumps your own Wii/GameCube discs to USB"),
+    StarterItem("CleanRip", False, "Copies your own Wii and GameCube discs to the drive"),
     StarterItem("sntp", False, "Sets the Wii clock from the internet"),
     StarterItem("WiiLink-WFC-Patcher", False, "Patches WiiWare/channels for WiiLink WFC"),
     StarterItem("Mail-Patcher", False, "WiiLink Wii Mail setup"),
@@ -685,7 +688,7 @@ class StarterKitReport:
 
 def kit_lines(rep: StarterKitReport) -> tuple[list[str], bool]:
     """Plain-language lines for an ``osc.StarterKitReport`` and whether anything went wrong."""
-    failed = dict(rep.failed)
+    failed = rep.failed
     lines = []
     if rep.installed:
         lines.append("Installed: " + ", ".join(rep.installed))

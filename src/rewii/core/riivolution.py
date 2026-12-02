@@ -30,12 +30,13 @@ import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Callable, Optional, Sequence
+from collections.abc import Callable, Sequence
+from typing import Optional
 
 from . import archive, fileops
 from .errors import ReWiiError
 from .fileops import copy_atomic, same_content
-from .layout import BOOTMII_DIR, REWII_DIR, RIIVOLUTION_DIR, WAD_DIR, DriveLayout, safe_name
+from .layout import BOOTMII_DIR, GAME_DIR_NAMES, REWII_DIR, RIIVOLUTION_DIR, WAD_DIR, DriveLayout, safe_name
 from .progress import CancelToken, ProgressFn, Reporter
 
 RECORD = "riivolution.json"
@@ -585,6 +586,23 @@ def list_installed_mods(layout: DriveLayout | Path) -> list[InstalledMod]:
     return out
 
 
+#: Drive folders holding the user's games and saves: a mod never puts files there
+NEVER_MOD_TOPS = frozenset({*GAME_DIR_NAMES, "savegames", "saves"})
+
+
+def _mod_could_own(rel: str) -> bool:
+    """Could a mod's install have written ``rel``? (Not into a protected folder, a game
+    folder or a save folder.)"""
+    parts = PurePosixPath(rel).parts
+    if not parts or parts[0].lower() in NEVER_MOD_TOPS:
+        return False
+    try:
+        _refuse_protected(parts)
+    except ModError:
+        return False
+    return True
+
+
 def _delete_recorded(drive_root: Path, rec: dict, name: str, paths: list[str]) -> list[str]:
     """Delete ``paths`` (recorded for the mod ``name``) unless another mod uses them too,
     then prune the folders that became empty. Returns the removed paths."""
@@ -596,8 +614,11 @@ def _delete_recorded(drive_root: Path, rec: dict, name: str, paths: list[str]) -
     for rel in paths:
         if rel.casefold() in others:
             continue
-        # the record lives on the drive, so it is untrusted: only ever delete
-        # plain relative paths that stay inside the drive
+        # the record lives on the drive, so it is untrusted: only ever delete plain
+        # relative paths that stay inside the drive, and never anything a mod can't
+        # have put there (games, saves, ReWii's and BootMii's files)
+        if not _mod_could_own(rel):
+            continue
         p = _inside_drive(drive_root, rel)
         if p is not None and p.is_file():
             p.unlink()

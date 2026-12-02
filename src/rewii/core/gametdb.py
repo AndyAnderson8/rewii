@@ -9,12 +9,10 @@ cache directory. Everything works offline once a cache exists; without one,
 from __future__ import annotations
 
 import json
-import unicodedata
 import zipfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import IO, Optional
-from collections.abc import Iterable
 from xml.etree import ElementTree as ET
 
 from . import config, net
@@ -192,11 +190,6 @@ def parse_wiitdb_zip(path: Path, lang: str = "EN") -> dict[str, GameInfo]:
 
 
 # --------------------------------------------------------------------------- database
-def _fold(s: str) -> str:
-    s = unicodedata.normalize("NFKD", s)
-    return "".join(c for c in s if not unicodedata.combining(c)).casefold()
-
-
 @dataclass
 class TitleDB:
     """In-memory title database. Build with :meth:`load`."""
@@ -253,7 +246,6 @@ class TitleDB:
                 pass
         return db if db is not None else cls(lang=lang)
 
-
     @classmethod
     def _read_index(cls, path: Path, lang: str) -> Optional[TitleDB]:
         try:
@@ -281,9 +273,6 @@ class TitleDB:
     def __len__(self) -> int:
         return len(self.games)
 
-    def __contains__(self, game_id: object) -> bool:
-        return isinstance(game_id, str) and self.get(game_id) is not None
-
     def get(self, game_id: str) -> Optional[GameInfo]:
         """Look up an ID6 (disc) or ID4 (channel/WiiWare); falls back from ID6 to ID4."""
         gid = (game_id or "").strip().upper()
@@ -291,39 +280,3 @@ class TitleDB:
         if g is None and len(gid) > 4:
             g = self.games.get(gid[:4])
         return g
-
-    def title(self, game_id: str, fallback: str = "") -> str:
-        """Title for ``game_id`` or ``fallback`` (default: the ID itself) when unknown."""
-        g = self.get(game_id)
-        if g is not None:
-            return g.title
-        return fallback or game_id
-
-    def search(self, text: str, limit: int = 50, types: Optional[Iterable[str]] = None
-               ) -> list[GameInfo]:
-        """Case/accent-insensitive search on ID and title; every word must match.
-
-        Results: exact ID, then title prefix, then other matches, alphabetically.
-        """
-        q = _fold(text.strip())
-        if not q:
-            return []
-        words = q.split()
-        want = set(types) if types else None
-        ranked: list[tuple[int, str, GameInfo]] = []
-        qid = q.upper()
-        for gid, g in self.games.items():
-            if want is not None and g.type not in want:
-                continue
-            ft = _fold(g.title)
-            if gid == qid:
-                rank = 0
-            elif gid.startswith(qid) and len(words) == 1:
-                rank = 1
-            elif all(w in ft for w in words):
-                rank = 2 if ft.startswith(q) else 3
-            else:
-                continue
-            ranked.append((rank, ft, g))
-        ranked.sort(key=lambda t: (t[0], t[1], t[2].id))
-        return [g for _, _, g in ranked[:limit]]

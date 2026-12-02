@@ -25,7 +25,7 @@ import re
 import shutil
 import struct
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
@@ -361,7 +361,6 @@ def _gc_time(secs: int) -> Optional[datetime]:
     if secs in (0, 0xFFFFFFFF):
         return None
     try:
-        from datetime import timedelta
         return GC_EPOCH + timedelta(seconds=secs)
     except OverflowError:
         return None
@@ -610,8 +609,6 @@ def classify_save(path: Path, app: str = "") -> Optional[DriveSave]:
 def _classify_extracted(path: Path, app: str) -> Optional[DriveSave]:
     """SaveGame Manager GX extracted folder: ``<16 hex tid>/banner.bin`` + files."""
     banner_p = path / "banner.bin"
-    if not (_HEX16.match(path.name) or banner_p.is_file()):
-        return None
     if not banner_p.is_file():
         return None
     try:
@@ -667,7 +664,7 @@ def discover_saves(layout: DriveLayout | Path, progress: ProgressFn | None = Non
                 for q in children(p):
                     if q.is_file() and q.suffix.lower() == ".bin":
                         add(q, APP_SGM)
-        elif p.suffix.lower() in (".bin",):
+        elif p.suffix.lower() == ".bin":
             add(p, APP_SGM)
     # saves/: Nintendont .raw cards, GCI, and legacy SaveGame Manager <Game>.bin
     for p in children(lay.nintendont_saves):

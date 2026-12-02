@@ -66,7 +66,8 @@ def _say(e: BaseException, drive: Any = None) -> str:
     if isinstance(e, FileNotFoundError) and e.filename and (root is None or Path(root).is_dir()):
         return f"{e.filename}: no such file or folder"
     if isinstance(e, PermissionError) and e.filename:
-        return f"{e.filename}: permission denied (a drive read directly needs admin rights)"
+        raw = str(e.filename).startswith(("\\\\.\\", "/dev/"))       # a disk read directly
+        return f"{e.filename}: permission denied" + (" (reading a disk directly needs admin rights)" if raw else "")
     return explain_os_error(e, root)
 
 
@@ -115,7 +116,7 @@ def cmd_info(a: Any) -> int:
     rc = 0
     for p in a.files:
         try:
-            i = disc_info(p)
+            i = disc_info(user_path(p))
             print(f"{p}: {i.title} [{i.game_id}] {i.platform} disc {i.disc_number + 1} {i.region} {i.fmt}")
         except NeedsConversion as e:
             print(f"{p}: {e}")
@@ -145,7 +146,7 @@ def cmd_games_add(a: Any) -> int:
     rc = 0
     for p in a.files:
         try:
-            g = G.install_game(lay, Path(p), scrub=s.scrub_games, lookup=look, progress=bar)
+            g = G.install_game(lay, user_path(p), scrub=s.scrub_games, lookup=look, progress=bar)
             bar.done()
             print(f"added {g.title} [{g.game_id}] -> {g.path}")
         except Exception as e:  # noqa: BLE001
@@ -195,7 +196,7 @@ def cmd_verify(a: Any) -> int:
     bar = _Bar()
     rc = 0
     for p in a.files:
-        r = verify_game(Path(p), bar)
+        r = verify_game(user_path(p), bar)
         bar.done()
         print(f"{'OK ' if r.ok else 'BAD'} {p}: {r.message}")
         if not r.ok:
@@ -219,14 +220,14 @@ def cmd_channel(a: Any) -> int:
         raise CliError("say where to put the channels: --drive (its wad/ folder) or --out FOLDER")
     info_db = _title_db(s)
     rc = 0
+    from .core.disc import disc_info
     for p in a.files:
         try:
-            from .core.disc import disc_info
-            gid = disc_info(p).game_id
+            gid = disc_info(user_path(p)).game_id
             info = info_db.get(gid) if info_db else None
             # written under a temp name, checked, synced and then renamed, so a full or
             # unplugged drive never leaves a cut-off WAD (or loses the old one)
-            ci = build_channel(Path(p), s, layout=drive, out_dir=out, title=info.title if info else None,
+            ci = build_channel(user_path(p), s, layout=drive, out_dir=out, title=info.title if info else None,
                                info=info, fat=not a.wbfs_partition)
             print(f"{ci.path}  ({ci.channel_id}, {ci.style})")
         except Exception as e:  # noqa: BLE001
@@ -270,7 +271,7 @@ def cmd_normalize(a: Any) -> int:
 def cmd_migrate(a: Any) -> int:
     from .core.games import migrate_wbfs_partition
     from .core.wbfs import WbfsPartition, find_wbfs_partition
-    src = Path(a.source)
+    src = user_path(a.source)
     lay = drive_at(a.drive) if a.drive else None
     out = user_path(a.out) if a.out else None
     off = find_wbfs_partition(src)
@@ -357,7 +358,7 @@ def cmd_health(a: Any) -> int:
 
 
 def cmd_setup(a: Any) -> int:
-    """Make the ReWii folders and install the essential apps (what "Set up" does in the app)."""
+    """Make the ReWii folders and install the essential apps (what Drive → Use drive sets up in the app)."""
     from .core import osc, setup
     lay = _drive(a)
     s = Settings.load()
@@ -367,12 +368,21 @@ def cmd_setup(a: Any) -> int:
     elif not s.console_type:
         raise CliError("which console is this drive for? Add --console "
                        + "|".join(CONSOLE_TYPES) + " (remembered for next time)")
-    which = "all" if a.all else (a.apps.split(",") if a.apps else "essential")
+    which: Any = "essential"
+    if a.all:
+        which = "all"
+    elif a.apps:
+        which = [x.strip() for x in a.apps.split(",") if x.strip()]
+        known = {i.slug.lower() for i in osc.STARTER_KIT}
+        unknown = [x for x in which if x.lower() not in known]
+        if unknown:
+            raise CliError(f"not in ReWii's app list: {', '.join(unknown)}. Choose from: "
+                           + ", ".join(i.slug for i in osc.STARTER_KIT), 2)
     apps = osc.starter_kit(which)
     if not a.yes:
         print(f"This creates the ReWii folders on {lay.root} and installs:")
         for item in apps:
-            print(f"  {item.slug} - {item.why}")
+            print(f"  {item.slug}: {item.why}")
         raise CliError("add -y to go ahead")
     bar = _Bar()
     try:
@@ -480,7 +490,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="the console the drive is for (needed once; picks the apps that run on it)")
     kit = p.add_mutually_exclusive_group()
     kit.add_argument("--all", action="store_true", help="install the optional apps too")
-    kit.add_argument("--apps", metavar="SLUG,…", help="install exactly these apps (Open Shop Channel names)")
+    kit.add_argument("--apps", metavar="SLUG,…", help="install exactly these apps from ReWii's list (e.g., wiixplorer,CleanRip)")
     p.set_defaults(fn=cmd_setup)
     from .core.fat32 import DEFAULT_CLUSTER, DEFAULT_LABEL
     p = sub.add_parser("format-drive", help="erase and format a drive FAT32 (needs admin)")

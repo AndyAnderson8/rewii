@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import os
 import re
-import string
 import sys
 import threading
 import traceback
@@ -21,6 +20,7 @@ from textual.app import ComposeResult
 from textual.await_complete import AwaitComplete
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.content import Content
 from textual.message import Message as TMessage
 from textual.screen import ModalScreen
 from textual.widgets import (Button, DataTable, Input, Label, ProgressBar,
@@ -43,6 +43,12 @@ def cursor_key(table: DataTable) -> Optional[str]:
 
 
 CHECKED, UNCHECKED = f"[{glyphs.CHECK}]", "[ ]"
+
+
+def title(text: str, note: str = "") -> Content:
+    """A dialog's bold title (and a dim note after it), as plain text: a game or file name
+    like "Zelda [USA]" would lose its brackets as markup."""
+    return Content.assemble((text, "bold"), *(("  ", (note, "dim")) if note else ()))
 
 
 #: How a group heading in a list looks: bold and a quiet grey, so "Wii games" reads as a
@@ -104,7 +110,7 @@ class MarkTable(DataTable):
         # two spare characters in every header: the sort arrow always has room to show
         padded = [f"{label}  " for label in labels]
         if checkboxes:
-            keys = self.add_columns(UNCHECKED, *padded)
+            keys = self.add_columns(Text(UNCHECKED), *padded)
             self._mark_col = keys[0]
             keys = keys[1:]
         else:
@@ -197,12 +203,14 @@ class MarkTable(DataTable):
         self.clear()
         for key, cells in self._ordered():
             heading = self.is_heading(key)
+            # plain text, never markup: a name like "Zelda [USA]" or a "[x]" box must show as it is
+            cells = [Text(c) if isinstance(c, str) else c for c in cells]
             if self._mark_col is None:
                 self.add_row(*cells, key=key)
             else:
                 box = (self._group_box(key) if heading else "" if key in self.boxless or self.is_gap(key)
                        else CHECKED if key in self.marked else UNCHECKED)
-                self.add_row(box, *cells, key=key)
+                self.add_row(Text(box), *cells, key=key)
         shown = self.row_keys()
         if shown:
             row = shown.index(keep) if keep in shown else min(keep_row, len(shown) - 1)
@@ -224,7 +232,7 @@ class MarkTable(DataTable):
         if self._mark_col is not None:
             for h in self._members:
                 if h in self.rows:
-                    self.update_cell(h, self._mark_col, self._group_box(h))
+                    self.update_cell(h, self._mark_col, Text(self._group_box(h)))
         if self._mark_col is not None and self._mark_col in self.columns:
             self.columns[self._mark_col].label = Text(CHECKED if all_on else UNCHECKED)
             self.refresh()
@@ -236,7 +244,7 @@ class MarkTable(DataTable):
         shown = self._items()
         self.marked = {k for k in keys if k in shown}
         for k in shown:
-            self.update_cell(k, self._mark_col, CHECKED if k in self.marked else UNCHECKED)
+            self.update_cell(k, self._mark_col, Text(CHECKED if k in self.marked else UNCHECKED))
         self._marks_changed()
 
     def clear_marks(self) -> None:
@@ -244,17 +252,17 @@ class MarkTable(DataTable):
 
     def toggle(self, key: str) -> None:
         """Tick or untick a row; a group heading ticks (or unticks) everything under it."""
-        if self._mark_col is None or key in self.boxless:
+        if self._mark_col is None or key in self.boxless or self.is_gap(key):
             return
         if self.is_heading(key):
             keys = [k for k in self._members.get(key, []) if k not in self.boxless]
             on = self._group_box(key) != CHECKED
             self.marked = (self.marked | set(keys)) if on else (self.marked - set(keys))
             for k in keys:
-                self.update_cell(k, self._mark_col, CHECKED if on else UNCHECKED)
+                self.update_cell(k, self._mark_col, Text(CHECKED if on else UNCHECKED))
         else:
             self.marked.symmetric_difference_update({key})
-            self.update_cell(key, self._mark_col, CHECKED if key in self.marked else UNCHECKED)
+            self.update_cell(key, self._mark_col, Text(CHECKED if key in self.marked else UNCHECKED))
         self._marks_changed()
 
     def _render_line_in_row(self, row_key: Any, line_no: int, base_style: Style,
@@ -285,6 +293,22 @@ class MarkTable(DataTable):
 
     def action_cursor_up(self) -> None:
         super().action_cursor_up()
+        self._off_heading(-1)
+
+    def action_page_down(self) -> None:
+        super().action_page_down()
+        self._off_heading(1)
+
+    def action_page_up(self) -> None:
+        super().action_page_up()
+        self._off_heading(-1)
+
+    def action_scroll_top(self) -> None:
+        super().action_scroll_top()
+        self._off_heading(1)                       # the first item, not the first heading
+
+    def action_scroll_bottom(self) -> None:
+        super().action_scroll_bottom()
         self._off_heading(-1)
 
     def action_toggle_mark(self) -> None:
@@ -417,7 +441,7 @@ class Confirm(Dialog[bool]):
 
     def compose(self) -> ComposeResult:
         with Vertical():
-            yield Label(f"[b]{self.t}[/b]")
+            yield Label(title(self.t))
             with VerticalScroll():
                 yield Static(self.body, id="body", markup=False)
             if self.ttc:
@@ -455,7 +479,7 @@ class Choice(Dialog[str]):
 
     def compose(self) -> ComposeResult:
         with Vertical():
-            yield Label(f"[b]{self.t}[/b]")
+            yield Label(title(self.t))
             with VerticalScroll():
                 yield Static(self.body, id="body", markup=False)
             with Horizontal():
@@ -489,7 +513,7 @@ class Options(Dialog[str]):
 
     def compose(self) -> ComposeResult:
         with Vertical():
-            yield Label(f"[b]{self.t}[/b]")
+            yield Label(title(self.t))
             if self.body:
                 yield Static(self.body, id="body", markup=False)
             for i, (_key, text, why) in enumerate(self.options):
@@ -547,7 +571,7 @@ class Details(Dialog[str]):
 
     def compose(self) -> ComposeResult:
         with Vertical():
-            yield Label(f"[b]{self.t}[/b]", markup=True)
+            yield Label(title(self.t))
             with VerticalScroll():
                 yield Static(self.body, markup=False)
             with Horizontal():
@@ -591,7 +615,7 @@ class Checklist(Dialog[list[str]]):
 
     def compose(self) -> ComposeResult:
         with Vertical():
-            yield Label(f"[b]{self.t}[/b]  [dim]Check the boxes; the top box selects all.[/dim]")
+            yield Label(title(self.t, "Check the boxes; the top box selects all."))
             if self.body:
                 yield Static(self.body, id="body", markup=False)
             yield MarkTable(id="list")
@@ -638,7 +662,7 @@ class Message(Dialog[None]):
 
     def compose(self) -> ComposeResult:
         with Vertical():
-            yield Label(f"[b]{self.t}[/b]")
+            yield Label(title(self.t))
             with VerticalScroll():
                 yield Static(self.body, markup=False)
             with Horizontal():
@@ -760,7 +784,7 @@ class JobBar(Horizontal):
         """Ask the job to stop (it does after its current step)."""
         if self.token is not None:
             self.token.cancel()
-        self.query_one("#jmsg", Static).update("Stopping after the current step. What's finished is kept")
+        self.query_one("#jmsg", Static).update("Stopping after the current step. What's finished is kept.")
         b = self.query_one("#jcancel", Button)
         b.label, b.disabled = "Cancelling…", True
 
@@ -776,7 +800,8 @@ class JobFailed:
 
 def _roots() -> list[Path]:
     if sys.platform == "win32":
-        return [Path(f"{d}:\\") for d in string.ascii_uppercase if os.path.exists(f"{d}:\\")]
+        # the OS's own list: probing A: to Z: can hang on an offline network drive
+        return [Path(d) for d in os.listdrives()]  # type: ignore[attr-defined]  # Windows only
     roots: list[Path] = [Path.home(), Path("/")]
     for base in ("/media", "/run/media", "/mnt", "/Volumes"):
         b = Path(base)
@@ -857,7 +882,7 @@ class PickPath(Dialog[list[Path]]):
             hint = "Click the file you want. Click a folder to open it."
         self._root_paths = _roots()[:8]
         with Vertical():
-            yield Static(f"[b]{self.t}[/b]\n[dim]{hint} You can also type or paste a path.[/dim]")
+            yield Static(title(self.t, f"\n{hint} You can also type or paste a path."))
             with Horizontal(id="where"):
                 yield Button("↑ Up", id="up")
                 for i, r in enumerate(self._root_paths):
@@ -1045,8 +1070,8 @@ class CheatPicker(Dialog[tuple[list[int], dict[int, dict[str, str]]]]):
 
     def compose(self) -> ComposeResult:
         with Vertical():
-            yield Label(f"[b]Cheats: {self.t}[/b]  [dim]Check the cheats you want. Cheats marked {glyphs.EDIT} need a value.[/dim]",
-                        markup=True)
+            yield Label(title(f"Cheats: {self.t}",
+                              f"Check the cheats you want. Cheats marked {glyphs.EDIT} need a value."))
             yield MarkTable(id="list")
             yield Static("", id="info", markup=False)
             yield VerticalScroll(id="vals")

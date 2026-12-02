@@ -12,7 +12,7 @@ Loading screen styles (Settings.forwarder_style):
                   (``intro=0`` is passed to CFG through the DOL's argv area)
   * ``original`` - CFG's own start-up screen, untouched (what CRAP/WiiGSC channels show)
 
-Ported from Andy's make_wad.py (which replaced CRAP).
+Replaces CRAP / WiiGSC.
 """
 from __future__ import annotations
 
@@ -24,16 +24,20 @@ import struct
 import time
 from dataclasses import dataclass
 from importlib import resources
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import BinaryIO, Optional
 
 from .disc import DiscError, aes_cbc_decrypt, aes_cbc_encrypt, common_key, open_disc, parse_header, read_wii_file
 from .errors import ReWiiError
 from .fileops import align, part_path
-from .ids import BRACKETED_ID_BYTES_RE
+from .ids import id_in_brackets
 from .layout import safe_name
 
 STYLES = ("cover", "black", "original")
+
+#: Why ReWii refuses a channel (one wording everywhere: the Games list, channel building)
+BRICK_MESSAGE = "{} is known to brick the Wii Menu as a channel, so ReWii won't make one"
+DISC2_MESSAGE = "make the channel for disc 1 (Nintendont switches to disc 2 by itself)"
 
 # Games whose banners brick the Wii Menu when installed as a channel
 # (wii.hacks.guide/wiigsc). Matched on the first 3 characters of the game ID.
@@ -476,7 +480,7 @@ def make_channel(game_path: Path, out_dir: Path, *, style: str = "cover", fat: b
                 raise ForwarderError("Channels can only be made for Wii games")
             risk = brick_risk(gid)
             if risk:
-                raise BannerBrickRisk(f"{risk} is known to brick the Wii Menu as a channel, so ReWii won't make one")
+                raise BannerBrickRisk(BRICK_MESSAGE.format(risk))
             try:
                 banner = read_wii_file(d, "opening.bnr", MAX_BANNER_SIZE)
             except DiscError as e:
@@ -689,8 +693,9 @@ def _game_id_from_loader(dol: bytes) -> Optional[str]:
         raw = read_argv_raw(dol)               # GameCube channel: Nintendont autoboot config
         j = raw.find(NIN_CFG_MAGIC)
         if j >= 0:
-            m = BRACKETED_ID_BYTES_RE.search(raw[j + 20:j + 275])
-            return m.group(1).decode() if m else raw[j + 536:j + 540].decode("ascii", "replace")
+            # the game's path: ".../Title [GAMEID]/game.iso" (a "[Europe]" in the title isn't the ID)
+            path = raw[j + 20:j + 275].split(b"\0", 1)[0].decode("utf-8", "replace")
+            return id_in_brackets(PurePosixPath(path).parent.name)
         i = dol.find(b"CFGUSB")
         if i > 12 and dol[i - 12:i - 11] == b"#":
             return dol[i - 11:i - 5].decode("ascii")

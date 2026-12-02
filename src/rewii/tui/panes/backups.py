@@ -60,7 +60,7 @@ class BackupsPane(Pane):
                 found = []
             if found:
                 b = found[0]
-                text = (f"Last backup: {b.when} - {len(b.files)} files, "
+                text = (f"Last backup: {b.when}, {len(b.files)} files, "
                         f"{human_size(b.size)}{', with games' if b.include_games else ''}\nin {b.dir}")
         self.from_thread(self._show_last, text)
 

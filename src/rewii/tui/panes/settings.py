@@ -13,7 +13,6 @@ from ...core.console import CONSOLE_CHOICE_LABELS, REGION_CHOICE_LABELS
 from ... import __version__
 from ..base import FAILED, Pane, action
 
-CONSOLE_LABELS = CONSOLE_CHOICE_LABELS
 
 
 class SettingsPane(Pane):
@@ -52,7 +51,7 @@ class SettingsPane(Pane):
             yield Label("Your Wii", classes="group")
             with Horizontal(classes="row"):
                 yield Label("Console type")
-                yield Select([(CONSOLE_LABELS[c], c) for c in CONSOLE_TYPES],
+                yield Select([(CONSOLE_CHOICE_LABELS[c], c) for c in CONSOLE_TYPES],
                              value=s.console_type if s.console_type in CONSOLE_TYPES else Select.NULL,
                              prompt="Not set", compact=True, id="ctype")
                 yield Static("Picks the apps that work on it, and checks WADs against it.", classes="note")
@@ -118,7 +117,7 @@ class SettingsPane(Pane):
                                   "itself; then restart ReWii.", yes="Update now", no="Later"):
             return
         res = await self.job(f"Downloading ReWii {info.latest}",
-                             lambda p, c: update.install_update(info, p, c))
+                             lambda p, c: update.install_update(info, p, c), history=False)
         if res is not FAILED:
             await self.message("Updated", f"ReWii {info.latest} is installed. Quit and start ReWii again "
                                "to use it.")

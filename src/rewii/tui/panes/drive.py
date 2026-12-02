@@ -145,7 +145,6 @@ class DrivePane(Pane):
             rows.append((d.id, [d.mount_point or "-", Text.assemble(name, ("  in use", "bold green")) if d is cur
                                 else name, d.filesystem or "?", space]))
         t.fill(rows)
-        ds = [d for d in ds if d.id in seen]
         # keep the highlight on the same physical drive across rescans (never silently jump to row 0)
         keep = before or self._current_listed()
         want = keep.id if keep else None
@@ -153,10 +152,11 @@ class DrivePane(Pane):
         if want in ids:
             t.move_cursor(row=ids.index(want))
         lay = self.layout_
+        # a Text, not markup: a Windows root ("E:\\") would escape a closing tag
         self.query_one("#current", Label).update(
-            f"Drive in use: [b]{lay.root}[/b]" if lay else
-            "No drive in use yet. Plug in the Wii's USB drive, highlight it above and press Use drive"
-            + ("" if ds else " (none found yet: plug it in and it shows up by itself)") + ".")
+            Text.assemble("Drive in use: ", (str(lay.root), "bold")) if lay else
+            "No drive in use yet. Highlight the Wii's USB drive above and press Use drive." if rows else
+            "No drive in use yet. Plug in the Wii's USB drive; it shows up here by itself.")
         self._check_if_changed()
 
     @on(MarkTable.RowHighlighted, "#drives")
@@ -346,8 +346,9 @@ class DrivePane(Pane):
         return H.check(DriveLayout(Path(d.mount_point)), d)
 
     def _in_use(self, d: DR.Drive | None) -> bool:
-        lay = self.layout_
-        return d is not None and lay is not None and d.mount_point is not None and Path(d.mount_point) == lay.root
+        """Is ``d`` the drive in use? (The same test the list's "in use" mark uses.)"""
+        cur = self._current_listed()
+        return d is not None and cur is not None and cur.id == d.id
 
     def _fill_findings(self, fs: list[H.Finding]) -> None:
         self.findings = fs = sorted(fs, key=lambda f: Severity(f.severity).rank)
@@ -365,7 +366,7 @@ class DrivePane(Pane):
             self.query_one("#checked", Label).update("")
             return
         which = (d.display_name if d is not None else str(self.layout_.root if self.layout_ else ""))
-        which += " - the drive in use" if (d is None or self._in_use(d)) else " - not in use"
+        which += ", the drive in use" if (d is None or self._in_use(d)) else ", not in use"
         self.query_one("#checked", Label).update(
             Text.assemble(("Drive check for ", "bold"), (which, "bold"), ": ")
             + Text.from_markup(", ".join(parts) if parts else f"[green]{glyphs.OK} everything looks good.[/green]"))
@@ -494,8 +495,10 @@ class DrivePane(Pane):
                                   type_to_confirm=word):
             return
 
+        direct = plan.is_image or not plan.requires_admin or FM.is_admin()   # no helper needed
+
         def run(progress: Any, cancel: Any) -> Any:
-            if plan.is_image or not plan.requires_admin or FM.is_admin():
+            if direct:
                 if plan.is_image:
                     return FM.execute_plan(plan, d.id, progress, cancel)
                 # plan again from a fresh look at the drive (mounts may have changed since the scan)
@@ -510,13 +513,12 @@ class DrivePane(Pane):
                 raise FM.FormatFailed(why)
             return True
 
-        direct = plan.is_image or not plan.requires_admin or FM.is_admin()
         if not direct and FM.helper_needs_terminal():
             # no graphical password prompt (pkexec) on this system: sudo asks in the terminal,
             # so hand the terminal over to it instead of drawing the app on top of the prompt
             res = await self._format_in_terminal(d)
         else:
-            res = await self.job("Formatting", run, cancellable=direct)
+            res = await self.job("Formatting", run, cancellable=direct, history=False)   # maybe another drive
         if res is FAILED:
             return
         if not plan.is_image:
@@ -529,7 +531,7 @@ class DrivePane(Pane):
             await self._offer_setup()
             return
         await self.message("Formatted", "Done. If the drive doesn't show up, unplug it and plug it back in, "
-                           "then press Rescan and 'Use drive'.")
+                           "then press Rescan and Use drive.")
         self.reload()
 
     # ------------------------------------------------------------------ set up

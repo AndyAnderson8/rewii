@@ -15,7 +15,6 @@ DISC_ID_RE = re.compile(DISC_ID_PATTERN)
 _DISC_ID_BYTES_RE = re.compile(DISC_ID_PATTERN.encode("ascii"))
 #: ``[RMCE01]`` as in ReWii's / the loaders' folder names; group 1 is the ID.
 BRACKETED_ID_RE = re.compile(r"\[(" + DISC_ID_PATTERN + r")\]")
-BRACKETED_ID_BYTES_RE = re.compile(rb"\[(" + DISC_ID_PATTERN.encode("ascii") + rb")\]")
 #: First letters of GameCube disc IDs (G: games, D: demos/special discs, P: promo discs).
 GC_ID_PREFIXES = ("G", "D", "P")
 PLATFORM_WII, PLATFORM_GC = "wii", "gc"

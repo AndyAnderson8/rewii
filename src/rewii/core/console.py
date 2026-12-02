@@ -32,6 +32,9 @@ OSC_PLATFORM_OF = {PLATFORM_WII: "wii", PLATFORM_VWII: "vwii", PLATFORM_MINI: "w
 CONSOLE_LABELS = {"wii": "Wii", "vwii": "Wii U (vWii)", "mini": "Wii mini", "family": "Wii Family Edition"}
 #: console type -> name shown in the Settings choice (the plain Wii says "original" there)
 CONSOLE_CHOICE_LABELS = {**CONSOLE_LABELS, "wii": "Wii (original)"}
+#: How to tell the consoles apart, shown next to their names wherever the user picks one
+CONSOLE_HINTS = {"wii": "the usual one, white or black", "family": "stands sideways, no GameCube ports",
+                 "mini": "small and red, no SD card slot", "vwii": "the Wii mode of a Wii U"}
 #: A region as Wii Settings shows it: the letter after the version in its top-right corner (4.3U)
 REGION_CHOICE_LABELS = {"NTSC-U": "Americas (U)", "PAL": "Europe, Australia (E)", "NTSC-J": "Japan (J)",
                         "NTSC-K": "Korea (K)"}

@@ -371,3 +371,25 @@ def test_the_original_loading_screen_leaves_the_loader_as_it_is():
     assert dol[o:o + F._SPLASH_LEN] == stock[o:o + F._SPLASH_LEN]      # its own start-up picture
     assert b"intro=0" not in dol                                         # and its own intro
     assert dol != F.build_loader_dol("RSPE01", style="black")
+
+
+def test_audit_regressions(tmp_path, monkeypatch):
+    from pathlib import PureWindowsPath
+    from rewii.core import fileops
+    from rewii.core.osc import _same_version
+    # a version contained in another only counts as a whole word
+    assert not _same_version("1.2", "1.21") and not _same_version("1.0", "1.0.1")
+    assert _same_version("r1283", "4.0 r1283") and _same_version("v2.3", "2.3")
+    # free space of a vanished drive: an error, not an endless loop (a root's parent is itself)
+    gone = tmp_path / "unplugged"
+    monkeypatch.setattr(fileops, "Path", lambda p: PureWindowsPath("E:/") if str(p) == str(gone) else Path(p))
+    monkeypatch.setattr(PureWindowsPath, "exists", lambda self: False, raising=False)
+    with pytest.raises(FileNotFoundError):
+        fileops.free_space(gone)
+
+
+def test_a_gamecube_channel_names_its_game_by_the_id_not_a_bracketed_region(monkeypatch):
+    from rewii.core import forwarder as F, gcforwarder as GCF
+    cfg = GCF.build_nin_cfg("/games/Kirby [Europe] [GKYE01]/game.iso", "GKYE01")
+    monkeypatch.setattr(F, "read_argv_raw", lambda dol: b"usb:/apps/Nintendont/boot.dol\0" + cfg)
+    assert F._game_id_from_loader(b"") == "GKYE01"

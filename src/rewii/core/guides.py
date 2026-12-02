@@ -42,8 +42,8 @@ the guide's own steps (https://wii.hacks.guide/cios) before you start here.
 
 Then everything lives on **one USB drive**:
 
-1. **Drive → Use drive**: ReWii formats the drive if the Wii can't read it (that erases it!)
-   and installs the apps the Wii needs: USB Loader GX, Nintendont, YAWMME and SaveGame
+1. **Drive → Use drive**: if the Wii can't read the drive, ReWii offers to format it (that
+   erases it), then installs the apps the Wii needs: USB Loader GX, Nintendont, YAWMME and SaveGame
    Manager GX.
 2. **Games → Add games**: they go straight onto the drive, with their cover art.
 3. Optional: **Games → Create channels** so games show up on the Wii Menu.
@@ -55,7 +55,7 @@ Hard drives and SSDs are more reliable than flash sticks. 3.5" drives need their
         "install-wads", "Install channels and WADs (YAWMME)",
         "Put game channels, Virtual Console or WiiWare titles on the Wii Menu.",
         """\
-**On the computer:** Games → *Create channels* (for game channels) or *Add games…* with WAD files (Virtual
+**On the computer:** Games → *Create channels* (for game channels) or *Add games* with WAD files (Virtual
 Console, WiiWare). Both put the files in the drive's **wad/** folder. GameCube channels start
 the game in Nintendont; if a GameCube game is moved, the drive check offers to rebuild its channel.
 
@@ -75,7 +75,7 @@ To remove a channel, use the Wii's own Data Management, or YAWMME's *Uninstall*.
 1. Homebrew Channel → **USB Loader GX** (or its channel, if you installed one).
 2. Your games appear with covers. Pick one and press **A** to start.
 3. GameCube games run through **Nintendont** automatically; use a GameCube controller,
-   or a Classic Controller / supported USB pad.
+   or a Classic Controller or a supported USB gamepad.
 4. Cheats: choose them in ReWii's **Cheats** section, then in the game's settings in USB
    Loader GX turn on **Ocarina**.
 
@@ -111,7 +111,7 @@ For WiiConnect24 channels (e.g., Forecast, News and Check Mii Out), see https://
         "Make backups of Wii and GameCube discs you own.",
         """\
 1. Homebrew Channel → **CleanRip**. Choose **USB**, FAT32, and *chunk size: max*.
-2. Insert the disc, answer the questions, and let it dump (can take ~1 hour).
+2. Insert the disc, answer the questions, and let it dump (this can take about an hour).
 3. On the computer: Games → **Add games**, pick the *.part0.iso*. ReWii joins the parts and
    checks the dump.
 
@@ -131,7 +131,7 @@ GameCube discs can't be ripped on a Wii mini, Family Edition or Wii U.
     Guide(
         "credits", "Credits",
         "The projects ReWii is built on. Thank you!",
-        """ReWii uses these people's work. Each project is theirs, under its own licence
+        """ReWii uses these people's work. Each project is theirs, under its own license
 ([third-party notices](https://github.com/AndyAnderson8/rewii/blob/main/NOTICE.md)).
 
 **In the channels ReWii makes**

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Optional
 
 from textual import on, work
 from textual.app import App, ComposeResult
+from textual.notifications import SeverityLevel
 from textual.binding import Binding
 from textual.containers import Horizontal
 from textual.content import Content
@@ -118,6 +119,12 @@ class ReWiiApp(App):
     @property
     def job_bar(self) -> JobBar:
         return self.query_one("#jobbar", JobBar)
+
+    def notify(self, message: str, *, title: str = "", severity: SeverityLevel = "information",
+               timeout: float | None = None, markup: bool = False) -> None:
+        """Notifications are plain text unless asked otherwise: they carry file, game and
+        error text, whose brackets ("[USA]") or a Windows path ("E:\\") would be read as markup."""
+        super().notify(message, title=title, severity=severity, timeout=timeout, markup=markup)
 
     async def action_quit(self) -> None:
         if self.job_bar.busy:

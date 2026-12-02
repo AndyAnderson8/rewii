@@ -10,13 +10,9 @@ from textual.widgets import Button, Label, OptionList, RadioButton, RadioSet, St
 from textual.widgets.option_list import Option
 
 from ...core import drives as DR
-from ...core.console import CONSOLE_CHOICE_LABELS, CONSOLE_TYPES, REGION_CHOICE_LABELS, REGIONS
+from ...core.console import CONSOLE_CHOICE_LABELS, CONSOLE_HINTS, CONSOLE_TYPES, REGION_CHOICE_LABELS, REGIONS
 from ..widgets import Dialog, human_size
 
-HINTS = {"wii": "the usual one, white or black",
-         "family": "stands sideways, no GameCube ports",
-         "mini": "small and red, no SD card slot",
-         "vwii": "the Wii mode of a Wii U"}
 
 
 def drive_line(d: DR.Drive) -> str:
@@ -62,7 +58,7 @@ class Welcome(Dialog[tuple[str, str, Optional[DR.Drive]]]):
             yield Label("Select your console", classes="q")
             with RadioSet(id="console"):
                 for c in CONSOLE_TYPES:
-                    yield RadioButton(f"{CONSOLE_CHOICE_LABELS[c]}  [dim]{HINTS.get(c, '')}[/dim]",
+                    yield RadioButton(f"{CONSOLE_CHOICE_LABELS[c]}  [dim]{CONSOLE_HINTS.get(c, '')}[/dim]",
                                       value=c == self.console_type, id=f"ct-{c}")
             yield Label("Select your region", classes="q")
             yield Static("The letter after the version in Wii Settings (4.3U is U).", classes="hint")
@@ -79,7 +75,12 @@ class Welcome(Dialog[tuple[str, str, Optional[DR.Drive]]]):
     def on_mount(self) -> None:
         self.query_one("#drives", OptionList).display = False
         self._scan()
-        self.set_interval(3, self._scan)           # drives plugged in while it's open show up
+        self.set_interval(3, self._rescan)         # drives plugged in while it's open show up
+
+    def _rescan(self) -> None:
+        # not while the last scan is still going: on Windows one can take several seconds
+        if not any(w.group == "welcome-scan" and not w.is_finished for w in self.workers):
+            self._scan()
         self.query_one("#console", RadioSet).focus()
 
     @work(thread=True, exclusive=True, group="welcome-scan")

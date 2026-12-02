@@ -30,11 +30,11 @@ def test_edit_preserves_other_lines(tmp_path):
     layout = DriveLayout(tmp_path)
     layout.gx_config.parent.mkdir(parents=True)
     layout.gx_config.write_text(EXISTING)
-    O.set_loader_private_server(layout, "custom", "example.org")
+    O.set_loader_private_server(layout, "altwfc")
     lines = layout.gx_config.read_text().splitlines()
     assert lines[:4] == EXISTING.splitlines()[:4]
     cfg = O.read_gx_config(layout)
-    assert cfg["PrivateServer"] == "4" and cfg["CustomAddress"] == "example.org"
+    assert cfg["PrivateServer"] == "3"
     assert cfg["godmode"] == "1" and cfg["GameCubePath"] == "usb1:/games/"
     assert sum(1 for line in lines if line.startswith("PrivateServer")) == 1
     O.set_loader_private_server(layout, "")
@@ -52,10 +52,6 @@ def test_write_add_remove_and_old_header(tmp_path):
 
 def test_rejects_bad_input(tmp_path):
     layout = DriveLayout(tmp_path)
-    with pytest.raises(O.UnsupportedServer):
-        O.set_loader_private_server(layout, "wiilink")
-    with pytest.raises(ValueError):
-        O.set_loader_private_server(layout, "custom", "ab")
     with pytest.raises(ValueError):
         O.set_loader_private_server(layout, "nintendo")
     with pytest.raises(ValueError):

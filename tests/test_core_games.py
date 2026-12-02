@@ -249,3 +249,15 @@ def test_a_gamecube_game_is_shrunk_to_a_ciso_that_reads_the_same(tmp_path, lay):
     assert g.fmt == "CISO" and not g.problem and not G.can_shrink(g)
     assert not [f for f in H.check(lay) if f.id == "shrink_games"]
     assert G.verify_game(g.path).ok
+
+
+def test_a_game_in_the_other_consoles_folder_is_misplaced(tmp_path, lay):
+    import shutil
+    folder = lay.wbfs / "GC TEST [GTST01]"
+    folder.mkdir(parents=True)
+    shutil.copy(make_gc_iso(tmp_path / "gc.iso"), folder / "GTST01.iso")   # a GameCube game in wbfs/
+    (g,) = G.scan_drive(lay)
+    assert g.problem == G.MISPLACED
+    G.normalize_drive(lay)
+    (g,) = G.scan_drive(lay)
+    assert g.path.parent.parent == lay.gc_games and not g.problem          # moved where Nintendont looks

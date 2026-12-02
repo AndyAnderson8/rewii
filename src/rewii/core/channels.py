@@ -12,7 +12,7 @@ from typing import Any, Optional
 from .config import Settings
 from .disc import disc_info
 from .fileops import write_atomic
-from .forwarder import (GC_PREFIXES, WII_PREFIXES, BannerBrickRisk, ChannelInfo, ForwarderError, brick_risk,
+from .forwarder import (BRICK_MESSAGE, DISC2_MESSAGE, GC_PREFIXES, WII_PREFIXES, BannerBrickRisk, ChannelInfo, ForwarderError, brick_risk,
                         make_channel)
 from .layout import DriveLayout
 from .progress import ProgressFn, Reporter
@@ -25,10 +25,10 @@ def channel_problem(platform: str, disc_number: int, game_id: str, on_drive: boo
     game's own banner; GameCube channels use ReWii's template)."""
     risk = brick_risk(game_id) if platform != "gc" else None
     if risk:
-        return f"{risk} bricks the Wii Menu as a channel"
+        return BRICK_MESSAGE.format(risk)
     if platform == "gc":
         if disc_number:
-            return "make the channel for disc 1 (Nintendont switches discs itself)"
+            return DISC2_MESSAGE
         if not on_drive:
             return "put the game on the drive first (GameCube channels point at the drive copy)"
     return None
@@ -193,7 +193,7 @@ def fetch_cert_chain() -> bytes:
     try:
         return nus.cert_chain()
     except nus.NusError as e:
-        raise ForwarderError(f"Need internet once to download the Wii certificate chain ({e})") from e
+        raise ForwarderError(f"ReWii needs the internet once to download the Wii certificate chain ({e})") from e
 
 
 def build_channel(game_path: Path, settings: Settings, *, layout: DriveLayout | Path | None = None,
@@ -228,7 +228,7 @@ def build_channel(game_path: Path, settings: Settings, *, layout: DriveLayout | 
     if di.platform == "wii":
         risk = brick_risk(di.game_id)
         if risk:                       # refuse before fetching anything
-            raise BannerBrickRisk(f"{risk} is known to brick the Wii Menu as a channel, so ReWii won't make one")
+            raise BannerBrickRisk(BRICK_MESSAGE.format(risk))
     elif layout is None:
         raise ForwarderError("GameCube channels need the game on the Wii's USB drive")
     if cert_chain is None:

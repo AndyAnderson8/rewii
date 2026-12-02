@@ -4,15 +4,15 @@ RVZ, WIA and GCZ are converted with ``nodtool`` (github.com/encounter/nod),
 which ReWii downloads on first use into ``cache_dir()/tools`` and verifies by
 SHA-256 (at download, and again before each use against the digest recorded
 then). A ``nodtool`` or ``DolphinTool`` the user installed on PATH is used as
-a fallback; the current folder is never searched for tools. CISO and WBFS files are expanded in pure Python. WDF needs
-Wiimms ISO Tools (``wit``) on PATH because nod doesn't read WDF.
+a fallback; the current folder is never searched for tools. WDF needs Wiimms ISO
+Tools (``wit``) on PATH because nod doesn't read WDF.
 
 NKit ``.iso`` images (from the NKit tool) are refused: they have data removed
 that neither nod nor Dolphin can put back, so the result would not be a real
 disc image. NKit data inside RVZ/WIA/WBFS/CISO written by nod is restored by nod.
 
-Wii results can then be written as WBFS with :func:`rewii.core.wbfs.write_wbfs`;
-GameCube results stay ISO.
+Wii results are then written as WBFS (:func:`rewii.core.wbfs.write_wbfs`) and
+GameCube results as CISO (:mod:`rewii.core.ciso`).
 """
 from __future__ import annotations
 

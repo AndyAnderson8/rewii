@@ -95,7 +95,7 @@ def test_restore_reports_files_that_did_not_land_intact(tmp_path: Path, monkeypa
 def test_space_is_checked_before_copying(tmp_path: Path, monkeypatch) -> None:
     drive = make_drive(tmp_path / "drive")
     snap = B.create_snapshot(drive, tmp_path / "backups", "usb")
-    monkeypatch.setattr(B, "_free_space", lambda p: 10)
+    monkeypatch.setattr(B, "free_space", lambda p: 10)
     (tmp_path / "empty").mkdir()
     with pytest.raises(B.InsufficientSpace):
         B.restore_snapshot(snap, tmp_path / "empty")

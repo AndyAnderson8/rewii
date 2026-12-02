@@ -12,7 +12,7 @@ from textual.widgets import Button, DataTable, Label, Static
 
 from ...core import games as G
 from ...core.layout import DriveLayout
-from ..base import FAILED, NO_DRIVE, Pane, action, titles
+from ..base import FAILED, Pane, action, titles
 from ..widgets import MarkTable
 
 
@@ -97,7 +97,7 @@ class CheatsPane(Pane):
             [(key, [g.title, g.game_id, Text("On", style="bold green") if g.game_id in on else "Off"])
              for key, g in self.games.items()])
         self.query_one("#summary", Static).update(
-            NO_DRIVE if not self.layout_ else f"{len(games)} games · cheats on for {len(on)}")
+            f"{len(games)} games · cheats on for {len(on)}")
 
     @on(DataTable.RowSelected, "#cheatlist")
     def _open(self, ev: DataTable.RowSelected) -> None:
@@ -152,7 +152,7 @@ class ModsPane(Pane):
             [(m.name, [m.name, ", ".join(m.games) or "any", "ReWii" if m.managed else "you (by hand)"])
              for m in mods])
         self.query_one("#summary", Static).update(
-            NO_DRIVE if not self.layout_ else f"{len(mods)} mod(s) on the drive")
+            f"{len(mods)} mod(s) on the drive")
 
     def _ticked(self) -> list[Any]:
         """The ticked mods that ReWii added (the ones it can remove)."""

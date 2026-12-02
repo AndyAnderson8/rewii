@@ -89,7 +89,7 @@ def test_load_downloads_builds_index_and_works_offline(cache):
     mock(handler)
     db = TitleDB.load(Settings(), refresh=False)
     assert db.available and len(db) == 3
-    assert db.title("RMCE01") == "Mario Kart Wii"
+    assert db.get("RMCE01").title == "Mario Kart Wii"
     assert TitleDB.index_path("EN").exists()
     assert len(calls) == 1
 
@@ -104,7 +104,7 @@ def test_load_downloads_builds_index_and_works_offline(cache):
     # zip gone, index remains
     (cache / TitleDB.zip_cache_name("EN")).unlink()
     db3 = TitleDB.load(Settings())
-    assert db3.title("FAAE") == "Donkey Kong"
+    assert db3.get("FAAE").title == "Donkey Kong"
 
 
 def test_load_without_cache_offline_is_empty(cache):
@@ -115,9 +115,6 @@ def test_load_without_cache_offline_is_empty(cache):
     db = TitleDB.load(Settings())
     assert not db.available
     assert db.get("RMCE01") is None
-    assert db.title("RMCE01") == "RMCE01"
-    assert db.title("RMCE01", "My Game") == "My Game"
-    assert db.search("mario") == []
 
 
 def test_bad_zip_degrades(cache):
@@ -126,16 +123,11 @@ def test_bad_zip_degrades(cache):
     assert not db.available
 
 
-def test_get_id4_fallback_and_search():
+def test_get_id4_fallback():
     db = TitleDB(parse_wiitdb(io.BytesIO(XML.encode())))
     assert db.get("faae").title == "Donkey Kong"
     assert db.get("FAAE01").title == "Donkey Kong"   # ID6 -> ID4
-    assert "RMCE01" in db
-    assert [g.id for g in db.search("mario kart")] == ["RMCE01"]
-    assert [g.id for g in db.search("melee")] == ["GALE01"]   # accent-insensitive
-    assert db.search("GALE01")[0].id == "GALE01"
-    assert [g.id for g in db.search("kong", types=["Wii"])] == []
-    assert db.search("") == []
+    assert db.get("RMCE01").title == "Mario Kart Wii"
 
 
 def test_index_roundtrip(cache):

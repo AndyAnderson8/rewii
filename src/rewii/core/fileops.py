@@ -339,6 +339,18 @@ def part_path(dest: Path, unique: bool = False) -> Path:
     return dest.with_name(f"{dest.name}{tag}{PART_SUFFIX}")
 
 
+def free_space(path: Path) -> int:
+    """Free bytes on the disk ``path`` is on (or would be, for a folder not made yet: the
+    nearest existing parent counts). Raises FileNotFoundError when not even the root
+    exists, e.g. a drive letter whose drive was unplugged (its parent is itself)."""
+    p = Path(path)
+    while not p.exists():
+        if p.parent == p:
+            raise FileNotFoundError(errno.ENOENT, "not found", str(path))
+        p = p.parent
+    return shutil.disk_usage(p).free
+
+
 def remove_quietly(paths: Iterable[Path]) -> None:
     """Delete files, ignoring any that are missing or can't be removed (cleanup paths)."""
     for p in paths:

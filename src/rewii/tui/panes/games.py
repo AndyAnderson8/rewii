@@ -20,7 +20,7 @@ from ...core.disc import PICKABLE_EXTS, cleanrip_part
 from ...core.forwarder import brick_risk
 from ...core.layout import DriveLayout
 from ...core.progress import UNIT_STEPS, Cancelled, ProgressEvent, Reporter
-from ..base import FAILED, NO_DRIVE, Pane, action, titles
+from ..base import FAILED, Pane, action, titles
 from ..widgets import MarkTable, human_size
 from ._channels import build_channels
 from .. import glyphs
@@ -269,10 +269,9 @@ class GamesPane(Pane):
         ready = sum(1 for r in rows if r.channel == CH_READY)
         dups = sum(1 for r in rows if r.duplicate)
         self.query_one("#summary", Static).update(
-            NO_DRIVE if not self.layout_ else
             f"{n_games} games on the drive{self._free}"
             + (f" · {ready} channel(s) ready to install with YAWMME" if ready else "")
-            + (f" · {dups} rows are extra copies of the same game" if dups else ""))
+            + (f" · {dups} copies of games that are on the drive more than once" if dups else ""))
 
     @on(Input.Changed, "#filter")
     def _filter(self, ev: Input.Changed) -> None:
@@ -348,7 +347,7 @@ class GamesPane(Pane):
                     return done
                 G.record_check(layout, g, verdict)
                 if not verdict.ok:
-                    done["errs"].append(f"{g.title} was added, but it looks DAMAGED ({verdict.message}). "
+                    done["errs"].append(f"{g.title} was added, but it looks damaged ({verdict.message}). "
                                         "Get a fresh copy of the game if it doesn't work.")
             return done
 
@@ -361,7 +360,7 @@ class GamesPane(Pane):
         if res["stopped"]:
             lines = [f"Added {len(ok)} of {len(paths)}" + (": " + ", ".join(res["titles"]) if ok else "") + "."]
             if res["stopped"] != "-":
-                lines.append(f"Stopped while copying {res['stopped']} - nothing of it was left on the drive.")
+                lines.append(f"Stopped while copying {res['stopped']}. Nothing of it was left on the drive.")
             if res["left"]:
                 lines.append(f"{res['left']} more weren't started.")
             await self.message("Cancelled", "\n".join(lines))
@@ -444,7 +443,7 @@ class GamesPane(Pane):
                         if their_wads else ""))
         if wads or their_wads:
             body += "\n\nChannels already installed on the Wii are not affected."
-        if not await self.confirm("Remove from the drive", body, yes="Delete", danger=True):
+        if not await self.confirm("Delete from the drive", body, yes="Delete", danger=True):
             return
 
         def run(progress: Any, cancel: Any) -> list[str]:
@@ -468,7 +467,7 @@ class GamesPane(Pane):
                 rep.advance(len(paths))
             return errs
 
-        errs = await self.job("Removing from the drive", run, cancellable=False)
+        errs = await self.job("Deleting from the drive", run, cancellable=False)
         if errs is FAILED:
             self.reload()
             return
@@ -565,7 +564,7 @@ class GamesPane(Pane):
                  f"On drive:  {rel}",
                  f"Channel:   {r.channel}" + (f" ({', '.join(p.name for p in r.channel_wads)})" if r.channel_wads else "")]
         if r.damaged:
-            lines.append(f"Damaged:   {r.damaged} - get a fresh copy if the game doesn't work.")
+            lines.append(f"Damaged:   {r.damaged}. Get a fresh copy if the game doesn't work.")
         if g.problem:
             lines.append(f"Problem:   {g.problem}")
         if brick_risk(g.game_id):
@@ -607,7 +606,7 @@ class GamesPane(Pane):
         ]
         if r.wad_game_id:
             lines.append(f"Game channel:  boots game {r.wad_game_id} from USB (that game isn't on the drive)")
-        lines.append(f"Contents:      {'all OK' if full.hashes_ok else 'DAMAGED ' + str(full.bad_contents)}")
+        lines.append(f"Contents:      {'all OK' if full.hashes_ok else 'damaged (contents ' + ', '.join(map(str, full.bad_contents)) + ')'}")
         if risks:
             lines.append("")
             lines += [f"{x.level.upper()}: {x.message}" for x in risks]

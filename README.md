@@ -10,8 +10,8 @@
 - **Saves**: back up Wii and GameCube saves into a folder you choose (every version kept) and restore them.
 - **Cheats** and **Mods**: pick Ocarina/Gecko cheat codes per game, and add Riivolution mods.
 - **Homebrew**: browse, install and update the Open Shop Channel's apps.
-- **USB drive**: format FAT32 at any size (Windows can't format drives over 32 GB as FAT32), set up the apps the Wii needs, and find and fix problems.
-- **Backup & restore**: copy the whole USB drive to a folder you choose, and restore it.
+- **Drive**: format the USB drive as FAT32 at any size (Windows can't format drives over 32 GB as FAT32), set up the apps the Wii needs, and find and fix problems.
+- **Backup & restore**: copy the whole drive to a folder you choose, and restore it.
 - **Guides**: step-by-step help for what's done on the Wii itself: installing channels, playing games and online, saves, ripping discs.
 
 Softmodding the Wii itself (installing the Homebrew Channel, BootMii and backing up its NAND) is out of scope: follow [wii.hacks.guide](https://wii.hacks.guide) first, and keep the NAND backup it has you make.

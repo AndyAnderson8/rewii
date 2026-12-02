@@ -1,6 +1,7 @@
 """Tests for rewii.core.riivolution."""
 from __future__ import annotations
 
+import json
 import zipfile
 from pathlib import Path
 
@@ -406,3 +407,23 @@ def test_param_path_cannot_escape_into_protected_folders(tmp_path: Path) -> None
     drive.mkdir()
     with pytest.raises(R.ModError):
         R.install_mod(src, drive)
+
+
+def test_a_record_never_removes_games_or_saves(tmp_path: Path) -> None:
+    """The record lives on the drive (untrusted): removing a mod never deletes a game, a
+    save or ReWii's own files, even if an edited record lists them."""
+    drive = tmp_path / "drive"
+    drive.mkdir()
+    R.install_mod(make_mod_zip(tmp_path / "MyMod.zip"), drive)
+    keep = ["wbfs/Mario Kart [RMCE01]/RMCE01.wbfs", "games/Melee [GALE01]/game.iso",
+            "private/wii/title/RMCE/data.bin", "saves/card.raw", "savegames/x/data.bin", "rewii/history.log"]
+    for rel in keep:
+        (drive / rel).parent.mkdir(parents=True, exist_ok=True)
+        (drive / rel).write_bytes(b"keep")
+    rec_p = drive / "rewii" / R.RECORD
+    rec = json.loads(rec_p.read_text())
+    rec["MyMod"]["paths"] = list(rec["MyMod"]["paths"]) + keep
+    rec_p.write_text(json.dumps(rec))
+    R.remove_mod(drive, "MyMod")
+    assert all((drive / rel).read_bytes() == b"keep" for rel in keep)
+    assert not (drive / "MyMod" / "Course" / "beginner_course.szs").exists()   # the mod's own files go

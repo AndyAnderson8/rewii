@@ -12,7 +12,7 @@ from textual.widgets import Button, Input, Static
 
 from ...core import saves as SV
 from ...core.layout import DriveLayout
-from ..base import FAILED, NO_DRIVE, Pane, action
+from ..base import FAILED, Pane, action
 from ..widgets import MarkTable, TitleBar, human_size
 
 APP_NAMES = {SV.APP_SGM: "SaveGame Manager GX", SV.APP_SGM_LEGACY: "SaveGame Manager (old)",
@@ -86,8 +86,7 @@ class SavesPane(Pane):
         self.table.fill(rows)
         n = len(self.drive_saves)
         self.query_one("#summary", Static).update(
-            NO_DRIVE if not self.layout_ else
-            f"{n} save(s) on the drive" if n else "No saves on the drive yet (see Guides → saves).")
+            f"{n} save(s) on the drive" if n else "No saves on the drive yet.")
 
     def _ticked(self) -> list[SV.DriveSave]:
         return [self.drive_saves[k] for k in self.table.selected_keys() if k in self.drive_saves]
@@ -151,7 +150,7 @@ class SavesPane(Pane):
                         errs.append(f"{card.path.name}, {s.filename}: {self.explain(e)}")
             return out, errs
 
-        res = await self.job("Exporting GameCube saves", run, cancellable=False, quiet=True)
+        res = await self.job("Exporting GameCube saves", run, cancellable=False, quiet=True, history=False)
         if res is FAILED:
             return
         out, errs = res
@@ -187,7 +186,7 @@ class SavesPane(Pane):
                 newest.add(str(i))
         ticked = await self.checklist(
             "Restore saves", "Check the saves to put back on the drive. Each game's newest backup is already checked.",
-            [(str(i), f"{v.title or v.game_id} [{v.game_id}] - {v.when}",
+            [(str(i), f"{v.title or v.game_id} [{v.game_id}], {v.when}",
               f"{v.kind}, {human_size(v.size)}, from {APP_NAMES.get(v.app, v.app)}", str(i) in newest)
              for i, v in enumerate(versions)], yes="Restore")
         if not ticked:
@@ -224,7 +223,7 @@ class SavesPane(Pane):
                     r = SV.restore_save(v, root, target, where, progress=progress, cancel=cancel)
                     lines.append(f"{v.title or v.game_id}: {'restored' if r.copied else 'already there'}")
                 except Exception as e:  # noqa: BLE001 - reported per save
-                    lines.append(f"{v.title or v.game_id}: not restored - {self.explain(e)}")
+                    lines.append(f"{v.title or v.game_id}: not restored ({self.explain(e)})")
             return lines
 
         res = await self.job("Restoring saves", run, quiet=True)

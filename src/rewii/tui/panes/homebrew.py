@@ -159,7 +159,7 @@ class HomebrewPane(Pane):
                  if self.only_installed and not self.installed else "")
         self.query_one("#summary", Static).update(
             f"{len(self.apps)} apps available · {len(self.installed)} installed" +
-            (f" · {n_up} update(s)" if n_up else "") + ("" if self.layout_ else " · no drive selected") + empty)
+            (f" · {n_up} update(s)" if n_up else "") + empty)
 
     @on(Input.Changed, "#q")
     def _q(self, ev: Input.Changed) -> None:

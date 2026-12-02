@@ -19,7 +19,6 @@ from .progress import CancelToken, ProgressFn, Reporter
 
 WBFS_SEC_S = 21                    # 2 MiB WBFS blocks, what WBM/wit use for files
 HD_SEC_S = 9                       # 512-byte "hard disk" sectors
-COPY_CHUNK = 4 * 1024 * 1024
 
 
 class SplitWriter:
@@ -95,20 +94,22 @@ class SplitWriter:
 
 def write_wbfs(d: DiscReader, dest: Path, *, scrub: bool = True, include_update: bool = False,
                split: Optional[int] = FAT32_SPLIT, progress: ProgressFn | None = None,
-               cancel: CancelToken | None = None) -> list[Path]:
-    """Write a Wii disc as a WBFS file. Returns the written file paths.
+               cancel: CancelToken | None = None, what: str = "") -> list[Path]:
+    """Write a Wii disc as a WBFS file. Returns the written file paths. ``what`` names
+    the game in the progress (the file name by default).
 
     Raises :class:`DiscError` if the source is missing data the game needs
     (a truncated image, a lost split part); nothing is written then."""
     hdr = d.read(0, 0x100)
     _gid, _t, platform, _n, _v = parse_header(hdr)
     if platform != "wii":
-        raise DiscError("WBFS is only for Wii games; GameCube games stay ISO")
+        raise DiscError("WBFS is only for Wii games")
     sec_sz = 1 << WBFS_SEC_S
     hd_sz = 1 << HD_SEC_S
     per_blk = sec_sz // WII_SECTOR
-    rep = Reporter(progress, cancel, message="Analysing disc")
-    rep.note("Analysing disc")
+    what = what or dest.name
+    rep = Reporter(progress, cancel)
+    rep.note(f"Checking {what}")
     table = wii_usage_table(d, include_update)
     why = incomplete_reason(d, include_update=include_update, table=table)
     if why:
@@ -122,7 +123,7 @@ def write_wbfs(d: DiscReader, dest: Path, *, scrub: bool = True, include_update:
     try:
         # header + disc info + wlba table live in WBFS block 0
         wlba = [0] * n_blocks_disc
-        rep.set_total(len(blocks) * sec_sz, "Copying")
+        rep.set_total(len(blocks) * sec_sz, f"Copying {what}")
         for n, b in enumerate(blocks, start=1):
             wlba[b] = n
             data = d.read(b * sec_sz, sec_sz)

@@ -427,7 +427,7 @@ def parse_header(hdr: bytes) -> tuple[str, str, str, int, int]:
     """(game_id, title, platform, disc_number, version) from the first 0x60 bytes.
 
     The game ID ends up in folder and file names, so it is validated here once:
-    anything but six characters of A-Z/0-9 is a :class:`DiscError`."""
+    anything but six ASCII letters or digits is a :class:`DiscError`."""
     if len(hdr) < 0x60:
         raise DiscError("disc header is too short")
     wii, gc = struct.unpack(">II", hdr[0x18:0x20])

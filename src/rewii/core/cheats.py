@@ -259,26 +259,28 @@ def fetch_cheats(layout: DriveLayout, game_id: str, *, wiiflow: Optional[bool] =
         if data is None or cf is None:
             return None
         write_atomic(cache, data)
-    if replace or not dest.is_file():
+    def needs_writing(p: Path) -> bool:
+        """Missing or unreadable on the drive (a damaged file is replaced, not kept)."""
+        return replace or not p.is_file() or parsed(p.read_bytes()) is None
+
+    if needs_writing(dest):
         write_atomic(dest, data)
     if wiiflow:
         wf = wiiflow_txt_path(layout, gid)
-        if replace or not wf.is_file():
+        if needs_writing(wf):
             write_atomic(wf, data)
     return cf
 
 
-# position (int) or cheat name (str) -> {placeholder letter: value}
-ValueMap = Mapping[Any, Mapping[str, Any]]
+# position in the list of cheats -> {placeholder letter: value}
+ValueMap = Mapping[int, Mapping[str, Any]]
 
 
 def gct_bytes(cheats: Sequence[Cheat], values: Optional[ValueMap] = None) -> bytes:
     """GCT image for ``cheats``. ``values`` gives each cheat's placeholder values, keyed
-    by its position in ``cheats`` (or, for older callers, by name - which can't tell
-    apart two cheats that share a name)."""
+    by its position in ``cheats`` (two cheats can share a name)."""
     values = values or {}
-    body = b"".join(c.to_bytes(values[pos] if pos in values else values.get(c.name))
-                    for pos, c in enumerate(cheats))
+    body = b"".join(c.to_bytes(values.get(pos)) for pos, c in enumerate(cheats))
     return GCT_HEADER + body + GCT_FOOTER
 
 

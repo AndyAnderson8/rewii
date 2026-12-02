@@ -20,7 +20,7 @@ from typing import Optional
 
 from .drives import human_size
 from .layout import GAME_DIR_NAMES, DriveLayout, safe_name
-from .fileops import (PARTIAL_DIR_SUFFIX, UnsafePath, copy_atomic, is_inside, is_temp_name, require_drive, safe_join,
+from .fileops import (PARTIAL_DIR_SUFFIX, UnsafePath, copy_atomic, free_space, is_inside, is_temp_name, require_drive, safe_join,
                       sha1_file)
 from .progress import CancelToken, ProgressFn, Reporter
 from .errors import ReWiiError
@@ -293,13 +293,6 @@ class CopyReport:
     bytes_copied: int = 0
 
 
-def _free_space(path: Path) -> int:
-    p = Path(path)
-    while not p.exists():
-        p = p.parent
-    return shutil.disk_usage(p).free
-
-
 def _cluster_size(path: Path) -> int:
     """Allocation unit of the filesystem holding ``path`` (files take whole clusters)."""
     p = Path(path)
@@ -343,7 +336,7 @@ def _space_needed(todo: list[tuple[Path, Path, FileEntry]], cluster: int) -> int
 
 def _check_space(target: Path, todo: list[tuple[Path, Path, FileEntry]]) -> None:
     needed = _space_needed(todo, _cluster_size(target))
-    free = _free_space(target)
+    free = free_space(target)
     if needed > free:
         raise InsufficientSpace(needed, free)
 

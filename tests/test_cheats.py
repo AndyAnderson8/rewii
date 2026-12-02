@@ -92,7 +92,7 @@ def test_fetch_and_build(tmp_path, cache):
     assert cheats.fetch_cheats(lay, "RMCE01") is not None and len(log) == n
 
     p = build_gct(lay, "RMCE01", [cf.cheats[1]],
-                  {cf.cheats[1].name: {"X": 1, "Y": 2, "Z": 3, "z": 4}})
+                  {0: {"X": 1, "Y": 2, "Z": 3, "z": 4}})
     assert p == lay.codes / "RMCE01.gct"
     assert p.read_bytes()[:8] == cheats.GCT_HEADER
     assert (lay.wiiflow / "codes" / "gct" / "RMCE01.gct").exists()
@@ -178,8 +178,6 @@ def test_two_cheats_with_the_same_name_keep_their_own_values():
     b = Cheat("Moon jump", [("04200000", "000000XX")])          # same name, different code
     data = gct_bytes([a, b], {0: {"X": "11"}, 1: {"X": "22"}})
     assert bytes.fromhex("0410000000000011") in data and bytes.fromhex("0420000000000022") in data
-    # older callers keyed by name still work
-    assert bytes.fromhex("0410000000000033") in gct_bytes([a], {"Moon jump": {"X": "33"}})
 
 
 def test_cheats_with_values_are_read_back_from_the_saved_file():
@@ -199,3 +197,13 @@ def test_cheats_with_values_are_read_back_from_the_saved_file():
     lines = bytes.fromhex("1234000011110000" "0000BEEF00000000")
     assert values_in_gct(CheatFile("RAAE01", "A", [tricky]),
                          cheats.GCT_HEADER + lines + cheats.GCT_FOOTER) == {0: {"X": "BEEF"}}
+
+
+def test_a_damaged_drive_copy_is_replaced_from_the_cache(tmp_path, cache):
+    lay = DriveLayout(tmp_path / "usb")
+    lay.txtcodes.mkdir(parents=True)
+    (lay.txtcodes / "RMCE01.txt").write_bytes(b"")                    # damaged on the drive...
+    (cache / "cheats").mkdir()
+    (cache / "cheats" / "RMCE01.txt").write_bytes(TXT.encode())       # ...but fine in the cache
+    assert cheats.fetch_cheats(lay, "RMCE01", wiiflow=False) is not None
+    assert (lay.txtcodes / "RMCE01.txt").read_bytes() == TXT.encode()
