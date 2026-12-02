@@ -48,12 +48,12 @@ class Welcome(Dialog[tuple[str, Optional[DR.Drive]]]):
     def compose(self) -> ComposeResult:
         with Vertical():
             yield Label("[b]Welcome to ReWii[/b]")
-            yield Label("Which Wii is it?", classes="q")
+            yield Label("Select your console", classes="q")
             with RadioSet(id="console"):
                 for c in CONSOLE_TYPES:
                     yield RadioButton(f"{CONSOLE_CHOICE_LABELS[c]}  [dim]{HINTS.get(c, '')}[/dim]",
                                       value=c == self.console_type, id=f"ct-{c}")
-            yield Label("Which drive is its USB drive?", classes="q")
+            yield Label("Select its USB drive", classes="q")
             yield OptionList(id="drives")
             yield Static("Plug it in. It shows up here.", id="nodrive")
             with Horizontal():
