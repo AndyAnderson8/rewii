@@ -13,6 +13,7 @@ from textual.widgets import Button, Label, Static
 from ...core import backup as BK
 from ..base import FAILED, Pane, action
 from ..widgets import human_size
+from .. import glyphs
 
 
 class BackupsPane(Pane):
@@ -30,13 +31,13 @@ class BackupsPane(Pane):
                      "fails.", classes="hint")
         with Grid(classes="cards"):
             with Vertical(classes="card"):
-                yield Label("⬇  Back up the drive", classes="head")
+                yield Label(f"{glyphs.DOWN}  Back up the drive", classes="head")
                 yield Static("Copies apps, saves, cover art, settings and channels - and games, if you "
                              "like - into a folder you choose. Backing up into the same folder again only "
                              "copies what changed.", classes="body")
                 yield Button("Back up drive…", id="snap", variant="primary")
             with Vertical(classes="card -alt"):
-                yield Label("⬆  Restore a backup", classes="head")
+                yield Label(f"{glyphs.UP}  Restore a backup", classes="head")
                 yield Static("Puts a backup back onto the drive (or onto a new drive). Files that are the "
                              "same are skipped and nothing else on the drive is deleted.", classes="body")
                 yield Button("Restore drive…", id="restore")

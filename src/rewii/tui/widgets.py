@@ -29,6 +29,7 @@ from textual.widgets import (Button, DataTable, Input, Label, ProgressBar,
 from ..core.fileops import user_path
 from ..core.drives import human_size  # noqa: F401 - the one human_size; panes import it from here
 from ..core.progress import UNIT_BYTES, Cancelled, CancelToken, ProgressEvent
+from . import glyphs
 
 
 def cursor_key(table: DataTable) -> Optional[str]:
@@ -41,7 +42,7 @@ def cursor_key(table: DataTable) -> Optional[str]:
         return None
 
 
-CHECKED, UNCHECKED = "[✓]", "[ ]"
+CHECKED, UNCHECKED = f"[{glyphs.CHECK}]", "[ ]"
 
 
 #: How a group heading in a list looks: a colour no item uses (damaged games are yellow),
@@ -863,7 +864,7 @@ class PickPath(Dialog[list[Path]]):
         for p in dirs:
             key = "d:" + p.name
             self._entries[key] = p
-            rows.append((key, [f"📁 {p.name}", "", ""]))
+            rows.append((key, [f"{glyphs.FOLDER} {p.name}", "", ""]))
         for p in files:
             key = "f:" + p.name
             self._entries[key] = p
@@ -1002,7 +1003,7 @@ class CheatPicker(Dialog[tuple[list[int], dict[int, dict[str, str]]]]):
 
     def compose(self) -> ComposeResult:
         with Vertical():
-            yield Label(f"[b]Cheats – {self.t}[/b]  [dim]Tick cheats with the boxes. Cheats marked ✎ need a value.[/dim]",
+            yield Label(f"[b]Cheats – {self.t}[/b]  [dim]Tick cheats with the boxes. Cheats marked {glyphs.EDIT} need a value.[/dim]",
                         markup=True)
             yield MarkTable(id="list")
             yield Static("", id="info", markup=False)
@@ -1015,7 +1016,7 @@ class CheatPicker(Dialog[tuple[list[int], dict[int, dict[str, str]]]]):
     async def on_mount(self) -> None:
         t = self.query_one("#list", MarkTable)
         t.set_columns("Cheat")
-        t.fill([(str(i), [("✎ " if c.needs_values else "") + c.name]) for i, c in enumerate(self.cheats)])
+        t.fill([(str(i), [(f"{glyphs.EDIT} " if c.needs_values else "") + c.name]) for i, c in enumerate(self.cheats)])
         t.set_marks([str(i) for i in self.pre])
         t.focus()
         await self._refresh_values()

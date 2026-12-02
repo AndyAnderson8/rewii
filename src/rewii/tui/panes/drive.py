@@ -19,6 +19,7 @@ from ...core.findings import Fix, Severity
 from ...core.layout import DriveLayout
 from ..base import FAILED, SEVERITY_STYLE, SEVERITY_WORD, Pane, action, severity_icon
 from ..widgets import MarkTable, human_size
+from .. import glyphs
 
 #: Fixes that need more than one click (a question, a download, formatting) - see ``action_fix``.
 ELSEWHERE_FIXES = {Fix.FORMAT_DRIVE, Fix.INSTALL_STARTER_APPS, Fix.CONVERT_GAME, Fix.REBUILD_GC_CHANNELS,
@@ -327,7 +328,7 @@ class DrivePane(Pane):
         which += " - the drive in use" if (d is None or self._in_use(d)) else " - not in use"
         self.query_one("#checked", Label).update(
             Text.assemble(("Drive check for ", "bold"), (which, "bold"), ": ")
-            + Text.from_markup(", ".join(parts) if parts else "[green]✔ everything looks good.[/green]"))
+            + Text.from_markup(", ".join(parts) if parts else f"[green]{glyphs.OK} everything looks good.[/green]"))
 
     @on(Button.Pressed, ".fixbtn")
     def _fix_pressed(self, ev: Button.Pressed) -> None:

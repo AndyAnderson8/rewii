@@ -17,6 +17,7 @@ from ..core import config
 from ..core.config import Settings
 from ..core.layout import DriveLayout
 from .widgets import JobBar
+from . import glyphs
 
 if TYPE_CHECKING:
     from ..core.gametdb import GameInfo, TitleDB
@@ -89,7 +90,7 @@ class ReWiiApp(App):
 
     # ------------------------------------------------------------------ layout
     def compose(self) -> ComposeResult:
-        yield Header(show_clock=False)
+        yield Header(show_clock=False, icon=glyphs.APP_ICON)
         with Horizontal(id="main"):
             yield ListView(*[ListItem(Label(t), id=f"nav-{k}") for k, t in SECTIONS], id="sidebar")
             with ContentSwitcher(initial="drive", id="content"):
@@ -362,4 +363,5 @@ def run(drive: Path | None = None) -> None:
         return
     setup_logging()
     _brand_window()
+    glyphs.adapt_textual()             # the classic Windows console: only symbols its font has
     ReWiiApp(drive=drive).run()

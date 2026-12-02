@@ -22,6 +22,7 @@ from ...core.progress import UNIT_STEPS, Cancelled, ProgressEvent, Reporter
 from ..base import FAILED, NO_DRIVE, Pane, action, titles
 from ..widgets import MarkTable, human_size
 from ._channels import build_channels
+from .. import glyphs
 
 GAME_EXTS = set(PICKABLE_EXTS)
 
@@ -225,7 +226,7 @@ class GamesPane(Pane):
                 return "game missing"
             return "check details" if any(x.level == "warning" for x in risks) else ""
         g = r.any
-        parts = ["⚠ damaged"] if r.damaged else []
+        parts = [f"{glyphs.WARN}damaged"] if r.damaged else []
         parts += [g.problem] if g.problem else []
         if r.duplicate:
             parts.append("duplicate")

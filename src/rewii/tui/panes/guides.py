@@ -12,6 +12,7 @@ from textual.widgets import Button, Label, ListItem, ListView, Markdown, Static
 
 from ...core import guides as GD
 from ..base import Pane, action
+from .. import glyphs
 
 
 class GuidesPane(Pane):
@@ -33,7 +34,7 @@ class GuidesPane(Pane):
         yield Static("Step-by-step help for the things you do on the Wii itself.",
                      classes="hint")
         with Horizontal(id="main"):
-            yield ListView(*[ListItem(Label(("★ " if g.essential else "  ") + g.title), id=f"g-{g.id}")
+            yield ListView(*[ListItem(Label((f"{glyphs.STAR} " if g.essential else "  ") + g.title), id=f"g-{g.id}")
                              for g in GD.GUIDES], id="glist")
             with Vertical(id="gright"):
                 with Horizontal(id="prepbar", classes="toolbar"):
