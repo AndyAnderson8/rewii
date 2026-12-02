@@ -55,7 +55,7 @@ def cache_dir() -> Path:
 
 @dataclass
 class Settings:
-    # the console: picks the right cIOS files and apps; the region only warns about WADs
+    # the console: picks the apps that run on it and guards WADs; the region only warns about WADs
     console_type: str = ""          # "" = not set yet; see CONSOLE_TYPES
     console_region: str = ""        # "" = not set; see REGIONS
     # games

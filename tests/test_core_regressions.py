@@ -687,25 +687,3 @@ def test_drive_check_offers_missing_covers(tmp_path):
     cov.write_bytes(b"png")
     f = {x.id: x for x in H.check_covers(lay)}["missing_covers"]
     assert f.fix_id == "download_covers" and f.data["game_ids"] == ["RBBE01"] and f.fix_summary
-
-
-def test_setup_puts_the_cios_files_on_the_drive_with_the_installer(tmp_path, monkeypatch):
-    from rewii.core import osc, setup
-    from rewii.core.config import Settings
-    from rewii.core.layout import DriveLayout
-    lay = DriveLayout(tmp_path / "drive")
-    lay.root.mkdir()
-    monkeypatch.setattr(osc, "install_starter_kit", lambda *a, **k: osc.StarterKitReport())
-    got = []
-    monkeypatch.setattr(setup, "prepare_cios", lambda l, s, *a: got.append(s.console_type))
-    setup.setup_drive(lay, Settings(console_type="wii"), which=["usbloader_gx", "d2x-cios-installer"])
-    setup.setup_drive(lay, Settings(console_type="wii"), which=["usbloader_gx"])        # not picked
-    setup.setup_drive(lay, Settings(console_type="mini"), which=["usbloader_gx"])       # d2xl: always
-    assert got == ["wii", "mini"]
-
-    def offline(*a):
-        raise OSError("no internet")
-    monkeypatch.setattr(setup, "prepare_cios", offline)
-    rep = setup.setup_drive(lay, Settings(console_type="vwii"), which=["d2x-cios-installer-vwii"])
-    lines, _bad = rep.lines()
-    assert any("cIOS installer needs couldn't be downloaded" in x for x in lines)

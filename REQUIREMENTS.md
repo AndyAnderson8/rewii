@@ -237,6 +237,6 @@ After hands-on use, ReWii was narrowed to **a tool for the Wii's USB drive**. Ch
 - The game and WAD library on the computer. Games, channels and WADs go straight onto the drive; channel IDs are kept in `rewii/channel-ids.json` on the drive.
 - The backups-folder setting (every backup and restore asks for a folder), wiiload sending, renaming games, the "classic" launch screen, and the USB Loader GX settings editor (drive set-up writes sensible loader defaults).
 
-**Kept from the console side:** drive set-up still fetches the cIOS base files and the d2x installer, because they are files on the drive; the guides explain the steps done on the Wii.
+**Kept from the console side:** the guides explain the steps done on the Wii. (Drive set-up at first also fetched the cIOS base files and the d2x installer; since 2026-12-02 the d2x cIOS is a prerequisite like the softmod, done with wii.hacks.guide, and ReWii no longer prepares it.)
 
 **Added:** ReWii checks GitHub for a newer release and can replace itself with it.

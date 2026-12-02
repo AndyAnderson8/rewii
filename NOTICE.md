@@ -31,13 +31,12 @@ binary can be identified.
 
 ## Downloaded at run time (not shipped)
 
-- Nintendo's certificate chain and system titles: Nintendo's update servers (NUS)
+- Nintendo's certificate chain: Nintendo's update servers (NUS)
 - Homebrew apps: Open Shop Channel (https://oscwii.org)
 - Cover art and the title database: GameTDB (https://www.gametdb.com)
 - Cheat codes: https://codes.rc24.xyz
 - Nintendont (embedded in GameCube channels when they're built; GPLv2): https://github.com/FIX94/Nintendont via the Open Shop Channel
 - `nodtool` (disc conversion): https://github.com/encounter/nod (MIT/Apache-2.0), verified against a pinned SHA-256
-- The d2xl cIOS installer for the Wii mini: wii.hacks.guide (verified against a pinned SHA-256)
 
 ## Python libraries
 

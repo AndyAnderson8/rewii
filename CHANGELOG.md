@@ -22,8 +22,6 @@ to be simpler. Everything below is compared with 0.1.0.
 - Cheats and Mods have their own sections: the games on the drive with whether their
   cheats are on (double-click to choose them), and Riivolution mods (add, or tick and
   remove). Adding a mod that is already there updates it.
-- Setting up a drive also puts the files the d2x cIOS installer needs on it (the d2xl
-  installer on a Wii mini), so the Wii is ready for the cIOS step.
 - Click a column header to sort any list by it (again to reverse); sizes sort as sizes.
 - The apps a ReWii drive uses ("core" apps) are listed first, under their own heading, in
   Homebrew and in the app checklist, which also says which apps are already on the drive and
@@ -61,8 +59,10 @@ to be simpler. Everything below is compared with 0.1.0.
   starts in the folder you last picked from.
 - Guides are their own section and start after the softmod (wii.hacks.guide covers that);
   a guide that needs files on the drive has a "Get the files" button.
-- The essential apps are USB Loader GX, Nintendont, YAWMME, SaveGame Manager GX and the
-  cIOS installer; Priiloader, WiiXplorer and CleanRip are optional.
+- The essential apps are USB Loader GX, Nintendont, YAWMME and SaveGame Manager GX;
+  Priiloader, WiiXplorer and CleanRip are optional.
+- The d2x cIOS is now a prerequisite, like the softmod (wii.hacks.guide covers it): ReWii no
+  longer puts the cIOS installer or its files on the drive, and the cIOS guide is gone.
 - WiiWare and Virtual Console WADs no longer get a "not properly signed" warning (that is
   normal for them); a WAD's details say how it is signed.
 - The title bar shows the version and the drive ("ReWii (v0.2.0) - Drive E:\"); the version and

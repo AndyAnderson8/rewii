@@ -358,7 +358,7 @@ def cmd_health(a: Any) -> int:
 
 def cmd_setup(a: Any) -> int:
     """Make the ReWii folders and install the essential apps (what "Set up" does in the app)."""
-    from .core import setup
+    from .core import osc, setup
     lay = _drive(a)
     s = Settings.load()
     if a.console:
@@ -368,7 +368,7 @@ def cmd_setup(a: Any) -> int:
         raise CliError("which console is this drive for? Add --console "
                        + "|".join(CONSOLE_TYPES) + " (remembered for next time)")
     which = "all" if a.all else (a.apps.split(",") if a.apps else "essential")
-    apps = setup.planned_apps(s, which)
+    apps = osc.starter_kit(which)
     if not a.yes:
         print(f"This creates the ReWii folders on {lay.root} and installs:")
         for item in apps:
@@ -477,7 +477,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--drive")
     p.add_argument("-y", "--yes", action="store_true", help="don't ask, go ahead")
     p.add_argument("--console", choices=CONSOLE_TYPES,
-                   help="the console the drive is for (needed once; picks the right cIOS installer)")
+                   help="the console the drive is for (needed once; picks the apps that run on it)")
     kit = p.add_mutually_exclusive_group()
     kit.add_argument("--all", action="store_true", help="install the optional apps too")
     kit.add_argument("--apps", metavar="SLUG,…", help="install exactly these apps (Open Shop Channel names)")

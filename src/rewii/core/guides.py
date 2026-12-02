@@ -1,8 +1,8 @@
 """Step-by-step guides for the parts that happen on the Wii itself, after it has been
 softmodded. ReWii prepares the files on the drive ("prepare" action), then the guide tells
 the user exactly what to press. Content condensed from wii.hacks.guide, which also covers
-the softmod itself (installing the Homebrew Channel, BootMii and the NAND backup) - that is
-out of ReWii's scope.
+the softmod itself (installing the Homebrew Channel, BootMii and the NAND backup) and the
+d2x cIOS - those are prerequisites, out of ReWii's scope.
 """
 from __future__ import annotations
 
@@ -32,40 +32,25 @@ class Guide:
 GUIDES: list[Guide] = [
     Guide(
         "start", "Start here: the ReWii setup",
-        "The order to do things in once your Wii has the Homebrew Channel.",
+        "The order to do things in once your Wii has the Homebrew Channel and the cIOS.",
         """\
 ReWii takes over **after** the softmod. If your Wii doesn't have the Homebrew Channel yet,
 follow https://wii.hacks.guide first - it also has you back up the Wii's memory (NAND) with
 BootMii. **Keep that nand.bin and keys.bin somewhere safe** (not only on the SD card): it's
-what undoes a brick.
+what undoes a brick. Playing games from USB also needs the **d2x cIOS**: install it with
+the guide's own steps (https://wii.hacks.guide/cios) before you start here.
 
 Then everything lives on **one USB drive**:
 
 1. **Drive → Use drive** – ReWii formats the drive if the Wii can't read it (that erases it!)
-   and installs the apps the Wii needs: USB Loader GX, Nintendont, YAWMME, SaveGame
-   Manager GX and the d2x cIOS installer, with the files it needs.
-2. On the Wii: **install the d2x cIOS** (next guide) - needed to play games from USB.
-3. **Games → Add games** – they go straight onto the drive, with their cover art.
-4. Optional: **Games → Create channels** so games show up on the Wii Menu.
+   and installs the apps the Wii needs: USB Loader GX, Nintendont, YAWMME and SaveGame
+   Manager GX.
+2. **Games → Add games** – they go straight onto the drive, with their cover art.
+3. Optional: **Games → Create channels** so games show up on the Wii Menu.
 
 Plug the drive into the **back USB port closest to the edge of the Wii** (port 0).
 Hard drives and SSDs are more reliable than flash sticks. 3.5" drives need their own power.
 """, essential=True, link="https://wii.hacks.guide"),
-    Guide(
-        "cios", "Install the d2x cIOS (play games from USB)",
-        "USB Loader GX and game channels need it.",
-        """\
-**Get the files:** setting up the drive already put the d2x cIOS installer and the four base
-IOS files from Nintendo's servers on the drive. (The button below does it again if needed.)
-
-On the Wii (original Wii / Family Edition / vWii):
-1. Homebrew Channel → **d2x cIOS Installer**. Press A to continue.
-2. Set: **cIOS d2x v11-beta3**, **base 56**, **slot 249**, revision 65535. Press A, then A to install.
-3. Repeat with **base 57 → slot 250**, then **base 38 → slot 248**, then **base 58 → slot 251**.
-4. Press B to exit when all four are done.
-
-Wii mini uses the special *d2xl* installer: only **base 57 → slot 249**.
-""", prepare="cios", essential=True, link="https://wii.hacks.guide/cios"),
     Guide(
         "install-wads", "Install channels and WADs (YAWMME)",
         "Put game channels, Virtual Console or WiiWare titles on the Wii Menu.",
@@ -138,8 +123,8 @@ GameCube discs can't be ripped on a Wii mini, Family Edition or Wii U.
         """\
 - Black screen after installing a channel: if you have **Priiloader**, hold RESET while
   turning the Wii on → Homebrew Channel → YAWMME → uninstall that WAD.
-- A game won't start: check it isn't marked *damaged* in Games, and that the cIOS is
-  installed (guide above).
+- A game won't start: check it isn't marked *damaged* in Games, and that the d2x cIOS is
+  installed (https://wii.hacks.guide/cios).
 - A real brick: restore the NAND backup you made while softmodding, with **BootMii** from
   the SD card - see https://wii.hacks.guide/bricks. Never restore another Wii's backup.
 """, link="https://wii.hacks.guide/bricks"),
@@ -166,16 +151,14 @@ GameCube discs can't be ripped on a Wii mini, Family Edition or Wii U.
   [github.com/encounter/nod](https://github.com/encounter/nod)
 - **libWiiPy** by NinjaCheetah. Reads and writes WADs, tickets and TMDs.
   [github.com/NinjaCheetah/libWiiPy](https://github.com/NinjaCheetah/libWiiPy)
-- **d2x cIOS** by davebaol and contributors. The cIOS USB games need, installed with the
-  apps ReWii puts on the drive. [github.com/davebaol/d2x-cios](https://github.com/davebaol/d2x-cios)
 
 **Where ReWii gets things from**
 - **Open Shop Channel**. Every homebrew app and the app list.
   [github.com/OpenShopChannel](https://github.com/OpenShopChannel)
 - **GameTDB**. Cover art, game titles and details. [gametdb.com](https://www.gametdb.com)
 - **RiiConnect24**. The cheat code database. [github.com/RiiConnect24](https://github.com/RiiConnect24)
-- **Wii Hacks Guide**. The softmod guide everything here starts from, and the cIOS
-  installer for the Wii mini. [github.com/hacks-guide/Guide_Wii](https://github.com/hacks-guide/Guide_Wii)
+- **Wii Hacks Guide**. The softmod guide everything here starts from.
+  [github.com/hacks-guide/Guide_Wii](https://github.com/hacks-guide/Guide_Wii)
 
 **What ReWii's formats are based on**
 - **Riivolution** by AerialX. The mod format ReWii installs. [github.com/AerialX/rawksd](https://github.com/AerialX/rawksd)

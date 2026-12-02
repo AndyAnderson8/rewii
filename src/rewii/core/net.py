@@ -33,7 +33,7 @@ class Unreachable(NetError):
 
 
 #: Hosts that only speak plain http. Everything fetched from them is verified by the
-#: caller (Nintendo's update server: signed and hashed titles, see ``nus``).
+#: caller (Nintendo's update server: the certificate chain, whose signatures ``nus`` checks).
 PLAIN_HTTP_HOSTS = frozenset({"nus.cdn.shop.wii.com"})
 
 

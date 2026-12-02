@@ -645,21 +645,6 @@ def test_cluster_size_warning_matches_what_the_formatter_would_choose():
     assert len(f) == 1 and "16 KB load games faster" in f[0].message
 
 
-def test_starter_kit_without_a_console_type_leaves_out_console_specific_apps(lay):
-    slugs = [i.slug for i in osc.starter_kit("", "essential")]
-    assert "d2x-cios-installer" not in slugs and "d2x-cios-installer-vwii" not in slugs
-    assert "usbloader_gx" in slugs
-    assert "d2x-cios-installer" in [i.slug for i in osc.starter_kit("wii", "essential")]
-    assert "d2x-cios-installer-vwii" in [i.slug for i in osc.starter_kit("vwii", "essential")]
-    rep = osc.install_starter_kit(lay, "", "essential", apps=[])
-    assert rep.needs_console == ["d2x-cios-installer", "d2x-cios-installer-vwii"]
-    assert "d2x-cios-installer" not in rep.not_found
-    from rewii.core.osc import kit_lines
-    lines, _bad = kit_lines(rep)
-    assert any("console type isn't set" in ln and "d2x-cios-installer" in ln for ln in lines)
-    assert osc.install_starter_kit(lay, "wii", "essential", apps=[]).needs_console == []
-
-
 def test_apps_inside_apps_is_reported_once_and_fixed_without_errors(lay):
     inner = lay.apps / "apps" / "WiiXplorer"
     inner.mkdir(parents=True)

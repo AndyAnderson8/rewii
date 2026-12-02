@@ -66,7 +66,7 @@ class HomebrewPane(Pane):
         self.action_details(str(ev.row_key.value))
 
     def _core(self) -> set[str]:
-        return {i.slug for i in osc.starter_kit(self._platform(), "essential")}
+        return {i.slug for i in osc.starter_kit("essential")}
 
     def reload(self) -> None:
         self._load(False)
@@ -303,7 +303,7 @@ class HomebrewPane(Pane):
             self.app.notify("Misplaced copies are fixed in the Drive section, not removed here",
                             severity="warning")
             return
-        kit = {x.slug: x for x in osc.starter_kit(self._platform(), "essential")}
+        kit = {x.slug: x for x in osc.starter_kit("essential")}
         core = [kit[k] for k in self.table.selected_keys() if k in kit and k in self.installed]
         if core:
             core_installs = [self.installed[x.slug] for x in core]

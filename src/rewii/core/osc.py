@@ -33,7 +33,6 @@ INDEX_MAX_AGE = 86400
 RECORD_NAME = "osc_installed.json"
 MAX_INDEX_BYTES = 32 * 1024 ** 2
 MAX_ARCHIVE_BYTES = 2 * 1024 ** 3     # largest app zip ReWii will download
-PLATFORMS = ("wii", "vwii", "wii_mini")
 # Settings.console_type -> OSC platform name
 PLATFORM_BY_CONSOLE = {**{ct: console.osc_platform(ct) for ct in console.CONSOLE_TYPES},
                        "wii_mini": "wii_mini", "": ""}
@@ -614,7 +613,6 @@ class StarterItem:
     slug: str
     essential: bool
     why: str
-    platforms: tuple[str, ...] = PLATFORMS     # restrict beyond OSC's own list
     name: str = ""                             # display name ("" = the slug)
     required: bool = False                     # the drive can't play games without it
     without: str = ""                          # what stops working if it is removed (core apps)
@@ -643,10 +641,6 @@ STARTER_KIT: tuple[StarterItem, ...] = (
     StarterItem("SaveGame_Manager_GX", True, "Backs up and restores Wii saves on USB",
                 name="SaveGame Manager GX",
                 without="Saves can't be copied between the Wii and the drive, so Saves gets nothing new."),
-    StarterItem("d2x-cios-installer", True, "Installs the d2x cIOS that playing games from USB needs",
-                ("wii",), name="d2x cIOS Installer"),
-    StarterItem("d2x-cios-installer-vwii", True, "Installs the d2x cIOS on a Wii U (vWii)",
-                ("vwii",), name="d2x cIOS Installer (vWii)"),
     StarterItem("priiloader", False, "Brick protection (the softmod guide usually installs it already)",
                 name="Priiloader"),
     StarterItem("wiixplorer", False, "File manager on the Wii", name="WiiXplorer"),
@@ -658,13 +652,15 @@ STARTER_KIT: tuple[StarterItem, ...] = (
 )
 """Starter kit slugs (verified against the live OSC index, 2026-11).
 
-Not on OSC: the d2xl cIOS installer for the Wii mini (``sysfiles``). The softmod itself
-(Homebrew Channel, BootMii, NAND backup) is out of ReWii's scope.
+The softmod itself (Homebrew Channel, BootMii, NAND backup) and the d2x cIOS are
+prerequisites done with wii.hacks.guide, out of ReWii's scope.
 """
 
 
-def _kit_selection(which: str | Iterable[str]) -> list[StarterItem]:
-    """``which`` is "essential", "optional" (the non-essential ones), "all", or slugs."""
+def starter_kit(which: str | Iterable[str] = "essential") -> list[StarterItem]:
+    """Kit items; ``which`` is "essential", "optional" (the non-essential ones), "all",
+    or slugs. Whether an app runs on the console is up to the shop's own list
+    (:func:`install_starter_kit` skips the ones that don't)."""
     if isinstance(which, str):
         if which not in ("essential", "optional", "all"):
             raise OSCError(f"unknown starter kit selection: {which!r}")
@@ -673,30 +669,12 @@ def _kit_selection(which: str | Iterable[str]) -> list[StarterItem]:
     return [i for i in STARTER_KIT if i.slug.lower() in wanted]
 
 
-def starter_kit(platform: str = "", which: str | Iterable[str] = "essential"
-                ) -> list[StarterItem]:
-    """Kit items for ``platform`` (Settings.console_type or OSC name); ``which`` as in
-    :func:`_kit_selection`."""
-    p = PLATFORM_BY_CONSOLE.get(platform, platform)
-    if not p:
-        # console type not set: leave out what only suits one console (the cIOS
-        # installers) rather than putting both on the drive
-        return [i for i in _kit_selection(which) if i.platforms == PLATFORMS]
-    return [i for i in _kit_selection(which) if p in i.platforms]
-
-
-def console_specific_items(which: str | Iterable[str] = "essential") -> list[StarterItem]:
-    """Kit items that depend on the console type (left out until it is known)."""
-    return [i for i in _kit_selection(which) if i.platforms != PLATFORMS]
-
-
 @dataclass
 class StarterKitReport:
     installed: list[str] = field(default_factory=list)
     unsupported: list[str] = field(default_factory=list)   # not for this console
     not_found: list[str] = field(default_factory=list)     # no longer on OSC
     failed: dict[str, str] = field(default_factory=dict)
-    needs_console: list[str] = field(default_factory=list)  # left out: console type not set
 
 
 def kit_lines(rep: StarterKitReport) -> tuple[list[str], bool]:
@@ -715,11 +693,6 @@ def kit_lines(rep: StarterKitReport) -> tuple[list[str], bool]:
         lines.append("Not on the Open Shop Channel any more: " + ", ".join(rep.not_found))
     if rep.unsupported:
         lines.append("Not for this console type (skipped): " + ", ".join(rep.unsupported))
-    if rep.needs_console:
-        lines.append("Left out because the console type isn't set yet: " + ", ".join(rep.needs_console)
-                     + ".\nThe cIOS installer depends on the console (Wii, Wii U or Wii mini). Set the "
-                     "console in Settings, then use Guides \u2192 \"Install the d2x cIOS\" \u2192 \"Get the files\" to "
-                     "put the right one on the drive.")
     return lines, bool(failed or rep.not_found)
 
 
@@ -735,11 +708,9 @@ def install_starter_kit(layout: DriveLayout, platform: str = "",
     layout.require_root()
     apps = list(apps) if apps is not None else fetch_index()
     report = StarterKitReport()
-    if not PLATFORM_BY_CONSOLE.get(platform, platform):
-        report.needs_console = [i.slug for i in console_specific_items(which)]
     todo: list[App] = []
     p = PLATFORM_BY_CONSOLE.get(platform, platform)
-    for item in starter_kit(platform, which):
+    for item in starter_kit(which):
         a = find_app(apps, item.slug)
         if a is None:
             report.not_found.append(item.slug)
