@@ -641,8 +641,6 @@ STARTER_KIT: tuple[StarterItem, ...] = (
     StarterItem("SaveGame_Manager_GX", True, "Backs up and restores Wii saves on USB",
                 name="SaveGame Manager GX",
                 without="Saves can't be copied between the Wii and the drive, so Saves gets nothing new."),
-    StarterItem("priiloader", False, "Brick protection (the softmod guide usually installs it already)",
-                name="Priiloader"),
     StarterItem("wiixplorer", False, "File manager on the Wii", name="WiiXplorer"),
     StarterItem("CleanRip", False, "Dumps your own Wii/GameCube discs to USB"),
     StarterItem("sntp", False, "Sets the Wii clock from the internet"),
@@ -655,6 +653,14 @@ STARTER_KIT: tuple[StarterItem, ...] = (
 The softmod itself (Homebrew Channel, BootMii, NAND backup) and the d2x cIOS are
 prerequisites done with wii.hacks.guide, out of ReWii's scope.
 """
+
+
+#: Shop apps used while softmodding or repairing the Wii (once, from the guide), not day to
+#: day: Homebrew lists them on their own, so it's clear they can go if not needed.
+SOFTMOD_TOOLS = frozenset({
+    "d2x-cios-installer", "d2x-cios-installer-vwii", "nanddumper_ios", "priiloader", "LoadPriiloader",
+    "SysCheckME", "SysCheckHDE", "ARCME", "BootMiiConfigurationEditor", "DmpMiNND",
+})
 
 
 def starter_kit(which: str | Iterable[str] = "essential") -> list[StarterItem]:

@@ -10,6 +10,7 @@ Loading screen styles (Settings.forwarder_style):
                   (CFG's built-in splash image is replaced with the cover)
   * ``black``   - a plain black screen until the game starts
                   (``intro=0`` is passed to CFG through the DOL's argv area)
+  * ``original`` - CFG's own start-up screen, untouched (what CRAP/WiiGSC channels show)
 
 Ported from Andy's make_wad.py (which replaced CRAP).
 """
@@ -32,7 +33,7 @@ from .fileops import align, part_path
 from .ids import BRACKETED_ID_BYTES_RE
 from .layout import safe_name
 
-STYLES = ("cover", "black")
+STYLES = ("cover", "black", "original")
 
 # Games whose banners brick the Wii Menu when installed as a channel
 # (wii.hacks.guide/wiigsc). Matched on the first 3 characters of the game ID.
@@ -475,7 +476,7 @@ def make_channel(game_path: Path, out_dir: Path, *, style: str = "cover", fat: b
                 raise ForwarderError("Channels can only be made for Wii games")
             risk = brick_risk(gid)
             if risk:
-                raise BannerBrickRisk(f"{risk} is known to brick the Wii Menu as a channel - refusing")
+                raise BannerBrickRisk(f"{risk} is known to brick the Wii Menu as a channel, so ReWii won't make one")
             try:
                 banner = read_wii_file(d, "opening.bnr", MAX_BANNER_SIZE)
             except DiscError as e:

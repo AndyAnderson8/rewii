@@ -10,11 +10,11 @@ binary can be identified.
 |---|---|---|---|---|
 | `ConfUsbLoader.dol` | Configurable USB Loader (by oggzee and contributors), "direct start" build for WBFS-partition drives, as distributed with CRAP (by WiiCrazy, later renamed WiiGSC) | GPLv2 | https://github.com/jayfen7/cfg-loader (export of the Google Code project) | `6f97f62a693ad3ce8fbf959e84f27232fe8bd0c9e6a559599c086fa3591a20c9` |
 | `ConfUsbLoaderFat.dol` | The same loader, FAT/NTFS build | GPLv2 | as above | `21d6d3ab198205effd2ea4567c60dbfe35a8c3dceeaf67352ed24b8d8d6699b7` |
-| `nand_loader.app` | NAND loader stub that boots the channel's DOL, as emitted by CRAP | believed GPLv2 - **unverified** | bundled with CRAP | `b2034ac3b46bc10d8de702830d7c3f79ffd0d6cfd78f4548a73ca20e65ae1fd8` |
+| `nand_loader.app` | NAND loader stub that boots the channel's DOL, as emitted by CRAP | believed GPLv2, **unverified** | bundled with CRAP | `b2034ac3b46bc10d8de702830d7c3f79ffd0d6cfd78f4548a73ca20e65ae1fd8` |
 | `gc_banner_template.bnr` | GameCube channel banner template (`data/binary/custom_banner.bnr`) from USB Loader GX by Dimok and contributors | GPLv3 | https://github.com/wiidev/usbloadergx | `40ff3bb76cca1d7c0e9c9c9cc13250f9dca1c62263b18be57bbd800a71b8b31c` |
-| `ticket_template.tik`, `tmd_template.tmd` | Fakesigned ticket/TMD templates from CRAP (data structures, no program code) | no license stated - **unverified** | bundled with CRAP | `e4e9285cd760b411472491f9d2ae67f9bb661dca29da2532d58b2910d6d27f90`, `237121d170b07a323bf744ef53879263865da87685a418788ff06e8cd4c4aa36` |
+| `ticket_template.tik`, `tmd_template.tmd` | Fakesigned ticket/TMD templates from CRAP (data structures, no program code) | no license stated, **unverified** | bundled with CRAP | `e4e9285cd760b411472491f9d2ae67f9bb661dca29da2532d58b2910d6d27f90`, `237121d170b07a323bf744ef53879263865da87685a418788ff06e8cd4c4aa36` |
 
-### What is not verified - stated plainly
+### What is not verified, stated plainly
 
 - **Exact upstream revisions are not known.** The two loader builds and the NAND loader were taken
   from a CRAP distribution, which does not record which cfg-loader revision they were built from,

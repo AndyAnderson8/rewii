@@ -1,5 +1,5 @@
-"""What a guide's "Get the files" button does: put the apps that guide's steps on the
-Wii need onto the drive."""
+"""What a guide's "Install" button does: put the apps that guide's steps on the Wii need
+onto the drive."""
 from __future__ import annotations
 
 from ...core import guides as GD
@@ -33,4 +33,4 @@ async def prepare_for_guide(pane: Pane, g: GD.Guide) -> None:
     if not g.prepare or pane.need_drive() is None:
         return
     if await install_apps(pane, PREPARE_APPS.get(g.prepare, [])):
-        await pane.message("Ready", f"The files for “{g.title}” are on the drive. Follow the steps on the Wii.")
+        await pane.message("Ready", f"What “{g.title}” needs is on your USB drive. Follow the steps on the Wii.")

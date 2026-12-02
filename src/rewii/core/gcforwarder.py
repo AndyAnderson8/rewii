@@ -397,9 +397,9 @@ def make_gc_channel(game_path: Path, layout: DriveLayout | Path, out_dir: Path, 
     try:
         rel = "/" + game_path.resolve().relative_to(drive_root.resolve()).as_posix()
     except ValueError as e:
-        raise ForwarderError("the game must be on the Wii drive (put it on the drive first)") from e
+        raise ForwarderError("the game must be on the Wii's USB drive (put it there first)") from e
     if disc_no:
-        raise ForwarderError("make the channel for disc 1 - Nintendont switches to disc 2 by itself")
+        raise ForwarderError("make the channel for disc 1 (Nintendont switches to disc 2 by itself)")
     title = title or disc_title
     gb = read_gc_banner(game_path)
     if not publisher and gb:

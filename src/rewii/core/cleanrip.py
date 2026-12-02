@@ -99,7 +99,7 @@ class CleanRipDump:
             return f"a part can't be read ({e})"
         if size in VALID_DISC_SIZES:
             return None
-        return (f"the parts add up to {size / 1e9:.2f} GB, which is not a whole disc - "
+        return (f"the parts add up to {size / 1e9:.2f} GB, which is not a whole disc: "
                 "the last part is probably missing or incomplete")
 
 

@@ -288,13 +288,13 @@ def _prepare_source(src: Path, tmpdir: Path, rep: Reporter) -> Path:
             out = tmpdir / "joined.iso"
             res = cleanrip.join_dump(dump, out, rep.fn, rep.cancel)
             if res.dumpinfo_match is False:
-                raise GameError(f"{dump.name}: the dump is damaged ({', '.join(res.mismatches)}) - rip it again")
+                raise GameError(f"{dump.name}: the dump is damaged ({', '.join(res.mismatches)}). Rip it again.")
             return out
         fmt = sniff_format(src)
         if fmt not in NEEDS_CONVERSION:
             return src
         _need_work_space(tmpdir, convert.expected_iso_size(src, fmt), "convert the game")
-        rep.note(f"Converting {src.name} ({fmt}) - this can take a while")
+        rep.note(f"Converting {src.name} ({fmt}). This can take a while")
         return convert.to_iso(src, tmpdir / "converted.iso", progress=rep.fn, cancel=rep.cancel)
     except (convert.ConvertError, cleanrip.CleanRipError) as e:
         raise GameError(str(e)) from e
@@ -831,7 +831,7 @@ def migrate_wbfs_partition(source: Path, layout: DriveLayout | None = None,
                     else:
                         out.append(f"{title} -> {where}, but the game is DAMAGED on the old drive "
                                    f"({verdict.message}). The copy was kept; it may crash or not "
-                                   "start - rip the disc again if you can.")
+                                   "start. Rip the disc again if you can.")
                         out.damaged += 1
                 except (DiscError, GameError, OSError) as e:      # Cancelled is not caught here
                     remove_quietly(tmp)

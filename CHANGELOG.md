@@ -32,11 +32,11 @@ to be simpler. Everything below is compared with 0.1.0.
 - ReWii has an icon, and names its window "ReWii".
 
 ### Changed
-- New tagline: "ReWii – All-in-one terminal toolkit for softmodded Wiis" (README, `rewii --help`).
+- New tagline: "ReWii: all-in-one terminal toolkit for softmodded Wiis" (README, `rewii --help`).
 - Games and channels go straight onto the drive: "Add games…" takes Wii and GameCube
   games and channel WADs together, converts what needs converting and copies them there.
   "Create channels" builds channels into the drive's wad/ folder, and the list shows each
-  game's channel. ReWii keeps no copy of your games on the computer - keep your originals.
+  game's channel. ReWii keeps no copy of your games on the computer, so keep your originals.
 - Lists work like a file explorer: tick rows with their checkboxes (the one in the header
   ticks all), double-click a row (or press Enter) for its details, and the buttons act on
   the ticked rows. The number ticked is shown once, at the end of the button row.
@@ -65,7 +65,7 @@ to be simpler. Everything below is compared with 0.1.0.
   longer puts the cIOS installer or its files on the drive, and the cIOS guide is gone.
 - WiiWare and Virtual Console WADs no longer get a "not properly signed" warning (that is
   normal for them); a WAD's details say how it is signed.
-- The title bar shows the version and the drive ("ReWii (v0.2.0) - Drive E:\"); the version and
+- The title bar shows the version and the drive ("ReWii (v0.2.0) - USB drive E:\"); the version and
   drive are dimmed. The window is named "ReWii".
 - Moving through the sidebar with the arrow keys shows each section right away; Enter or a
   click moves into it.
@@ -82,8 +82,8 @@ to be simpler. Everything below is compared with 0.1.0.
 - Settings' Save button is under the settings; the version reads "Current version: v0.2.0".
 - Guides has a Credits page naming the projects ReWii uses, each with its authors and link.
 - Every list starts sorted by its first column (drive, title, game, mod, app), with the arrow
-  showing; ties keep a sensible order. Games are grouped under headings - Wii games, GameCube
-  games, WiiWare, Virtual Console and other channels waiting in wad/ - instead of a Type
+  showing; ties keep a sensible order. Games are grouped under headings (Wii games, GameCube
+  games, WiiWare, Virtual Console and other channels waiting in wad/) instead of a Type
   column, and Homebrew lists the core apps first under their own heading. Sorting sorts
   within each group. Headings run from the left edge in their own colour, underlined, with
   the count in brackets and a blank line above each new group; the keyboard cursor steps
@@ -92,8 +92,22 @@ to be simpler. Everything below is compared with 0.1.0.
   have Wii folders, then the rest.
 - Uninstalling a core app (USB Loader GX, Nintendont, YAWMME, SaveGame Manager GX) asks
   first, saying what stops working without it.
-- Regions are named by the letter Wii Settings shows after the version (U - Americas,
-  E - Europe, Australia, J - Japan, K - Korea).
+- Group headings in lists (e.g., Wii games and Core apps) have their own checkbox, which
+  selects everything under them, and a quiet grey style.
+- The drive check uses three levels, each with one meaning: Error (the Wii can't use the
+  drive), Warning (something on it won't work, like a game or a missing core app) and Info
+  (works, but good to know). Their icons are the same width.
+- Homebrew lists softmod tools (e.g., cIOS installers, SysCheck, Priiloader and NAND dumpers) in
+  their own group, so it's clear they aren't needed day to day. Priiloader is no longer
+  offered when setting up a drive (the softmod guide installs it).
+- The Drive section is now "USB drive" and Drive backup is "Backup & restore"; the app says
+  "USB drive" where it means the Wii's drive. Lists say "check" and "select" instead of "tick".
+- A guide that needs an app on the drive (CleanRip) shows it in a banner at the top, with an
+  "Install CleanRip" button.
+- Channel loading screen has a third choice, "Original (the loader's own)": the loader's
+  start-up screen, as CRAP and WiiGSC channels show it.
+- Regions are named with the letter Wii Settings shows after the version: Americas (U),
+  Europe, Australia (E), Japan (J) and Korea (K).
 - "Shrink games" (on by default) now covers GameCube games too: they're stored as CISO,
   which Nintendont plays, leaving out the unused part of the disc (Kirby Air Ride: 1.46 GB
   to 0.70 GB). The drive check offers to shrink full-size GameCube images already on the

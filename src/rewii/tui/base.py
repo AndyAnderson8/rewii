@@ -21,7 +21,6 @@ from ..core.findings import Severity
 from ..core.layout import DriveLayout
 from ..core.progress import Cancelled
 from .widgets import Checklist, Choice, Confirm, Details, JobFailed, MarkTable, Message, NoDrive, Options, PickPath
-from . import glyphs
 
 if TYPE_CHECKING:
     from .app import ReWiiApp
@@ -30,9 +29,10 @@ log = logging.getLogger("rewii")
 
 
 #: How each severity looks, in one place: its icon, its colour and the word for it.
-SEVERITY_ICON = {Severity.ERROR: glyphs.ERROR, Severity.WARNING: "!", Severity.INFO: "i"}
+# one narrow character each, so they line up (✖ drew wider than "i")
+SEVERITY_ICON = {Severity.ERROR: "×", Severity.WARNING: "!", Severity.INFO: "i"}
 SEVERITY_STYLE = {Severity.ERROR: "bold red", Severity.WARNING: "bold yellow", Severity.INFO: "bold cyan"}
-SEVERITY_WORD = {Severity.ERROR: "Problem", Severity.WARNING: "Warning", Severity.INFO: "Note"}
+SEVERITY_WORD = {Severity.ERROR: "Error", Severity.WARNING: "Warning", Severity.INFO: "Info"}
 
 
 def severity_icon(severity: object) -> str:
@@ -58,7 +58,7 @@ FAILED: Any = _Failed()
 T = TypeVar("T")
 
 #: What a list says in place of its summary while no drive is chosen.
-NO_DRIVE = "No drive selected - choose one in the Drive section."
+NO_DRIVE = "No USB drive selected. Choose one in the USB drive section."
 
 
 def action(group: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
@@ -203,13 +203,13 @@ class Pane(Vertical):
         """The drive in use, or None after telling the user to choose one."""
         lay = self.rapp.drive_layout
         if lay is None:
-            self.app.notify("Choose your Wii's USB drive first (Drive section, or press d)",
+            self.app.notify("Choose your Wii's USB drive first (USB drive section, or press d)",
                             severity="warning")
             return None
         if not lay.connected():
             # never carry on: writing would re-create the folder on this computer's own disk
             self.app.notify(f"The drive {lay.root} isn't connected. Plug it in (and wait until the "
-                            "computer shows it), or choose another drive in the Drive section.",
+                            "computer shows it), or choose another one in the USB drive section.",
                             severity="error", timeout=10)
             return None
         return lay

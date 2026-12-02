@@ -1,5 +1,5 @@
 """Guides: step-by-step walkthroughs for the things done on the Wii itself.
-A guide's "Get the files" button puts what that guide needs on the drive."""
+A guide's "Install" banner puts what that guide needs on the drive."""
 from __future__ import annotations
 
 from typing import Any
@@ -21,8 +21,10 @@ class GuidesPane(Pane):
     GuidesPane #gright { width: 1fr; height: 1fr; padding: 0 1; border: round $secondary; }
     GuidesPane #gview { height: 1fr; }
     GuidesPane #main { height: 1fr; }
-    GuidesPane #prepbar { height: auto; margin-bottom: 1; }
-    GuidesPane #prepbar Static { width: 1fr; color: $text-muted; padding-left: 1; }
+    /* what the guide needs on the drive: a banner above the steps, not a loose button */
+    GuidesPane #prepbar { height: auto; margin-bottom: 1; padding: 0 1; border: round $accent;
+                          background: $accent 10%; }
+    GuidesPane #prepbar #preptext { width: 1fr; margin-bottom: 1; }
     """
 
     def __init__(self, **kw: Any) -> None:
@@ -37,9 +39,9 @@ class GuidesPane(Pane):
             yield ListView(*[ListItem(Label((f"{glyphs.STAR} " if g.essential else "  ") + g.title), id=f"g-{g.id}")
                              for g in GD.GUIDES], id="glist")
             with Vertical(id="gright"):
-                with Horizontal(id="prepbar", classes="toolbar"):
-                    yield Button("Get the files", id="prepare", variant="primary")
-                    yield Static("Puts what this guide needs on your drive.")
+                with Vertical(id="prepbar"):
+                    yield Static("", id="preptext")
+                    yield Button("Install", id="prepare", variant="primary")
                 with VerticalScroll(id="gview"):
                     yield Markdown("", id="md")
 
@@ -52,8 +54,13 @@ class GuidesPane(Pane):
         if g.link:
             body += f"\n\nMore detail: {g.link}"
         self.query_one("#md", Markdown).update(body)
-        self.query_one("#prepbar").display = bool(g.prepare)
-        self.query_one("#prepare", Button).disabled = not g.prepare
+        from ._prepare import PREPARE_APPS
+        apps = " and ".join(PREPARE_APPS.get(g.prepare, []))
+        self.query_one("#prepbar").display = bool(apps)
+        self.query_one("#prepare", Button).disabled = not apps
+        if apps:
+            self.query_one("#preptext", Static).update(f"This guide needs [b]{apps}[/b] on your USB drive.")
+            self.query_one("#prepare", Button).label = f"Install {apps}"
 
     @on(ListView.Highlighted, "#glist")
     def _hl(self, ev: ListView.Highlighted) -> None:

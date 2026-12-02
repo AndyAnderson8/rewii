@@ -33,8 +33,8 @@ CONSOLE_LABELS = {"wii": "Wii", "vwii": "Wii U (vWii)", "mini": "Wii mini", "fam
 #: console type -> name shown in the Settings choice (the plain Wii says "original" there)
 CONSOLE_CHOICE_LABELS = {**CONSOLE_LABELS, "wii": "Wii (original)"}
 #: A region as Wii Settings shows it: the letter after the version in its top-right corner (4.3U)
-REGION_CHOICE_LABELS = {"NTSC-U": "U - Americas", "PAL": "E - Europe, Australia", "NTSC-J": "J - Japan",
-                        "NTSC-K": "K - Korea"}
+REGION_CHOICE_LABELS = {"NTSC-U": "Americas (U)", "PAL": "Europe, Australia (E)", "NTSC-J": "Japan (J)",
+                        "NTSC-K": "Korea (K)"}
 
 #: region -> Wii Menu version letter, and back
 REGION_LETTER = {"NTSC-U": "U", "PAL": "E", "NTSC-J": "J", "NTSC-K": "K"}

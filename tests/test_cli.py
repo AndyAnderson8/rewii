@@ -214,5 +214,5 @@ def test_channel_out_refuses_a_folder_whose_parent_is_missing(capsys, tmp_path, 
     on the computer."""
     gone = tmp_path / "not-mounted" / "wad"
     code, _out, err = run(capsys, "channel", "--out", str(gone), str(make_wii_iso(tmp_path / "g.iso")))
-    assert code == 2 and "is the drive plugged in" in err
+    assert code == 2 and "Is the USB drive plugged in" in err
     assert not gone.parent.exists()

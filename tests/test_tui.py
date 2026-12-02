@@ -821,7 +821,7 @@ async def test_drive_check_runs_by_itself_and_explains_each_fix(tmp_path, monkey
         lv = pane.query_one("#findings", ListView)
         text = str(lv.children[ids.index("nested_apps")].query_one(".text", Static).render())
         assert "apps/apps" in text and "Fix:" not in text              # the button says what the fix does
-        assert "problem" in str(pane.query_one("#checked", Label).render())
+        assert "warning" in str(pane.query_one("#checked", Label).render())
         # every problem has its own button saying what it does; no "Fix this" / "Fix all"
         assert not pane.query("#fix") and not pane.query("#fixall")
         junk = lv.children[ids.index("mac_junk")].query_one(".fixbtn", Button)
@@ -1371,7 +1371,7 @@ async def test_jobs_are_written_to_the_drive_history(tmp_path):
     assert "ReWii " in hist and "Adding 1 game(s) to the drive: done" in hist
     import json
     assert json.loads((tmp_path / "drive" / "rewii" / "drive.json").read_text())["last_used_with"].startswith("ReWii ")
-    assert app.title.startswith("ReWii (v") and app.sub_title.startswith("Drive ")
+    assert app.title.startswith("ReWii (v") and app.sub_title.startswith("USB drive ")
     assert str(app.format_title(app.title, app.sub_title)) == f"{app.title} - {app.sub_title}"
     assert str(app.format_title(app.title, "")) == app.title
 
@@ -1495,3 +1495,25 @@ async def test_drives_list_the_one_in_use_first_then_wii_drives(tmp_path, monkey
         await until(pilot, lambda: len(t.row_keys()) == 3, "the drives")
         assert t.row_keys() == ["dz", "db", "da"]
         assert "in use" in t.get_row("dz")[1].plain
+
+
+async def test_a_group_heading_ticks_everything_under_it(tmp_path):
+    app = make_app(tmp_path)
+    async with app.run_test(size=SIZE) as pilot:
+        t = Wd.MarkTable()
+        await app.screen.mount(t)
+        t.set_columns("Name")
+        t.fill([("a", ["A"]), ("b", ["B"]), ("c", ["C"])], groups={"a": "One", "b": "One", "c": "Two"})
+        await settle(pilot)
+        one, two = [k for k in t.row_keys() if t.is_heading(k)]
+        t.toggle(one)
+        assert t.selected_keys() == ["a", "b"] and t.get_row(one)[0] == Wd.CHECKED
+        t.toggle("a")                                     # one item off: the group box clears
+        assert t.get_row(one)[0] == Wd.UNCHECKED and t.selected_keys() == ["b"]
+        t.toggle(one)
+        assert t.selected_keys() == ["a", "b"]
+        t.toggle(one)
+        assert t.selected_keys() == []
+        await pilot.click(t, offset=(1, t.row_keys().index(two) + 2))    # the heading's box (1 blank line above)
+        await settle(pilot)
+        assert t.selected_keys() == ["c"] and t.current_key() != two

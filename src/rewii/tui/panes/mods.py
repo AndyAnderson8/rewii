@@ -120,7 +120,7 @@ class ModsPane(Pane):
 
     def compose(self) -> ComposeResult:
         yield Label("Mods", classes="title")
-        yield Static("Riivolution mods (new levels, tracks…). They play from the game disc with the Riivolution app.", classes="hint")
+        yield Static("Riivolution mods (e.g., new levels and tracks). They play from the game disc with the Riivolution app.", classes="hint")
         with Horizontal(classes="toolbar"):
             yield Button("Add a mod…", id="addmod", variant="primary")
             yield Button("Remove", id="rmmod", disabled=True)
@@ -194,7 +194,7 @@ class ModsPane(Pane):
         from ...core import riivolution as RV
         mods = self._ticked()
         if not mods:
-            self.app.notify("Tick mods ReWii added (mods added by hand have to be removed by hand)",
+            self.app.notify("Select mods ReWii added (mods added by hand have to be removed by hand)",
                             severity="warning")
             return
         if not await self.confirm("Remove mods", "Remove these mods from the drive? Files other mods use "

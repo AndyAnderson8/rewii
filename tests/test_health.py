@@ -227,7 +227,7 @@ def test_big_file_on_fat32_target(layout):
         make_sparse(big)
         set_length(big, 5 * GiB)                     # sparse
     f = next(f for f in check(layout) if f.id == "file_too_big")
-    assert f.fix_id == "split_file" and f.severity == ERROR
+    assert f.fix_id == "split_file" and f.severity == WARN   # one game won't load: a warning, not a drive error
     # on an NTFS drive big files are fine
     ntfs = good_drive(volumes=[Volume("/dev/sdb1", 1, "NTFS", free=100 * GiB)])
     assert "file_too_big" not in ids(check(layout, ntfs))

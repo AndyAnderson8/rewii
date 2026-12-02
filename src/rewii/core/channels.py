@@ -220,7 +220,7 @@ def build_channel(game_path: Path, settings: Settings, *, layout: DriveLayout | 
     rep = Reporter(progress)
     if out_dir is None:
         if layout is None:
-            raise ForwarderError("choose the Wii drive (or a folder) to put the channel in")
+            raise ForwarderError("choose the Wii's USB drive (or a folder) to put the channel in")
         lay = DriveLayout.of(layout)
         lay.require_root()
         out_dir = lay.wad
@@ -228,9 +228,9 @@ def build_channel(game_path: Path, settings: Settings, *, layout: DriveLayout | 
     if di.platform == "wii":
         risk = brick_risk(di.game_id)
         if risk:                       # refuse before fetching anything
-            raise BannerBrickRisk(f"{risk} is known to brick the Wii Menu as a channel - refusing")
+            raise BannerBrickRisk(f"{risk} is known to brick the Wii Menu as a channel, so ReWii won't make one")
     elif layout is None:
-        raise ForwarderError("GameCube channels need the game on the Wii drive")
+        raise ForwarderError("GameCube channels need the game on the Wii's USB drive")
     if cert_chain is None:
         rep.note("Getting the Wii certificate chain")
         cert_chain = fetch_cert_chain()

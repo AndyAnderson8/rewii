@@ -15,6 +15,7 @@ from textual.widgets import Button, DataTable, Input, Label, Static
 from ...core import channels as CH
 from ...core import games as G
 from ...core import wad as W
+from ...core.config import FORWARDER_STYLE_LABELS
 from ...core.disc import PICKABLE_EXTS, cleanrip_part
 from ...core.forwarder import brick_risk
 from ...core.layout import DriveLayout
@@ -153,7 +154,7 @@ class GamesPane(Pane):
 
     def compose(self) -> ComposeResult:
         yield Label("Games", classes="title")
-        yield Static("Games on the drive. Tick to act on them, double-click for details.", classes="hint")
+        yield Static("Games on the USB drive. Check games to delete them or create channels; double-click one for details.", classes="hint")
         with Horizontal(classes="toolbar"):
             yield Button("Add games…", id="add", variant="primary")
             yield Button("Create channels", id="channel", disabled=True)
@@ -311,7 +312,7 @@ class GamesPane(Pane):
         # CleanRip dumps: picking .part0.iso is enough, the other parts are joined automatically
         paths = [p for p in paths if not (cleanrip_part(p.name) or 0) >= 1]    # only the first part
         if not paths:
-            self.app.notify("Pick the .part0.iso of a CleanRip dump - the other parts are joined automatically",
+            self.app.notify("Pick the .part0.iso of a CleanRip dump. The other parts are joined automatically",
                             severity="warning")
             return
         s, look = self.settings, self.rapp.title_lookup
@@ -430,7 +431,7 @@ class GamesPane(Pane):
         games = [r for r in rows if r.game is not None]
         wads = [r for r in rows if r.wad is not None and r.wad.path is not None]
         if not rows:
-            self.app.notify("Tick what to remove", severity="warning")
+            self.app.notify("Select what to delete", severity="warning")
             return
         their_wads = [p for r in games for p in r.channel_wads]
         lines = [r.title for r in games] + [f"{r.title} (WAD in wad/)" for r in wads]
@@ -483,7 +484,7 @@ class GamesPane(Pane):
             return
         rows = [r for r in self._selected_games() if r.channel != CH_NOT_POSSIBLE]
         if not rows:
-            self.app.notify("Tick the games to create channels for", severity="warning")
+            self.app.notify("Select the games to create channels for", severity="warning")
             return
         skipped, games = [], []
         for r in rows:
@@ -504,7 +505,8 @@ class GamesPane(Pane):
         need_art = [g for g in wii if CH.cached_channel_cover(g.game_id) is None] if cover else []
         body = (f"Create {len(games)} channel(s) in the drive's wad/ folder:\n"
                 + titles([g.title for g in games])
-                + (f"\n\nLoading screen: {'cover art and title' if cover else 'black'}" if wii else "")
+                + (f"\n\nLoading screen: {FORWARDER_STYLE_LABELS.get(s.forwarder_style, s.forwarder_style).lower()}"
+                   if wii else "")
                 + ("\nGameCube games start straight in Nintendont." if n_gc else "")
                 + (f"\n\nCover art for {len(need_art)} game(s) will be downloaded from GameTDB." if need_art else "")
                 + ("\n\nThe Wii Menu holds about 48 channels." if len(games) > 20 else ""))
@@ -571,7 +573,7 @@ class GamesPane(Pane):
         found = await self.bg("Looking at the drive", lambda: _related(lay, g)) if lay is not None else ([], [])
         saves, mods = found if found is not FAILED else ([], [])
         if mods:
-            lines.append(f"Mods:      {', '.join(mods)} (Riivolution - see Mods)")
+            lines.append(f"Mods:      {', '.join(mods)} (Riivolution, see Mods)")
         actions = [("cheats", "Cheats…", "Choose this game's cheat codes (Ocarina / Gecko)")]
         if saves:
             actions.append(("saves", f"Saves ({len(saves)})", "Show this game's saves in the Saves section"))

@@ -26,13 +26,13 @@ if TYPE_CHECKING:
 log = logging.getLogger("rewii")
 
 SECTIONS = [
-    ("drive", "Drive"),
+    ("drive", "USB drive"),
     ("games", "Games"),
     ("saves", "Saves"),
     ("cheats", "Cheats"),
     ("mods", "Mods"),
     ("homebrew", "Homebrew"),
-    ("backups", "Drive backup"),
+    ("backups", "Backup & restore"),
     ("guides", "Guides"),
     ("settings", "Settings"),
 ]
@@ -66,7 +66,7 @@ class ReWiiApp(App):
     """
     BINDINGS = [
         Binding("q", "quit", "Quit"),
-        Binding("d", "section('drive')", "Drive", show=False),
+        Binding("d", "section('drive')", "USB drive", show=False),
         Binding("g", "section('games')", "Games", show=False),
         Binding("f5", "reload", "Refresh"),
         Binding("question_mark", "section('guides')", "Guides", show=False),
@@ -84,7 +84,7 @@ class ReWiiApp(App):
             if start and start.is_dir():
                 self.drive_layout = DriveLayout(start)
             elif drive is not None:
-                self.startup_problems.append(f"The drive {drive} isn't there - choose a drive in the Drive section.")
+                self.startup_problems.append(f"The drive {drive} isn't there. Choose one in the USB drive section.")
         except OSError:
             pass
 
@@ -172,7 +172,7 @@ class ReWiiApp(App):
     def _update_subtitle(self) -> None:
         d = self.drive_layout
         # the header reads "ReWii (v0.2.0) - Drive E:\" (see format_title)
-        self.sub_title = f"Drive {d.root}" if d else "No drive"
+        self.sub_title = f"USB drive {d.root}" if d else "No USB drive"
         # the sections that need a drive are dimmed in the sidebar until one is chosen
         from .base import Pane
         for p in self.query(Pane):
@@ -299,7 +299,7 @@ class ReWiiApp(App):
         if getattr(info, "urgent", False):
             self.pane("settings").offer_update(urgent=True)  # type: ignore[attr-defined]
         else:
-            self.notify(f"ReWii {getattr(info, 'latest', '')} is available - Settings → Update now.",
+            self.notify(f"ReWii {getattr(info, 'latest', '')} is available: Settings → Update now.",
                         timeout=15)
 
     def title_lookup(self, game_id: str) -> Optional[str]:
