@@ -1371,7 +1371,7 @@ async def test_jobs_are_written_to_the_drive_history(tmp_path):
     assert "ReWii " in hist and "Adding 1 game(s) to the drive: done" in hist
     import json
     assert json.loads((tmp_path / "drive" / "rewii" / "drive.json").read_text())["last_used_with"].startswith("ReWii ")
-    assert app.title.startswith("ReWii (v") and app.sub_title.startswith("Drive ")
+    assert app.title.startswith("ReWii (v") and app.sub_title.startswith("USB drive ")
     assert str(app.format_title(app.title, app.sub_title)) == f"{app.title} - {app.sub_title}"
     assert str(app.format_title(app.title, "")) == app.title
 

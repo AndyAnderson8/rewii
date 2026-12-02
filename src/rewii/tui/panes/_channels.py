@@ -57,7 +57,7 @@ async def offer_moved_channel_rebuild(pane: Any) -> None:
         body += ("These GameCube channels look for their game where it used to be, so they won't "
                  "start it any more:\n" + "\n".join(f"  {m.game.title} [{m.game_id}]" for m in fixable)
                  + "\n\nRebuild them for the game's new place (in the drive's wad/ folder)? "
-                 "Then install them with YAWMME - each replaces its broken channel.")
+                 "Then install them with YAWMME: each replaces its broken channel.")
     if gone:
         body += ("\n\n" if body else "") + ("These GameCube channels' games aren't on the drive any "
                                              "more:\n" + "\n".join(f"  {m.game_id}" for m in gone)

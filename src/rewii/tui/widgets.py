@@ -70,7 +70,7 @@ class MarkTable(DataTable):
     opens it too, as in the file picker. Clicking a column header sorts by it.
     """
 
-    BINDINGS = [Binding("space", "toggle_mark", "Tick")]
+    BINDINGS = [Binding("space", "toggle_mark", "Select")]
 
     class MarksChanged(TMessage):
         def __init__(self, table: "MarkTable") -> None:
@@ -501,7 +501,7 @@ class NoDrive(Vertical):
         self.what = what
 
     def compose(self) -> ComposeResult:
-        yield Label("No Wii drive chosen yet", classes="head")
+        yield Label("No USB drive chosen yet", classes="head")
         yield Static(f"{self.what} Choose the Wii's USB drive first.", markup=False)
         yield Button("Choose drive", id="nodrive-go", variant="primary")
 
@@ -572,7 +572,7 @@ class Checklist(Dialog[list[str]]):
 
     def compose(self) -> ComposeResult:
         with Vertical():
-            yield Label(f"[b]{self.t}[/b]  [dim]Tick with the boxes; the top box ticks all.[/dim]")
+            yield Label(f"[b]{self.t}[/b]  [dim]Check the boxes; the top box selects all.[/dim]")
             if self.body:
                 yield Static(self.body, id="body", markup=False)
             yield MarkTable(id="list")
@@ -739,7 +739,7 @@ class JobBar(Horizontal):
         """Ask the job to stop (it does after its current step)."""
         if self.token is not None:
             self.token.cancel()
-        self.query_one("#jmsg", Static).update("Stopping after the current step - what's finished is kept")
+        self.query_one("#jmsg", Static).update("Stopping after the current step. What's finished is kept")
         b = self.query_one("#jcancel", Button)
         b.label, b.disabled = "Cancelling…", True
 
@@ -827,7 +827,7 @@ class PickPath(Dialog[list[Path]]):
         if self.folder:
             hint = "Open the folder you want, then press Select."
         elif self.multiple:
-            hint = "Tick the files (the top box ticks all), then press Select. Click a folder to open it."
+            hint = "Check the files you want (the top box selects all), then press Select. Click a folder to open it."
         elif self.either:
             hint = "Click a file to choose it, or open a folder and press Select to choose the folder."
         elif self.any_path:
@@ -907,7 +907,7 @@ class PickPath(Dialog[list[Path]]):
             return
         t = self.query_one("#list", MarkTable)
         names = [self._entries[k].name for k in t.selected_keys()]
-        self.query_one("#picked", Static).update(f"Ticked ({len(names)}): " + ", ".join(names) if names else "")
+        self.query_one("#picked", Static).update(f"Selected ({len(names)}): " + ", ".join(names) if names else "")
 
     @on(MarkTable.MarksChanged)
     def _marks(self) -> None:
@@ -979,7 +979,7 @@ class PickPath(Dialog[list[Path]]):
             if cur is not None and not self._is_dir(cur):
                 self.dismiss([cur])
                 return
-            self.app.notify("Tick the files you want first", severity="warning")
+            self.app.notify("Select the files you want first", severity="warning")
             return
         # Select means "this folder" (files are chosen by clicking them): the highlight sits
         # on the first row of every folder that is opened, which must not count as a choice
@@ -1024,7 +1024,7 @@ class CheatPicker(Dialog[tuple[list[int], dict[int, dict[str, str]]]]):
 
     def compose(self) -> ComposeResult:
         with Vertical():
-            yield Label(f"[b]Cheats – {self.t}[/b]  [dim]Tick cheats with the boxes. Cheats marked {glyphs.EDIT} need a value.[/dim]",
+            yield Label(f"[b]Cheats: {self.t}[/b]  [dim]Check the cheats you want. Cheats marked {glyphs.EDIT} need a value.[/dim]",
                         markup=True)
             yield MarkTable(id="list")
             yield Static("", id="info", markup=False)

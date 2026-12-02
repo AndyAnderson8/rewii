@@ -476,7 +476,7 @@ def make_channel(game_path: Path, out_dir: Path, *, style: str = "cover", fat: b
                 raise ForwarderError("Channels can only be made for Wii games")
             risk = brick_risk(gid)
             if risk:
-                raise BannerBrickRisk(f"{risk} is known to brick the Wii Menu as a channel - refusing")
+                raise BannerBrickRisk(f"{risk} is known to brick the Wii Menu as a channel, so ReWii won't make one")
             try:
                 banner = read_wii_file(d, "opening.bnr", MAX_BANNER_SIZE)
             except DiscError as e:

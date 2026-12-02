@@ -681,7 +681,7 @@ def test_network_errors_say_check_your_connection(tmp_path):
         with pytest.raises(net.NetError) as ei:
             call()
         msg = str(ei.value)
-        assert msg.startswith("Couldn't connect — check your internet connection")
+        assert msg.startswith("Couldn't connect. Check your internet connection")
         assert "hbb1.oscwii.org" in msg and "Connection refused" in msg and "Errno" not in msg
 
 

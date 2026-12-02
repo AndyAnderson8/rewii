@@ -214,7 +214,7 @@ def cmd_channel(a: Any) -> int:
     if out is not None and not out.parent.is_dir():
         # --out is usually a folder on the Wii drive: if the drive isn't mounted, creating the
         # whole path would quietly write the channels onto this computer instead
-        raise CliError(f"{out.parent} doesn't exist - is the drive plugged in?", 2)
+        raise CliError(f"{out.parent} doesn't exist. Is the USB drive plugged in?", 2)
     if out is None and drive is None:
         raise CliError("say where to put the channels: --drive (its wad/ folder) or --out FOLDER")
     info_db = _title_db(s)
@@ -248,8 +248,8 @@ def _fix_moved_channels(lay: DriveLayout, settings: Settings) -> int:
     built, problems = CH.rebuild_moved_channels(settings, lay, moved,
                                                 (lambda gid: db.get(gid)) if db else None)
     for c in built:
-        print(f"rebuilt channel {c.path.name} ({c.channel_id}) and put it in wad/ - "
-              "install it with YAWMME to replace the old one")
+        print(f"rebuilt channel {c.path.name} ({c.channel_id}) and put it in wad/. "
+              "Install it with YAWMME to replace the old one")
     for p in problems:
         print(f"channel not fixed: {p}", file=sys.stderr)
     return len(problems)
@@ -296,7 +296,7 @@ def cmd_migrate(a: Any) -> int:
         bar.done()
     print("\n".join(res) if res else "Nothing new to copy.")
     if res.problems:
-        print(f"{res.skipped} skipped, {res.damaged} copied but damaged - see above.", file=sys.stderr)
+        print(f"{res.skipped} skipped, {res.damaged} copied but damaged (see above).", file=sys.stderr)
         return 1
     return 0
 
@@ -428,7 +428,7 @@ def cmd_format_drive(a: Any) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog="rewii", description="ReWii – all-in-one terminal toolkit for softmodded Wiis. "
+    ap = argparse.ArgumentParser(prog="rewii", description="ReWii: all-in-one terminal toolkit for softmodded Wiis. "
                                  "Run without arguments (or with just --drive PATH) for the full app.",
                                  epilog="Exit codes: 0 done, 1 failed or problems found, 2 wrong usage.")
     ap.add_argument("--version", action="version", version=f"ReWii {__version__}")

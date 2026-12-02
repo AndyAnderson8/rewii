@@ -1,4 +1,4 @@
-"""Drive backup: copy the Wii drive into a folder you choose, and put a backup back."""
+"""Backup & restore: copy the Wii's USB drive into a folder you choose, and put a backup back."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -26,14 +26,14 @@ class BackupsPane(Pane):
     """
 
     def compose(self) -> ComposeResult:
-        yield Label("Drive backup", classes="title")
+        yield Label("Backup & restore", classes="title")
         yield Static("Keep a copy of the Wii's drive on another disk, so nothing is lost if the drive "
                      "fails.", classes="hint")
         with Grid(classes="cards"):
             with Vertical(classes="card"):
                 yield Label(f"{glyphs.DOWN}  Back up the drive", classes="head")
-                yield Static("Copies apps, saves, cover art, settings and channels - and games, if you "
-                             "like - into a folder you choose. Backing up into the same folder again only "
+                yield Static("Copies apps, saves, cover art, settings and channels (and games, if you "
+                             "like) into a folder you choose. Backing up into the same folder again only "
                              "copies what changed.", classes="body")
                 yield Button("Back up drive…", id="snap", variant="primary")
             with Vertical(classes="card -alt"):
@@ -85,7 +85,7 @@ class BackupsPane(Pane):
             return
         ch = await self.choose("Back up drive", "Include games? Games are big, and you probably still have "
                                "the game files. Without them the backup is apps, saves, covers, "
-                               "settings and channels - usually small.",
+                               "settings and channels, which is usually small.",
                                a="Everything but games", b="Include games")
         if ch is None:
             return
@@ -143,6 +143,6 @@ class BackupsPane(Pane):
         self._remember(snap.dir.parent if snap.dir.name.startswith(BK.BACKUP_PREFIX) else snap.dir)
         msg = f"Copied {len(rep.copied)} files ({human_size(rep.bytes_copied)}); {len(rep.skipped)} were already the same."
         if rep.failed_verify:
-            msg += "\n\nThese didn't read back correctly - the drive may be failing:\n  " + \
+            msg += "\n\nThese didn't read back correctly, so the USB drive may be failing:\n  " + \
                    "\n  ".join(rep.failed_verify[:20])
         await self.message("Restored", msg, error=bool(rep.failed_verify))

@@ -92,7 +92,7 @@ class DrivePane(Pane):
         self._checked_key: tuple[Any, ...] | None = None
 
     def compose(self) -> ComposeResult:
-        yield Label("Drive", classes="title")
+        yield Label("USB drive", classes="title")
         yield Static("Pick the Wii's USB drive and press Use drive. Highlight any drive to see what's on it and "
                      "what would need fixing.", classes="hint")
         with Horizontal(classes="toolbar"):
@@ -154,9 +154,9 @@ class DrivePane(Pane):
             t.move_cursor(row=ids.index(want))
         lay = self.layout_
         self.query_one("#current", Label).update(
-            f"Drive in use: [b]{lay.root}[/b]" if lay else
+            f"USB drive in use: [b]{lay.root}[/b]" if lay else
             "No drive in use yet. Plug in the Wii's USB drive, highlight it above and press Use drive"
-            + ("" if ds else " (none found yet - plug it in; it shows up by itself)") + ".")
+            + ("" if ds else " (none found yet: plug it in and it shows up by itself)") + ".")
         self._check_if_changed()
 
     @on(MarkTable.RowHighlighted, "#drives")
@@ -232,8 +232,8 @@ class DrivePane(Pane):
         if needs_format(d):
             what = ("The computer can't read this drive" if d.filesystem in ("", DR.UNKNOWN) else
                     f"This drive uses {d.filesystem}" + (" with GPT partitions" if d.partition_style == "GPT" else ""))
-            body = (f"{what}, which the Wii can't use well. Formatting it as FAT32 fixes that - "
-                    "and erases everything on it.")
+            body = (f"{what}, which the Wii can't use well. Formatting it as FAT32 fixes that, "
+                    "but erases everything on it.")
             if not d.mount_point:
                 if await self.confirm("Format the drive?", body, yes="Format…", no="Cancel"):
                     await self._format(d)
@@ -310,7 +310,7 @@ class DrivePane(Pane):
                                                                  if f.fix_id == Fix.INSTALL_STARTER_APPS])
         if missing is not FAILED and missing and await self.confirm(
                 "Set up the drive?", "This drive doesn't have the apps the Wii needs yet (USB Loader GX, "
-                "Nintendont…). Pick and install them now?", yes="Choose apps…", no="Later"):
+                "Nintendont). Pick and install them now?", yes="Choose apps…", no="Later"):
             await self._setup()
 
     # ------------------------------------------------------------------ health
@@ -486,7 +486,7 @@ class DrivePane(Pane):
         if plan.warnings:
             body += "\n".join("• " + w for w in plan.warnings) + "\n\n"
         body += "EVERYTHING ON THIS DRIVE WILL BE ERASED. Copy anything you want to keep first " \
-                "(Drive backup → Back up drive…)."
+                "(Backup & restore → Back up drive…)."
         if plan.requires_admin and not FM.is_admin():
             body += "\n\nYour computer will ask for an administrator password."
         word = (d.label or human_size(d.size)).strip()
@@ -543,13 +543,13 @@ class DrivePane(Pane):
         picked = await choose_apps(
             self, lay, "Set up the drive",
             f"Creates the ReWii folders on {lay.root}, sets up USB Loader GX for them "
-            "and installs (or updates) the apps you tick.", yes="Set up")
+            "and installs (or updates) the apps you check.", yes="Set up")
         if picked is None:
             return
         res = await self.job("Setting up the drive",
                              lambda p, c: setup.setup_drive(lay, s, p, c, which=picked), quiet=True)
         if res is not FAILED:
             lines, bad = res.lines()
-            await self.message("Drive set up" if not bad else "Drive set up - with problems",
+            await self.message("Drive set up" if not bad else "USB drive set up, with problems",
                                "\n\n".join(lines), error=bad)
         self.reload()

@@ -43,12 +43,12 @@ class SavesPane(Pane):
 
     def compose(self) -> ComposeResult:
         yield TitleBar("Saves", "saves")
-        yield Static("Saves on the drive. Tick to back them up into a folder; Restore puts them back.", classes="hint")
+        yield Static("Saves on the USB drive. Check saves to back them up into a folder; Restore puts them back.", classes="hint")
         with Horizontal(classes="toolbar"):
             yield Button("Back up", id="backup", variant="primary", disabled=True)
             yield Button("Restore…", id="restore")
             yield Button("Export .gci", id="gci", disabled=True,
-                         tooltip="Copy each GameCube save out of the ticked memory cards as a .gci file.")
+                         tooltip="Copy each GameCube save out of the selected memory cards as a .gci file.")
             yield Input(placeholder="Filter…", id="filter")
             yield Static("", id="drive-count", classes="selcount")
         yield MarkTable(id="drive")
@@ -105,7 +105,7 @@ class SavesPane(Pane):
     async def action_backup(self) -> None:
         saves = self._ticked()
         if not saves:
-            self.app.notify("Tick the saves to back up", severity="warning")
+            self.app.notify("Select the saves to back up", severity="warning")
             return
         picked = await self.pick("Folder to back the saves up into", folder=True)
         if not picked:
@@ -127,7 +127,7 @@ class SavesPane(Pane):
     async def action_gci(self) -> None:
         cards = [s for s in self._ticked() if s.kind == SV.KIND_MEMCARD]
         if not cards:
-            self.app.notify("Tick Nintendont memory cards (.raw)", severity="warning")
+            self.app.notify("Select Nintendont memory cards (.raw)", severity="warning")
             return
         picked = await self.pick("Where to save the .gci files", folder=True)
         if not picked:
@@ -186,7 +186,7 @@ class SavesPane(Pane):
                 seen.add(v.game_id)
                 newest.add(str(i))
         ticked = await self.checklist(
-            "Restore saves", "Tick the saves to put back on the drive. Each game's newest backup is ticked.",
+            "Restore saves", "Check the saves to put back on the USB drive. Each game's newest backup is already checked.",
             [(str(i), f"{v.title or v.game_id} [{v.game_id}] - {v.when}",
               f"{v.kind}, {human_size(v.size)}, from {APP_NAMES.get(v.app, v.app)}", str(i) in newest)
              for i, v in enumerate(versions)], yes="Restore")

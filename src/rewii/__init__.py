@@ -1,4 +1,4 @@
-"""ReWii – all-in-one terminal toolkit for softmodded Wiis."""
+"""ReWii: all-in-one terminal toolkit for softmodded Wiis."""
 from __future__ import annotations
 
 

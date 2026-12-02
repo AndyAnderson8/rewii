@@ -58,7 +58,7 @@ FAILED: Any = _Failed()
 T = TypeVar("T")
 
 #: What a list says in place of its summary while no drive is chosen.
-NO_DRIVE = "No drive selected - choose one in the Drive section."
+NO_DRIVE = "No USB drive selected. Choose one in the USB drive section."
 
 
 def action(group: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
@@ -203,13 +203,13 @@ class Pane(Vertical):
         """The drive in use, or None after telling the user to choose one."""
         lay = self.rapp.drive_layout
         if lay is None:
-            self.app.notify("Choose your Wii's USB drive first (Drive section, or press d)",
+            self.app.notify("Choose your Wii's USB drive first (USB drive section, or press d)",
                             severity="warning")
             return None
         if not lay.connected():
             # never carry on: writing would re-create the folder on this computer's own disk
             self.app.notify(f"The drive {lay.root} isn't connected. Plug it in (and wait until the "
-                            "computer shows it), or choose another drive in the Drive section.",
+                            "computer shows it), or choose another one in the USB drive section.",
                             severity="error", timeout=10)
             return None
         return lay

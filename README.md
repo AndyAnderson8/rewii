@@ -2,17 +2,17 @@
 
 # ReWii
 
-**ReWii – All-in-one terminal toolkit for softmodded Wiis.** Everything you do on the computer side once your Wii has the Homebrew Channel and the d2x cIOS ([wii.hacks.guide](https://wii.hacks.guide) covers both):
+**ReWii: all-in-one terminal toolkit for softmodded Wiis.** Everything you do on the computer side once your Wii has the Homebrew Channel and the d2x cIOS ([wii.hacks.guide](https://wii.hacks.guide) covers both):
 
-- **Games** – add Wii and GameCube games (ISO, WBFS, CISO, RVZ, WIA, NKit, CleanRip dumps) straight onto the drive in the right layout, with cover art; each new game is checked for damage.
-- **Channels** – put any Wii or GameCube game on the Wii Menu, right from the Games list. For Wii games, choose the loading screen it shows while the game starts: the **cover art and title**, or plain **black**. GameCube channels start the game straight in Nintendont.
-- **WADs** – add Virtual Console, WiiWare and other channel WADs to the drive for YAWMME; ReWii inspects each one and blocks dangerous ones (another console's system files).
-- **Saves** – back up Wii and GameCube saves into a folder you choose (every version kept) and restore them.
-- **Cheats** and **Mods** – pick Ocarina/Gecko cheat codes per game, and add Riivolution mods.
-- **Homebrew** – browse, install and update the Open Shop Channel's apps.
-- **Drive** – format FAT32 at any size (Windows can't format drives over 32 GB as FAT32), set up the apps the Wii needs, and find and fix problems.
-- **Drive backup** – copy the whole drive to a folder you choose, and restore it.
-- **Guides** – step-by-step help for what's done on the Wii itself: installing channels, playing games and online, saves, ripping discs.
+- **Games**: add Wii and GameCube games (ISO, WBFS, CISO, RVZ, WIA, NKit, CleanRip dumps) straight onto the drive in the right layout, with cover art; each new game is checked for damage.
+- **Channels**: put any Wii or GameCube game on the Wii Menu, right from the Games list. For Wii games, choose the loading screen it shows while the game starts: the **cover art and title**, or plain **black**. GameCube channels start the game straight in Nintendont.
+- **WADs**: add Virtual Console, WiiWare and other channel WADs to the drive for YAWMME; ReWii inspects each one and blocks dangerous ones (another console's system files).
+- **Saves**: back up Wii and GameCube saves into a folder you choose (every version kept) and restore them.
+- **Cheats** and **Mods**: pick Ocarina/Gecko cheat codes per game, and add Riivolution mods.
+- **Homebrew**: browse, install and update the Open Shop Channel's apps.
+- **USB drive**: format FAT32 at any size (Windows can't format drives over 32 GB as FAT32), set up the apps the Wii needs, and find and fix problems.
+- **Backup & restore**: copy the whole USB drive to a folder you choose, and restore it.
+- **Guides**: step-by-step help for what's done on the Wii itself: installing channels, playing games and online, saves, ripping discs.
 
 Softmodding the Wii itself (installing the Homebrew Channel, BootMii and backing up its NAND) is out of scope: follow [wii.hacks.guide](https://wii.hacks.guide) first, and keep the NAND backup it has you make.
 
@@ -21,7 +21,7 @@ Softmodding the Wii itself (installing the Homebrew Channel, BootMii and backing
 Everything lives on one FAT32 USB drive; no SD card needed. Plug it into the Wii's **back USB port closest to the edge**.
 
 ```
-apps/                       homebrew (USB Loader GX, Nintendont, YAWMME, …)
+apps/                       homebrew (e.g., USB Loader GX, Nintendont and YAWMME)
 wbfs/Title [ID]/ID.wbfs     Wii games (split into .wbf1… over 4 GB)
 games/Title [ID]/game.iso   GameCube games (+ disc2.iso)
 txtcodes/  codes/           cheats
@@ -48,7 +48,7 @@ It runs in a terminal window and works with the mouse or keyboard.
 ```
 uv sync
 uv run rewii                # the app
-uv run rewii --help         # scriptable commands (games, channel, verify, health, setup, drives, …)
+uv run rewii --help         # scriptable commands (games, channel, verify, health, setup, drives and more)
 uv run pytest               # tests (hermetic: no network, nothing written outside temp folders)
 uv run ruff check src tests && uv run mypy src/rewii
 uv run pyinstaller packaging/rewii.spec   # build the single-file app
@@ -78,8 +78,9 @@ ReWii's channels carry their own copy of Configurable USB Loader in "direct star
 
 - **Cover art and title** loading screen: the cover on the left, the game's title, publisher and year beside it, "Loading…" underneath. It replaces the loader's own start-up image.
 - **Black** style: the loader is started with `intro=0`, so the screen stays black until the game starts.
+- **Original** style: the loader's own start-up screen, untouched (what CRAP and WiiGSC channels show).
 
-**GameCube channels** contain their own copy of Nintendont (v6.509 or newer, taken from the Open Shop Channel). It's started with an autoboot config pointing at the game's folder on the USB drive, and with AHB access in the channel's TMD. The channel banner is built from USB Loader GX's GameCube banner template: the disc's own banner picture becomes the channel picture and icon, and the title, publisher, year and description from GameTDB fill the template's text. Your `nincfg.bin` settings (video mode, memory card size…) are carried over.
+**GameCube channels** contain their own copy of Nintendont (v6.509 or newer, taken from the Open Shop Channel). It's started with an autoboot config pointing at the game's folder on the USB drive, and with AHB access in the channel's TMD. The channel banner is built from USB Loader GX's GameCube banner template: the disc's own banner picture becomes the channel picture and icon, and the title, publisher, year and description from GameTDB fill the template's text. Your `nincfg.bin` settings (e.g., video mode and memory card size) are carried over.
 
 - Make the channel for disc 1; Nintendont switches to `disc2.iso` itself.
 - The channel points at the game's folder on the drive. If the game is renamed or moved, ReWii rebuilds the channel for you (same channel ID), and you reinstall it with YAWMME.

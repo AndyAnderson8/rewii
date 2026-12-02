@@ -81,7 +81,7 @@ def _unreachable(url: str, e: BaseException) -> NetError:
     is :class:`Unreachable`; a timeout or a dropped connection half-way may be a one-off."""
     detail = re.sub(r"^\[(Errno|WinError) -?\d+\]\s*", "", str(e)) or type(e).__name__
     kind = Unreachable if isinstance(e, (httpx.ConnectError, httpx.ConnectTimeout)) else NetError
-    return kind("Couldn't connect \u2014 check your internet connection "
+    return kind("Couldn't connect. Check your internet connection "
                     f"({_host(url)}: {detail}).")
 
 

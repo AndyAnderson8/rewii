@@ -109,7 +109,7 @@ class SettingsPane(Pane):
         self._show_update(info)
         notes = (info.notes or "").strip()
         body = (f"Version v{info.latest} is available (current version: v{__version__})."
-                + ("\n\nIt fixes something urgent - please update." if urgent or info.urgent else "")
+                + ("\n\nIt fixes something urgent, so please update." if urgent or info.urgent else "")
                 + (f"\n\n{notes[:1200]}" if notes else ""))
         if not update.can_update_itself():
             await self.message("Update available", body + f"\n\nDownload it from {info.url}")

@@ -489,7 +489,7 @@ def check_temp_files(layout: DriveLayout) -> list[Finding]:
         msg += " ReWii can delete the unfinished ones."
     if len(old) < len(found):
         msg += (f" {len(found) - len(old)} of them changed less than an hour ago and may belong to "
-                "a copy that is still running, so those are left alone for now - check again later.")
+                "a copy that is still running, so those are left alone for now. Check again later.")
     return [Finding("temp_leftovers", WARN if old else INFO, msg,
                     Fix.DELETE_TEMP_FILES if old else None, layout.root,
                     {"paths": [str(p) for p in old], "recent": len(found) - len(old)})]

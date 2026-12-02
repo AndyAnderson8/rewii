@@ -41,7 +41,7 @@ class HomebrewPane(Pane):
 
     def compose(self) -> ComposeResult:
         yield Label("Homebrew", classes="title")
-        yield Static("Open Shop Channel apps on the drive. Tick to act on them, double-click for details.", classes="hint")
+        yield Static("Open Shop Channel apps on the USB drive. Check apps to install, update or remove them; double-click one for details.", classes="hint")
         with Horizontal(classes="toolbar"):
             yield Button("Install", id="install", variant="primary", disabled=True)
             yield Button("Update", id="update", disabled=True)
@@ -155,7 +155,7 @@ class HomebrewPane(Pane):
         rows.sort(key=lambda r: order[groups[r[0]]])
         self.table.fill(rows, groups=groups)
         n_up = len(self.updates)
-        empty = (" · nothing installed yet - see 'Browse all apps'"
+        empty = (" · nothing installed yet (see Browse all apps)"
                  if self.only_installed and not self.installed else "")
         self.query_one("#summary", Static).update(
             f"{len(self.apps)} apps available · {len(self.installed)} installed" +
@@ -209,7 +209,7 @@ class HomebrewPane(Pane):
                 await self.details(i.display_name, (i.short_description + "\n\n" if i.short_description else "")
                                    + f"Version {i.version or '?'}" + (f" by {i.coder}" if i.coder else "")
                                    + f"\nFolder: {i.path.name}\n\n"
-                                   + ("A misplaced copy - the Drive section's check can move it into place."
+                                   + ("A misplaced copy. The USB drive check can move it into place."
                                       if i.nested else "Not from the Open Shop Channel, so ReWii can't update it."))
             return
         inst = self.installed.get(a.slug)
@@ -218,7 +218,7 @@ class HomebrewPane(Pane):
                 f"Works on: {', '.join(a.supported_platforms) or '?'}\n"
                 f"Installed: {inst.version if inst else 'no'}")
         if a.writes_to_nand:
-            body += "\n\nNote: this app changes the Wii's system memory - use with care."
+            body += "\n\nNote: this app changes the Wii's system memory. Use it with care."
         await self.details(a.name, body)
 
     async def _install(self, apps: list[osc.App]) -> None:
@@ -260,7 +260,7 @@ class HomebrewPane(Pane):
 
     async def _confirm_install(self, apps: list[osc.App], verb: str) -> None:
         if not apps:
-            self.app.notify("Tick apps first", severity="warning")
+            self.app.notify("Select apps first", severity="warning")
             return
         layout = self.need_drive()
         if layout is None:
@@ -273,7 +273,7 @@ class HomebrewPane(Pane):
         body = f"{verb} into apps/ on {layout.root}:\n\n" + titles(lines)
         nand = [a.name for a in apps if a.writes_to_nand]
         if nand:
-            body += ("\n\nHeads up: these change the Wii's system memory when you run them - make "
+            body += ("\n\nHeads up: these change the Wii's system memory when you run them. Make "
                      "sure you have a NAND backup first:\n" + titles(nand))
         if not await self.confirm(f"{verb} {len(apps)} app(s)" if len(apps) > 1 else f"{verb} {apps[0].name}",
                                   body, yes=verb):
@@ -301,7 +301,7 @@ class HomebrewPane(Pane):
             self.app.notify("Select installed apps", severity="warning")
             return
         if any(i.nested for i in targets):
-            self.app.notify("Misplaced copies are fixed in the Drive section, not removed here",
+            self.app.notify("Misplaced copies are fixed in the USB drive section, not removed here",
                             severity="warning")
             return
         kit = {x.slug: x for x in osc.starter_kit("essential")}
@@ -313,7 +313,7 @@ class HomebrewPane(Pane):
             it = "it" if len(core) == 1 else "them"
             ok = await self.confirm(
                 "Uninstall a core app?",
-                f"{'This is a core app' if len(core) == 1 else 'These are core apps'}: every ReWii drive "
+                f"{'This is a core app' if len(core) == 1 else 'These are core apps'}: every ReWii USB drive "
                 f"is set up with {it}, and the drive may not work as intended without {it}.\n\n{lines}"
                 f"\n\nThe drive check will list {it} as missing."
                 + (f"\n\nAlso uninstalls: {', '.join(others)}" if others else ""),
