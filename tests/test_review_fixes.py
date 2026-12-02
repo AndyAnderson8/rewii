@@ -332,6 +332,14 @@ def test_a_double_clicked_rewii_in_windows_terminal_moves_to_its_own_window():
     cmd = WC.relaunch_command(r"C:\Apps\rewii.exe", ["--drive", "E:\\"], r"C:\Windows")
     assert cmd[0].endswith("conhost.exe") and "System32" in cmd[0] and cmd[1:] == [r"C:\Apps\rewii.exe", "--drive", "E:\\"]
     assert WC.move_to_own_window() is False                                      # not Windows: nothing happens
+    exe, explorer = r"C:\Apps\rewii.exe", r"C:\Windows\explorer.exe"
+    assert WC.explorer_started([exe, explorer], exe)            # the one-file launcher, then Explorer
+    assert WC.explorer_started([explorer], exe)
+    assert not WC.explorer_started([exe, r"C:\Windows\System32\cmd.exe"], exe)  # typed in cmd
+    assert not WC.explorer_started([exe, ""], exe)              # parent unknown
+    assert not WC.explorer_started([], exe)
+    env = WC.relaunch_env({"_PYI_APPLICATION_HOME_DIR": "x", "PATH": "p"})
+    assert env[WC.RELAUNCHED] == "1" and env["PYINSTALLER_RESET_ENVIRONMENT"] == "1" and env["PATH"] == "p"
 
 
 def test_the_cover_launch_screen_is_a_loading_screen_that_fits_and_keeps_its_colours():
