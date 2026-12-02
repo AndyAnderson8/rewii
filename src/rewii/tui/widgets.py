@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import Any, Generic, Optional, TypeVar
 from collections.abc import Callable, Iterable, Sequence
 
+from rich.segment import Segment
+from rich.style import Style
 from rich.text import Text
 from textual import events, on
 from textual.app import ComposeResult
@@ -42,17 +44,14 @@ def cursor_key(table: DataTable) -> Optional[str]:
 CHECKED, UNCHECKED = "[✓]", "[ ]"
 
 
-#: How a group heading in a list looks: unlike any row (accent colour, underlined), so
-#: "Wii games" never reads as a game. A note after " – " in the group name is shown dim.
-HEADING_STYLE = "bold underline #ffa62b"
+#: How a group heading in a list looks: a colour no item uses (damaged games are yellow),
+#: bold and underlined, so "Wii games" never reads as a game.
+HEADING_STYLE = "bold underline #9ab8ff"
 
 
 def heading_text(group: str, count: int) -> Text:
-    name, _, note = group.partition(" – ")
-    t = Text.assemble((name, HEADING_STYLE))      # only the name underlined, not the count
-    t.append(f"  {count}", style="dim")
-    if note:
-        t.append(f"  {note}", style="dim italic")
+    t = Text.assemble((group, HEADING_STYLE))     # only the name underlined, not the count
+    t.append(f" ({count})", style="dim")
     return t
 
 
@@ -174,11 +173,13 @@ class MarkTable(DataTable):
         self.clear()
         for key, cells in self._ordered():
             heading = self.is_heading(key)
+            # a heading after the first gets a blank line above it, between the groups
+            height = 2 if heading and self.row_count else 1
             if self._mark_col is None:
-                self.add_row(*cells, key=key)
+                self.add_row(*cells, key=key, height=height)
             else:
                 box = "" if heading or key in self.boxless else CHECKED if key in self.marked else UNCHECKED
-                self.add_row(box, *cells, key=key)
+                self.add_row(box, *cells, key=key, height=height)
         self.boxless |= {k for k in self.row_keys() if self.is_heading(k)}
         shown = self.row_keys()
         if shown:
@@ -218,6 +219,23 @@ class MarkTable(DataTable):
         self.marked.symmetric_difference_update({key})
         self.update_cell(key, self._mark_col, CHECKED if key in self.marked else UNCHECKED)
         self._marks_changed()
+
+    def _render_line_in_row(self, row_key: Any, line_no: int, base_style: Style,
+                            cursor_location: Any, hover_location: Any) -> Any:
+        """Group headings are drawn across the whole row, from the left edge (in line with
+        the checkboxes), never highlighted; the other rows as usual."""
+        if not self.is_heading(row_key.value):
+            return super()._render_line_in_row(row_key, line_no, base_style, cursor_location, hover_location)
+        width = max(self.size.width, self.virtual_size.width)
+        style = base_style + Style.from_meta({"row": self._row_locations.get(row_key), "column": 0,
+                                              "out_of_bounds": True})
+        last = line_no == self.rows[row_key].height - 1
+        text = next((c for c in self.get_row(row_key) if isinstance(c, Text)), Text()) if last else Text()
+        line = Text(" ") + text
+        line.truncate(width, pad=True)
+        segs = [Segment(seg.text, style + seg.style if seg.style else style)
+                for seg in line.render(self.app.console, end="")]
+        return [], [segs]
 
     # the keyboard cursor steps over group headings (they aren't items)
     def _off_heading(self, step: int) -> None:

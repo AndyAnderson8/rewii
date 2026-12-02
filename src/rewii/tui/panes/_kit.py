@@ -12,7 +12,7 @@ from ...core.layout import DriveLayout
 from ..base import Pane
 
 #: The heading over the apps a ReWii drive is set up with (Homebrew uses it too)
-CORE_GROUP = "Core apps – what a ReWii drive uses"
+CORE_GROUP = "Core apps"
 
 CONSOLE_WHY = ("ReWii needs to know which console you have to pick the right cIOS installer "
                "(the wrong one can brick it).")

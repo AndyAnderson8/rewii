@@ -1455,3 +1455,44 @@ async def test_the_keyboard_cursor_steps_over_group_headings(tmp_path):
         assert t.current_key() == "b"
         await pilot.press("up", "up")
         assert t.current_key() == "a"                     # never onto the first heading
+
+
+async def test_uninstalling_a_core_app_warns_what_stops_working(tmp_path, monkeypatch):
+    shop = [osc.App("Nintendont", "Nintendont", version="6.5", category="utilities", supported_platforms=["wii"]),
+            osc.App("wiixplorer", "WiiXplorer", version="r259", category="utilities", supported_platforms=["wii"])]
+    monkeypatch.setattr(osc, "fetch_index", lambda refresh=False: shop)
+    for a in ("Nintendont", "wiixplorer"):
+        d = tmp_path / "drive" / "apps" / a
+        d.mkdir(parents=True)
+        (d / "boot.dol").write_bytes(b"x")
+    app = make_app(tmp_path, console_type="wii")
+    async with app.run_test(size=SIZE) as pilot:
+        app.action_section("homebrew")
+        pane = app.pane("homebrew")
+        await until(pilot, lambda: set(items(pane.table)) == {"Nintendont", "wiixplorer"}, "the apps")
+        pane.table.set_marks(["Nintendont", "wiixplorer"])
+        await settle(pilot)
+        pane.query_one("#remove", Button).press()
+        dlg = await dialog(pilot, Wd.Confirm)
+        assert dlg.t == "Uninstall a core app?" and "GameCube games no longer start" in dlg.body
+        assert "Also uninstalls: wiixplorer" in dlg.body and "set up with it," in dlg.body
+        dlg.query_one("#no", Button).press()
+        await closed(pilot)
+    assert (tmp_path / "drive" / "apps" / "Nintendont" / "boot.dol").exists()
+
+
+async def test_drives_list_the_one_in_use_first_then_wii_drives(tmp_path, monkeypatch):
+    def drive(i, mp):
+        Path(mp).mkdir(parents=True, exist_ok=True)
+        return DR.Drive(f"d{i}", f"/dev/sd{i}", 10**9, model=f"Disk {i}",
+                        volumes=[DR.Volume(f"/dev/sd{i}1", 10**9, filesystem="FAT32", mount_points=[str(mp)])])
+    (tmp_path / "b" / "apps").mkdir(parents=True)                  # looks like a Wii drive
+    ds = [drive("a", tmp_path / "a"), drive("b", tmp_path / "b"), drive("z", tmp_path / "drive")]
+    monkeypatch.setattr(DR, "list_drives", lambda *a, **k: ds)
+    app = make_app(tmp_path)                                          # uses tmp_path/drive
+    async with app.run_test(size=SIZE) as pilot:
+        pane = app.pane("drive")
+        t = pane.query_one("#drives", Wd.MarkTable)
+        await until(pilot, lambda: len(t.row_keys()) == 3, "the drives")
+        assert t.row_keys() == ["dz", "db", "da"]
+        assert "in use" in t.get_row("dz")[1].plain

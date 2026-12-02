@@ -84,8 +84,15 @@ to be simpler. Everything below is compared with 0.1.0.
   showing; ties keep a sensible order. Games are grouped under headings - Wii games, GameCube
   games, WiiWare, Virtual Console and other channels waiting in wad/ - instead of a Type
   column, and Homebrew lists the core apps first under their own heading. Sorting sorts
-  within each group. Headings are underlined in the accent colour so they never read as an
-  item, and the keyboard cursor steps over them.
+  within each group. Headings run from the left edge in their own colour, underlined, with
+  the count in brackets and a blank line above each new group; the keyboard cursor steps
+  over them.
+- The drive list shows the drive in use first (marked "in use"), then drives that already
+  have Wii folders, then the rest.
+- Uninstalling a core app (USB Loader GX, Nintendont, YAWMME, SaveGame Manager GX) asks
+  first, saying what stops working without it.
+- Settings names regions by the letter Wii Settings shows after the version (U - Americas,
+  E - Europe, Australia, J - Japan, K - Korea).
 - Games has no Cover column any more (cover art is still downloaded when games are added,
   and the drive check offers any that are missing).
 - "Create channels" names the loading screen the channels get, has a Preview… button that
