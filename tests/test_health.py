@@ -70,7 +70,7 @@ def layout(tmp_path) -> DriveLayout:
     lay.root.mkdir(parents=True, exist_ok=True)   # the drive is plugged in
     lay.ensure_dirs()
     from rewii.core import osc
-    for item in osc.starter_kit("", "essential"):      # what "Set up" installs
+    for item in osc.starter_kit("essential"):      # what "Set up" installs
         app(lay, item.folder.lower())
     return lay
 
@@ -163,9 +163,9 @@ def test_missing_starter_apps(tmp_path):
     assert f.severity == INFO                     # can play games; the rest of the kit is advice
     # the check looks for exactly what "Set up" installs (one list: osc.STARTER_KIT)
     from rewii.core import osc
-    assert set(f.data["missing"]) == {i.slug.lower() for i in osc.starter_kit("", "essential")} - {
+    assert set(f.data["missing"]) == {i.slug.lower() for i in osc.starter_kit("essential")} - {
         "usbloader_gx", "nintendont"}
-    for item in osc.starter_kit("", "essential"):
+    for item in osc.starter_kit("essential"):
         app(lay, item.folder)
     assert not [f for f in check(lay) if f.id == "missing_apps"]
 

@@ -1,41 +1,23 @@
-"""Guarded downloads from Nintendo's update servers (NUS).
+"""Nintendo's certificate chain, from Nintendo's update servers (NUS).
 
-Builds installable WADs for the system titles the d2x cIOS installer needs (the four
-base IOS, in their Wii and vWii versions), and fetches Nintendo's certificate chain,
-which every channel WAD carries.
+Every channel WAD carries Nintendo's public certificate chain (CA, CP, XS).
+:func:`cert_chain` downloads it once with the Wii Menu 4.3U TMD and ticket,
+checks Nintendo's signatures on it and caches it.
 
-Every high-level function checks the console profile in :class:`Settings` and
-raises :class:`Refused` if the console type/region is unset or wrong, because
-the wrong System Menu or IOS bricks consoles.
-
-The HTTP calls are reimplemented with :mod:`rewii.core.net` (libWiiPy's own
-downloader uses ``requests`` without progress or cancellation). Endpoints and
-the ``wii libnup/1.0`` User-Agent match libWiiPy's ``title/nus.py``.
-Downloads are verified end-to-end: Nintendo's RSA signatures on the TMD and
-ticket must check out and every decrypted content must match its SHA-1.
+The HTTP calls go through :mod:`rewii.core.net`. Endpoints and the
+``wii libnup/1.0`` User-Agent match libWiiPy's ``title/nus.py``.
 """
 from __future__ import annotations
 
 import contextlib
-import dataclasses
-import hashlib
-import re
-from dataclasses import dataclass
-from pathlib import Path
 from typing import Optional
 
 import httpx
-from libWiiPy.title import Title
 from libWiiPy.title.cert import CertificateChain, verify_ca_cert, verify_cert_sig
-from libWiiPy.title.crypto import decrypt_content, encrypt_title_key
 
-from . import config, console, net, wad
-from .config import Settings
-from .fileops import align, write_atomic
-from .layout import DriveLayout
-from .progress import CancelToken, ProgressFn, Reporter
-from .wad import Refused, ensure_allowed, info_from_title
+from . import config, console, net
 from .errors import ReWiiError
+from .fileops import write_atomic
 
 NUS_BASE = "http://nus.cdn.shop.wii.com/ccs/download/"
 NUS_USER_AGENT = "wii libnup/1.0"
@@ -46,68 +28,10 @@ TICKET_SIZE = 0x2A4
 CERT_RSA2048 = 0x300   # CP / XS certificates (signed by the 4096-bit CA)
 CERT_RSA4096 = 0x400   # CA certificate (signed by Root)
 MAX_META_BYTES = 1024 * 1024       # a TMD or cetk is a few KB
-MAX_CONTENT_BYTES = 512 * 1024 ** 2
 
 
 class NusError(ReWiiError):
     """A download from Nintendo's servers failed or didn't verify."""
-
-
-# --------------------------------------------------------------------------- catalog
-@dataclass(frozen=True)
-class CatalogEntry:
-    """One known-good download."""
-
-    key: str
-    title_id: str            # 16 hex digits, lowercase
-    version: int
-    platform: str            # "wii" | "vwii"
-    region: Optional[str]    # None = all regions
-    filename: str            # name the consumer expects
-    description: str
-    wii_common_key: bool = False   # re-encrypt the title key with the Wii common key (vWii IOS)
-
-
-def _ios(n: int, ver: int, platform: str, purpose: str, *, filename: str | None = None,
-         rekey: bool = False) -> CatalogEntry:
-    high = "00000001" if platform == "wii" else "00000007"
-    return CatalogEntry(
-        key=f"{platform}-ios{n}-v{ver}", title_id=f"{high}{n:08x}", version=ver, platform=platform,
-        region=None, filename=filename or f"IOS{n}-64-v{ver}.wad", description=purpose,
-        wii_common_key=rekey)
-
-
-#: Base IOS for the d2x cIOS installer, named as wii.hacks.guide docs/cios.md requires
-#: ("IOS38-64-v4123.wad" ...). vWii versions are re-encrypted with the Wii common key,
-#: as the guide does with NUSGet's "Re-encrypt title using the Wii Common Key".
-CIOS_BASE: dict[str, list[CatalogEntry]] = {
-    "wii": [
-        _ios(38, 4123, "wii", "d2x cIOS base (slot 248)"),
-        _ios(56, 5661, "wii", "d2x cIOS base (slot 249)"),
-        _ios(57, 5918, "wii", "d2x cIOS base (slot 250)"),
-        _ios(58, 6175, "wii", "d2x cIOS base (slot 251)"),
-    ],
-    "vwii": [
-        _ios(38, 4380, "vwii", "d2x cIOS base (slot 248)", rekey=True),
-        _ios(56, 5918, "vwii", "d2x cIOS base (slot 249)", rekey=True),
-        _ios(57, 6175, "vwii", "d2x cIOS base (slot 250)", rekey=True),
-        _ios(58, 6432, "vwii", "d2x cIOS base (slot 251)", rekey=True),
-    ],
-}
-
-# --------------------------------------------------------------------------- guards
-def require_profile(settings: Settings, allowed: tuple[str, ...], what: str) -> str:
-    """Raise :class:`Refused` unless the console profile is set and its type is in ``allowed``.
-
-    Returns the platform ("wii" or "vwii").
-    """
-    profile = settings.profile
-    if not settings.console_type:
-        raise Refused(f"Before ReWii can prepare {what}, tell it which console you have "
-                      "(Settings). Downloading the wrong system files can brick a console.")
-    if settings.console_type not in allowed:
-        raise Refused(f"{what[:1].upper()}{what[1:]} isn't available for the {profile.label}.")
-    return profile.platform
 
 
 # --------------------------------------------------------------------------- HTTP
@@ -115,11 +39,10 @@ def _url(title_id: str, name: str) -> str:
     return f"{NUS_BASE}{title_id.lower()}/{name}"
 
 
-def _fetch(url: str, rep: Reporter | None = None, ok404: bool = False, *,
-           max_bytes: int = MAX_META_BYTES) -> Optional[bytes]:
-    """GET a NUS file with the NUS User-Agent, streaming with progress/cancel.
+def _fetch(url: str, ok404: bool = False) -> Optional[bytes]:
+    """GET a NUS file with the NUS User-Agent.
 
-    Raises :class:`NusError` if the server sends more than ``max_bytes``.
+    Raises :class:`NusError` if the server sends more than ``MAX_META_BYTES``.
     """
     buf = bytearray()
     last_err: Exception | None = None
@@ -134,16 +57,12 @@ def _fetch(url: str, rep: Reporter | None = None, ok404: bool = False, *,
                     raise NusError(f"Nintendo's server returned HTTP {r.status_code} for {what}")
                 for chunk in r.iter_bytes(256 * 1024):
                     buf += chunk
-                    if len(buf) > max_bytes:
+                    if len(buf) > MAX_META_BYTES:
                         raise NusError(f"Nintendo's server sent too much data for {what}; "
                                        "the download is not genuine")
-                    if rep is not None:
-                        rep.advance(len(chunk))
             return bytes(buf)
         except (httpx.HTTPError, httpx.InvalidURL) as e:
             last_err = e
-            if rep is not None:
-                rep.update(max(0, rep.done - len(buf)))
     raise NusError(f"Could not reach Nintendo's update server: {last_err}")
 
 
@@ -207,8 +126,8 @@ def cert_chain() -> bytes:
     """Nintendo's public certificate chain (CA, CP, XS) that every WAD carries.
 
     Read from the cache; downloaded from NUS once (with the Wii Menu 4.3U TMD and
-    ticket, like every other NUS file through :mod:`rewii.core.net`) and cached
-    atomically. Raises :class:`NusError` when it has to be downloaded and can't be.
+    ticket, through :mod:`rewii.core.net`) and cached atomically. Raises
+    :class:`NusError` when it has to be downloaded and can't be.
     This is the one place ReWii gets the chain from.
     """
     p = config.cache_dir() / CERT_CHAIN_CACHE
@@ -230,210 +149,3 @@ def cert_chain() -> bytes:
     with contextlib.suppress(OSError):          # a read-only cache only means downloading again
         write_atomic(p, data)
     return data
-
-
-# --------------------------------------------------------------------------- titles
-def expected_title_id(title_id: str) -> str:
-    """The title ID a genuine TMD/ticket carries for a NUS download path.
-
-    vWii system titles live under ``00000007xxxxxxxx`` on the server, but their
-    TMD and ticket say ``00000001xxxxxxxx`` (with the TMD's vWii flag set).
-    """
-    tid = title_id.lower()
-    return HIGH_WII_SYSTEM + tid[8:] if tid[:8] == HIGH_VWII_SYSTEM else tid
-
-
-HIGH_WII_SYSTEM = wad.HIGH_SYSTEM
-HIGH_VWII_SYSTEM = wad.HIGH_VWII_SYSTEM
-
-
-def load_verified(title_id: str, version: Optional[int]) -> Title:
-    """Download a title's TMD, ticket and certificates and prove they are genuine.
-
-    Used by every download: the TMD and ticket must parse, carry exactly the
-    title ID (and version, when one is asked for) that was requested, and have
-    valid Nintendo signatures. Anything else raises :class:`NusError`, so a
-    captive portal page or a different (even genuine) title can't be mistaken
-    for the requested one. The returned Title has no contents yet.
-    """
-    if not re.fullmatch(r"[0-9a-fA-F]{16}", title_id or ""):
-        raise NusError(f"{title_id!r} is not a title ID")
-    raw_tmd = download_tmd(title_id, version)
-    cetk = download_cetk(title_id)
-    if cetk is None:
-        raise NusError(f"Title {title_id} has no public ticket, so it can't be packed into a WAD")
-    t = Title()
-    try:
-        t.load_tmd(raw_tmd[:tmd_length(raw_tmd)])
-        t.load_ticket(cetk[:TICKET_SIZE])
-        t.cert_chain = CertificateChain()
-        t.cert_chain.load(build_cert_chain(raw_tmd, cetk))
-        t.load_content_records()
-        got_tid = str(t.tmd.title_id).lower()
-        got_ver = int(t.tmd.title_version)
-        tik_tid = bytes(t.ticket.title_id).hex()
-        is_vwii = bool(t.tmd.vwii)
-    except NusError:
-        raise
-    except Exception as e:
-        raise NusError(f"Nintendo's server sent data for {title_id} that can't be read ({e}). "
-                       "Check your internet connection (a Wi-Fi login page can cause this).") from e
-    want = expected_title_id(title_id)
-    if got_tid != want or tik_tid != want:
-        raise NusError(f"Asked Nintendo's server for title {title_id} but received "
-                       f"{got_tid}; the download is not genuine")
-    if title_id.lower()[:8] in (HIGH_WII_SYSTEM, HIGH_VWII_SYSTEM) and \
-            is_vwii != (title_id.lower()[:8] == HIGH_VWII_SYSTEM):
-        raise NusError(f"{title_id}: received the title for the wrong console type; "
-                       "the download is not genuine")
-    if version is not None and got_ver != version:
-        raise NusError(f"Asked Nintendo's server for {title_id} v{version} but received "
-                       f"v{got_ver}; the download is not genuine")
-    try:
-        signed = bool(t.get_is_signed())
-    except Exception:
-        signed = False
-    if not signed:
-        raise NusError(f"{title_id}: Nintendo's signature did not verify; the download is not genuine")
-    return t
-
-
-def _fetch_content(title_id: str, t: Title, rec, rep: Reporter | None) -> tuple[bytes, bytes]:
-    """Download one content and check it: ``(encrypted, decrypted)``.
-
-    The size must be exactly what the signed TMD says and the SHA-1 must match.
-    """
-    size = align(rec.content_size, 16)
-    if size > MAX_CONTENT_BYTES:
-        raise NusError(f"{title_id}: content {rec.content_id:08x} is unreasonably large")
-    data = _fetch(_url(title_id, f"{rec.content_id:08x}"), rep, max_bytes=size)
-    if data is None or len(data) != size:
-        raise NusError(f"{title_id}: content {rec.content_id:08x} has the wrong size")
-    try:
-        dec = decrypt_content(data, t.ticket.get_title_key(), rec.index, rec.content_size)
-        ok = hashlib.sha1(dec).hexdigest() == rec.content_hash.decode().lower()
-    except Exception as e:
-        raise NusError(f"{title_id}: content {rec.content_id:08x} could not be decrypted ({e})") from e
-    if not ok:
-        raise NusError(f"{title_id}: content {rec.content_id:08x} failed its checksum")
-    return data, dec
-
-
-def download_title(title_id: str, version: Optional[int], progress: ProgressFn | None = None,
-                   cancel: CancelToken | None = None) -> Title:
-    """Download a title (TMD, ticket, certs, all contents) and verify it.
-
-    Raises :class:`NusError` if it has no public ticket, the server answers with
-    a different title or version, Nintendo's signature doesn't verify, or a
-    content's size or SHA-1 doesn't match the TMD.
-    """
-    rep = Reporter(progress, cancel)
-    rep.note(f"Downloading {title_id} metadata")
-    rep.check()
-    t = load_verified(title_id, version)
-    rep.check()
-    recs = t.tmd.content_records
-    rep.set_total(sum(align(r.content_size, 16) for r in recs), f"Downloading {title_id}")
-    contents: list[bytes] = []
-    for i, rec in enumerate(recs, start=1):
-        rep.note(f"Downloading content {i} of {len(recs)}")
-        contents.append(_fetch_content(title_id, t, rec, rep)[0])
-    t.content.content_list = contents
-    return t
-
-
-def rekey_for_wii(title: Title) -> None:
-    """Re-encrypt a vWii title key with the Wii common key (index 0), like NUSGet.
-
-    vWii mode can't use the vWii key itself, so installers there need this.
-    This invalidates Nintendo's ticket signature (same as NUSGet does); the
-    d2x installer doesn't need it.
-    """
-    if title.ticket.common_key_index == 0:
-        return
-    key = title.ticket.get_title_key()
-    title.ticket.title_key_enc = encrypt_title_key(key, 0, title.tmd.title_id)
-    title.ticket.common_key_index = 0
-
-
-def download_title_wad(title_id: str, version: Optional[int], dest: Path | str,
-                       progress: ProgressFn | None = None, cancel: CancelToken | None = None, *,
-                       wii_common_key: bool = False, settings: Settings) -> Path:
-    """Download a title from NUS and write it as an installable WAD at ``dest``.
-
-    The result is always run through :func:`rewii.core.wad.classify_risk` for the
-    console in ``settings`` (required); :class:`Refused` is raised, writing
-    nothing, if it would be unsafe there.
-    """
-    dest = Path(dest)
-    title = download_title(title_id, version, progress, cancel)
-    if wii_common_key:
-        rekey_for_wii(title)
-    # download_title checked every content's SHA-1 already
-    info = dataclasses.replace(info_from_title(title, verify_hashes=False), hashes_ok=True)
-    ensure_allowed(info, settings)
-    data = title.dump_wad()
-    return write_atomic(dest, data)
-
-
-def _existing_ok(path: Path, entry: CatalogEntry) -> bool:
-    """True if ``path`` already holds exactly this title/version with good contents.
-
-    Titles ReWii doesn't re-key must still carry Nintendo's signature, so a
-    modified WAD that merely has the right name/ID/version is downloaded again.
-    """
-    if not path.is_file():
-        return False
-    from .wad import WadError, inspect_wad
-    try:
-        info = inspect_wad(path, verify_hashes=True)
-    except WadError:
-        return False
-    if info.title_id != expected_title_id(entry.title_id) or info.version != entry.version:
-        return False
-    if not info.hashes_ok or info.platform != entry.platform:
-        return False
-    if entry.wii_common_key:
-        return info.common_key_index == 0
-    return info.signed
-
-
-def _fetch_entries(entries: list[CatalogEntry], folder: Path, settings: Settings,
-                   progress: ProgressFn | None, cancel: CancelToken | None) -> list[Path]:
-    out: list[Path] = []
-    for i, e in enumerate(entries, start=1):
-        dest = folder / e.filename
-        if _existing_ok(dest, e):
-            out.append(dest)
-            continue
-
-        def sub(ev, i=i, e=e):  # prefix messages with "(1/4) IOS38 ..."
-            if progress is not None:
-                from .progress import ProgressEvent
-                progress(ProgressEvent(ev.done, ev.total, f"({i}/{len(entries)}) {e.description}: {ev.message}",
-                                       ev.unit))
-
-        out.append(download_title_wad(e.title_id, e.version, dest, sub, cancel,
-                                      wii_common_key=e.wii_common_key, settings=settings))
-    return out
-
-
-def cios_entries(settings: Settings) -> list[CatalogEntry]:
-    """The base IOS the d2x installer needs for this console (refuses Wii mini)."""
-    plat = require_profile(settings, ("wii", "family", "vwii"), "cIOS files")
-    return CIOS_BASE[plat]
-
-
-def prepare_cios_files(layout: DriveLayout, settings: Settings, progress: ProgressFn | None = None,
-                       cancel: CancelToken | None = None) -> list[Path]:
-    """Put the d2x cIOS base WADs (``IOS38-64-v4123.wad`` ...) on the drive root.
-
-    Wii / Family Edition get the Wii IOS; vWii gets the vWii IOS re-encrypted
-    with the Wii common key. Wii mini is refused: its d2xl installer brings
-    its own files. Files already present and valid are kept.
-    """
-    entries = cios_entries(settings)
-    layout.require_root()
-    return _fetch_entries(entries, layout.root, settings, progress, cancel)
-
-

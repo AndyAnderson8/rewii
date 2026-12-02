@@ -20,7 +20,6 @@ def test_every_console_type_and_region_is_covered():
     assert set(console.PLATFORM_OF) == set(CONSOLE_TYPES) == set(console.CONSOLE_LABELS)
     assert set(console.REGION_LETTER) == set(REGIONS)
     assert set(console.OSC_PLATFORM_OF) == set(console.PLATFORM_OF.values())
-    assert set(osc.PLATFORMS) == set(console.OSC_PLATFORM_OF.values())
 
 
 def test_other_modules_hold_views_of_the_one_table():

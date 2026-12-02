@@ -2,7 +2,7 @@
 
 # ReWii
 
-**ReWii – All-in-one terminal toolkit for softmodded Wiis.** Everything you do on the computer side once your Wii has the Homebrew Channel:
+**ReWii – All-in-one terminal toolkit for softmodded Wiis.** Everything you do on the computer side once your Wii has the Homebrew Channel and the d2x cIOS ([wii.hacks.guide](https://wii.hacks.guide) covers both):
 
 - **Games** – add Wii and GameCube games (ISO, WBFS, CISO, RVZ, WIA, NKit, CleanRip dumps) straight onto the drive in the right layout, with cover art; each new game is checked for damage.
 - **Channels** – put any Wii or GameCube game on the Wii Menu, right from the Games list. For Wii games, choose the loading screen it shows while the game starts: the **cover art and title**, or plain **black**. GameCube channels start the game straight in Nintendont.
@@ -10,9 +10,9 @@
 - **Saves** – back up Wii and GameCube saves into a folder you choose (every version kept) and restore them.
 - **Cheats** and **Mods** – pick Ocarina/Gecko cheat codes per game, and add Riivolution mods.
 - **Homebrew** – browse, install and update the Open Shop Channel's apps.
-- **Drive** – format FAT32 at any size (Windows can't format drives over 32 GB as FAT32), set up the apps the Wii needs (including the d2x cIOS installer and its files), and find and fix problems.
+- **Drive** – format FAT32 at any size (Windows can't format drives over 32 GB as FAT32), set up the apps the Wii needs, and find and fix problems.
 - **Drive backup** – copy the whole drive to a folder you choose, and restore it.
-- **Guides** – step-by-step help for what's done on the Wii itself: installing the cIOS and channels, playing games and online, saves, ripping discs.
+- **Guides** – step-by-step help for what's done on the Wii itself: installing channels, playing games and online, saves, ripping discs.
 
 Softmodding the Wii itself (installing the Homebrew Channel, BootMii and backing up its NAND) is out of scope: follow [wii.hacks.guide](https://wii.hacks.guide) first, and keep the NAND backup it has you make.
 

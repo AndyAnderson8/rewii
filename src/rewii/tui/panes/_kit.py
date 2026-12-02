@@ -14,8 +14,8 @@ from ..base import Pane
 #: The heading over the apps a ReWii drive is set up with (Homebrew uses it too)
 CORE_GROUP = "Core apps"
 
-CONSOLE_WHY = ("ReWii needs to know which console you have to pick the right cIOS installer "
-               "(the wrong one can brick it).")
+CONSOLE_WHY = ("ReWii needs to know which console you have to install only apps that run on it "
+               "(and to check that WADs are safe for it).")
 
 
 def _on_drive(layout: DriveLayout) -> dict[str, str]:
@@ -33,7 +33,7 @@ async def choose_apps(pane: Pane, layout: DriveLayout, title: str, intro: str, y
     if not await pane.ensure_console(CONSOLE_WHY):
         return None
     ct = pane.settings.console_type
-    kit = osc.starter_kit(ct, "all")
+    kit = osc.starter_kit("all")
     have = await pane.bg("Looking at the drive", lambda: _on_drive(layout))
     have = have or {}
     items = []

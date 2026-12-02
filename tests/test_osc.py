@@ -41,7 +41,7 @@ NIN_ZIP = make_zip({"apps/Nintendont/boot.dol": b"N" * 50,
                     "apps/Nintendont/meta.xml": b"<app><name>Nintendont</name>"
                                                 b"<version>Newer than 4.431</version></app>",
                     "controllers/057E_0337.ini": b"ini"})
-D2X_ZIP = make_zip({"apps/d2x-cios-installer/boot.dol": b"D2X" * 10})
+CLEANRIP_ZIP = make_zip({"apps/CleanRip/boot.dol": b"CR" * 10})
 SNES_ZIP = make_zip({"apps/snes9xgx/boot.dol": b"SNES" * 10})
 
 
@@ -64,8 +64,8 @@ INDEX = [
               ["/apps/usbloader_gx", "/apps/usbloader_gx/language"]),
     api_entry("Nintendont", "Nintendont", "Newer than 4.431", NIN_ZIP,
               ["/controllers", "/apps/Nintendont"]),
-    api_entry("d2x-cios-installer", "d2x cIOS installer", "3.1", D2X_ZIP,
-              ["/apps/d2x-cios-installer"], platforms=("wii",)),
+    api_entry("CleanRip", "CleanRip", "2.1", CLEANRIP_ZIP,
+              ["/apps/CleanRip"], platforms=("wii",)),
     api_entry("snes9xgx", "Snes9x GX", "4.5", SNES_ZIP, ["/apps/snes9xgx"],
               category="emulators"),
 ]
@@ -73,7 +73,7 @@ INDEX = [
 
 def serve(log=None, zips=None):
     zips = zips or {"usbloader_gx": GX_ZIP, "Nintendont": NIN_ZIP,
-                    "d2x-cios-installer": D2X_ZIP, "snes9xgx": SNES_ZIP}
+                    "CleanRip": CLEANRIP_ZIP, "snes9xgx": SNES_ZIP}
 
     def handler(req):
         u = str(req.url)
@@ -100,8 +100,8 @@ def test_index_and_search(cache):
     assert nin.app_folders == ["Nintendont"]
     assert [a.slug for a in osc.search(apps, "loader")][0] == "usbloader_gx"
     assert [a.slug for a in osc.search(apps, "long text", category="emulators")] == ["snes9xgx"]
-    assert "d2x-cios-installer" not in [a.slug for a in osc.search(apps, platform="vwii")]
-    assert "d2x-cios-installer" not in [a.slug for a in osc.search(apps, platform="mini")]
+    assert "CleanRip" not in [a.slug for a in osc.search(apps, platform="vwii")]
+    assert "CleanRip" not in [a.slug for a in osc.search(apps, platform="mini")]
     assert len(osc.search(apps)) == 4
 
 
@@ -208,14 +208,15 @@ def test_starter_kit(tmp_path, cache):
     lay.root.mkdir(parents=True, exist_ok=True)   # the drive is plugged in
     serve()
     apps = osc.fetch_index()
-    assert {i.slug for i in osc.starter_kit("vwii")} >= {"d2x-cios-installer-vwii"}
-    assert "d2x-cios-installer" not in {i.slug for i in osc.starter_kit("vwii")}
-    assert all(not i.essential for i in osc.starter_kit("", "optional"))
+    assert all(i.essential for i in osc.starter_kit()) and "usbloader_gx" in {i.slug for i in osc.starter_kit()}
+    assert all(not i.essential for i in osc.starter_kit("optional"))
     with pytest.raises(OSCError):
-        osc.starter_kit("", "bogus")
+        osc.starter_kit("bogus")
+    vw = osc.install_starter_kit(lay, "vwii", ["CleanRip"], apps=apps)    # the shop says: Wii only
+    assert vw.unsupported == ["CleanRip"] and vw.installed == []
     rep = osc.install_starter_kit(lay, "wii", ["usbloader_gx", "Nintendont",
-                                               "d2x-cios-installer", "yawmME"], apps=apps)
-    assert sorted(rep.installed) == ["Nintendont", "d2x-cios-installer", "usbloader_gx"]
+                                               "CleanRip", "yawmME"], apps=apps)
+    assert sorted(rep.installed) == ["CleanRip", "Nintendont", "usbloader_gx"]
     assert rep.not_found == ["yawmME"] and not rep.failed
     rep2 = osc.install_starter_kit(lay, "wii", ["usbloader_gx"], apps=apps)
     assert rep2.installed == []          # already current

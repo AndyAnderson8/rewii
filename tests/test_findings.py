@@ -46,9 +46,8 @@ def test_every_guide_prepare_action_exists_and_its_apps_are_in_the_starter_kit()
     kit = {i.slug for i in osc.STARTER_KIT}
     for g in guides.GUIDES:
         if g.prepare:
-            assert g.prepare in prepare.PREPARE_APPS or g.prepare in prepare.PREPARE_SPECIAL, \
-                f"guide {g.id!r}: nothing prepares {g.prepare!r}"
+            assert g.prepare in prepare.PREPARE_APPS, f"guide {g.id!r}: nothing prepares {g.prepare!r}"
     for action, slugs in prepare.PREPARE_APPS.items():
         assert slugs and set(slugs) <= kit, f"{action}: {set(slugs) - kit} not in osc.STARTER_KIT"
     used = {g.prepare for g in guides.GUIDES if g.prepare}
-    assert set(prepare.PREPARE_APPS) | prepare.PREPARE_SPECIAL == used    # nothing dead either
+    assert set(prepare.PREPARE_APPS) == used    # nothing dead either

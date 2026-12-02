@@ -174,7 +174,7 @@ def test_setup_command_uses_the_core_setup(drive, capsys, monkeypatch, _isolated
     assert entry.main(["setup", "--drive", str(drive), "--console", "vwii"]) == 2   # asks for -y
     assert calls == [] and not (drive / "rewii").exists()
     out = capsys.readouterr().out
-    assert "usbloader_gx" in out and "d2x-cios-installer-vwii" in out
+    assert "usbloader_gx" in out and "SaveGame_Manager_GX" in out
     assert _isolated.console_type == "vwii"                          # remembered
     assert entry.main(["setup", "--drive", str(drive), "-y"]) == 0
     out = capsys.readouterr().out

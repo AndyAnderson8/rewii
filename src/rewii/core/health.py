@@ -206,9 +206,8 @@ def check_apps(layout: DriveLayout) -> list[Finding]:
                            "Reinstall the app.", None, app))
     if nested is not None and nested.is_dir():
         present.update(sub.name.lower() for sub in _subdirs(nested))
-    # the essential part of the one starter list (osc.STARTER_KIT), minus what depends on
-    # the console type - which a drive check doesn't know
-    missing = [i for i in starter_kit("", "essential") if i.folder.lower() not in present]
+    # the essential part of the one starter list (osc.STARTER_KIT)
+    missing = [i for i in starter_kit("essential") if i.folder.lower() not in present]
     if missing:
         out.append(Finding("missing_apps", WARN if any(i.required for i in missing) else INFO,
                            f"Core apps not installed: {', '.join(i.title for i in missing)}.",

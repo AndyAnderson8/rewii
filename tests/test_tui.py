@@ -277,7 +277,7 @@ async def test_escape_on_either_or_prompts_cancels_the_operation(tmp_path, monke
 
 
 async def test_setup_asks_the_console_then_installs_the_ticked_apps(tmp_path, monkeypatch):
-    """Set-up used to skip the cIOS installer because the console type was never asked."""
+    """Set-up asks the console type first (the shop's apps differ per console)."""
     from rewii.core import online
     calls = []
 
@@ -286,9 +286,6 @@ async def test_setup_asks_the_console_then_installs_the_ticked_apps(tmp_path, mo
         return osc.StarterKitReport(installed=list(which))
     monkeypatch.setattr(osc, "install_starter_kit", fake_kit)
     monkeypatch.setattr(online, "set_loader_private_server", lambda *a, **k: None)
-    from rewii.core import setup
-    cios = []
-    monkeypatch.setattr(setup, "prepare_cios", lambda lay, s, *a: cios.append(s.console_type))
     app = make_app(tmp_path)
     async with app.run_test(size=SIZE) as pilot:
         app.action_section("drive")
@@ -299,9 +296,8 @@ async def test_setup_asks_the_console_then_installs_the_ticked_apps(tmp_path, mo
         opts.query_one("#opt0", Button).press()                     # a Wii
         box = await dialog(pilot, Wd.Checklist)
         lst = box.query_one("#list", Wd.MarkTable)
-        essential = {x.slug for x in osc.starter_kit("wii", "essential")}
-        assert set(lst.selected_keys()) == essential and "d2x-cios-installer" in essential
-        assert "d2x-cios-installer-vwii" not in [k for k, *_ in box.items]   # not for a Wii
+        essential = {x.slug for x in osc.starter_kit("essential")}
+        assert set(lst.selected_keys()) == essential and "usbloader_gx" in essential
         lst.toggle("CleanRip")                                       # an optional extra
         lst.toggle("yawmME")                                         # leave an essential one out
         box.query_one("#ok", Button).press()
@@ -309,8 +305,8 @@ async def test_setup_asks_the_console_then_installs_the_ticked_apps(tmp_path, mo
         await dialog(pilot, Wd.Message)
     assert app.settings.console_type == "wii"
     platform, which = calls[0]
-    assert platform == "wii" and "d2x-cios-installer" in which and "CleanRip" in which
-    assert "yawmME" not in which and cios == ["wii"]            # the cIOS files came along
+    assert platform == "wii" and "usbloader_gx" in which and "CleanRip" in which
+    assert "yawmME" not in which
 
 
 async def test_leaving_out_a_required_app_asks_first(tmp_path, monkeypatch):
