@@ -451,7 +451,7 @@ async def test_first_start_asks_the_console_and_the_drive(tmp_path, monkeypatch)
         assert dlg.query_one("#ok", Button).disabled                   # the console must be chosen
         await until(pilot, lambda: dlg.query_one("#drives", OptionList).option_count == 1, "the drive list")
         dlg.query_one("#ct-vwii").value = True
-        await settle(pilot)
+        await until(pilot, lambda: not dlg.query_one("#ok", Button).disabled, "Continue to be enabled")
         dlg.query_one("#ok", Button).press()
         await until(pilot, lambda: app.drive_layout is not None, "the drive to be used")
         await until(pilot, lambda: len(app.screen_stack) == 1 or not isinstance(app.screen, Welcome), "the dialog")
