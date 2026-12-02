@@ -363,3 +363,23 @@ def test_the_cover_launch_screen_is_a_loading_screen_that_fits_and_keeps_its_col
         if title:
             assert im.getpixel((620, 240)) == F.SPLASH_BG and im.getpixel((30, 240)) == F.SPLASH_BG
     assert len(F.splash_png(None, title="Mario Kart Wii")) <= F._SPLASH_LEN      # no cover: text only
+
+
+def test_the_classic_windows_console_gets_only_characters_its_font_has(monkeypatch):
+    from textual import _border
+    from textual.scrollbar import ScrollBarRender
+    from rewii.tui import glyphs
+    monkeypatch.setattr(_border, "BORDER_CHARS", dict(_border.BORDER_CHARS))
+    monkeypatch.setattr(_border, "BORDER_LOCATIONS", dict(_border.BORDER_LOCATIONS))
+    monkeypatch.setattr(ScrollBarRender, "VERTICAL_BARS", list(ScrollBarRender.VERTICAL_BARS))
+    monkeypatch.setattr(ScrollBarRender, "HORIZONTAL_BARS", list(ScrollBarRender.HORIZONTAL_BARS))
+    glyphs.adapt_textual()                                   # not Windows: nothing changes
+    assert "▊" in str(_border.BORDER_CHARS["tall"])
+    monkeypatch.setattr(glyphs, "limited_font", lambda: True)
+    glyphs.adapt_textual()
+    # Consolas: box drawing, full and half blocks, a few shades - no partial blocks
+    consolas = set(" █▀▄▌▐░▒▓+-|") | {chr(c) for c in range(0x2500, 0x2580)}
+    for name, rows in _border.BORDER_CHARS.items():
+        assert set("".join("".join(r) for r in rows)) <= consolas, name
+    assert set(ScrollBarRender.VERTICAL_BARS + ScrollBarRender.HORIZONTAL_BARS) == {" "}
+    assert glyphs.pick("★", "*") == "*"
