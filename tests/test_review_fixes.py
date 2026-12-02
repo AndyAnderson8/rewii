@@ -457,3 +457,39 @@ def test_a_gamecube_channel_names_its_game_by_the_id_not_a_bracketed_region(monk
     cfg = GCF.build_nin_cfg("/games/Kirby [Europe] [GKYE01]/game.iso", "GKYE01")
     monkeypatch.setattr(F, "read_argv_raw", lambda dol: b"usb:/apps/Nintendont/boot.dol\0" + cfg)
     assert F._game_id_from_loader(b"") == "GKYE01"
+
+
+def test_drive_and_file_audit_regressions(tmp_path, monkeypatch):
+    from rewii.core import backup as B, drives as DR
+    from rewii.core.layout import DriveLayout
+
+    # Windows calls FAT12/FAT16 volumes plain "FAT"
+    assert DR.normalize_fs("FAT") == DR.FAT16 and DR.normalize_fs("FAT32") == DR.FAT32
+    assert DR.normalize_fs("vfat") == DR.FAT32 and DR.normalize_fs("vfat", "FAT16") == DR.FAT16
+    # a drive.json that isn't an object never breaks the history log
+    lay = DriveLayout(tmp_path / "d")
+    lay.manifest.parent.mkdir(parents=True)
+    lay.manifest.write_text("[]")
+    assert lay.read_manifest() == {}
+    lay.note_history("Adding 1 game(s): done")
+    # a backup is named after the volume, not "drive" (a drive letter's root has no name)
+    vol = DR.Drive("d1", "/dev/sdz", 10**9, volumes=[DR.Volume("/dev/sdz1", 10**9, label="WIIUSB")])
+    monkeypatch.setattr(DR, "drive_for_path", lambda p, drives=None: vol)
+    assert B.suggest_label(tmp_path / "d") == "WIIUSB"
+
+
+def test_moving_an_app_up_keeps_clashing_files_visible(tmp_path):
+    from rewii.core import health as H
+    from rewii.core.layout import DriveLayout
+
+    lay = DriveLayout(tmp_path / "d")
+    inner = lay.apps / "wiixplorer" / "wiixplorer"
+    inner.mkdir(parents=True)
+    (inner / "boot.dol").write_bytes(b"new")
+    (inner / "meta.xml").write_text("inner")
+    (inner.parent / "meta.xml").write_text("outer")  # the outer folder has one too
+    f = next(f for f in H.check(lay) if f.path == inner)
+    H.fix(lay, f)
+    assert (lay.apps / "wiixplorer" / "boot.dol").read_bytes() == b"new"
+    assert (inner / "meta.xml").read_text() == "inner"  # still there, where it can be seen
+    assert not any(p.name.endswith(".rewii-tmp") for p in lay.apps.iterdir())

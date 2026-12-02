@@ -101,7 +101,7 @@ def get_bytes(url: str, ok404: bool = False, *, max_bytes: int | None = MAX_BYTE
             if r.status_code == 404 and ok404:
                 return None
             if r.status_code != 200:
-                raise NetError(f"{url} returned HTTP {r.status_code}")
+                raise NetError(f"{_host(url)} answered with an error (HTTP {r.status_code}). Try again later.")
             for chunk in r.iter_bytes(256 * 1024):
                 buf += chunk
                 if max_bytes is not None and len(buf) > max_bytes:
@@ -193,7 +193,7 @@ def download(
     try:
         with client().stream("GET", url) as r:
             if r.status_code != 200:
-                raise NetError(f"{url} returned HTTP {r.status_code}")
+                raise NetError(f"{_host(url)} answered with an error (HTTP {r.status_code}). Try again later.")
             try:
                 length = int(r.headers.get("content-length") or 0)
             except ValueError:

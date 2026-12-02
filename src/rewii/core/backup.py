@@ -20,7 +20,8 @@ from pathlib import Path
 from typing import Optional
 
 from .drives import human_size
-from .layout import GAME_DIR_NAMES, DriveLayout, safe_name
+from .fat32 import FAT32_MAX_FILE
+from .layout import GAME_DIR_NAMES, safe_name
 from .fileops import (
     PARTIAL_DIR_SUFFIX,
     UnsafePath,
@@ -37,7 +38,6 @@ from .errors import ReWiiError
 
 MANIFEST = "manifest.json"
 FILES = "files"
-GAME_DIRS = GAME_DIR_NAMES
 # OS clutter that is never backed up
 SKIP_NAMES = {
     "system volume information",
@@ -51,7 +51,6 @@ SKIP_NAMES = {
 }
 MTIME_SLACK = 2.0  # FAT32 stores mtimes with 2-second resolution
 TZ_SHIFT_MAX_HOURS = 26  # UTC-12..UTC+14 apart, see _same()
-FAT32_MAX_FILE = 0xFFFFFFFF  # 4 GiB - 1: the largest file FAT32 can hold
 
 
 class BackupError(ReWiiError):
@@ -94,7 +93,7 @@ class FileEntry:
 
 def _is_game_path(rel: str) -> bool:
     first = rel.split("/", 1)[0].lower()
-    return first in GAME_DIRS
+    return first in GAME_DIR_NAMES
 
 
 def _skip(name: str) -> bool:
@@ -340,25 +339,13 @@ class CopyReport:
 
 def _cluster_size(path: Path) -> int:
     """Allocation unit of the filesystem holding ``path`` (files take whole clusters)."""
+    from .drives import cluster_size_from_os
+
     p = Path(path)
     while not p.exists() and p.parent != p:
         p = p.parent
-    try:
-        if hasattr(os, "statvfs"):
-            st = os.statvfs(p)
-            return int(st.f_frsize or st.f_bsize) or 4096
-        import ctypes  # Windows
-
-        spc, bps = ctypes.c_ulong(0), ctypes.c_ulong(0)
-        free, total = ctypes.c_ulong(0), ctypes.c_ulong(0)
-        root = os.path.splitdrive(os.path.abspath(p))[0] + "\\"
-        if ctypes.windll.kernel32.GetDiskFreeSpaceW(  # type: ignore[attr-defined]
-            root, ctypes.byref(spc), ctypes.byref(bps), ctypes.byref(free), ctypes.byref(total)
-        ):
-            return int(spc.value * bps.value) or 4096
-    except (OSError, AttributeError, ValueError):
-        pass
-    return 4096
+    where = os.path.splitdrive(os.path.abspath(p))[0] + "\\" if os.name == "nt" else str(p)
+    return cluster_size_from_os(where) or 4096
 
 
 def _space_needed(todo: list[tuple[Path, Path, FileEntry]], cluster: int) -> int:
@@ -466,7 +453,13 @@ def restore_snapshot(
 
 
 def suggest_label(drive: Path) -> str:
-    """A default backup label: the drive manifest name, else the folder/volume name."""
-    lay = DriveLayout(Path(drive))
-    name = lay.read_manifest().get("label") or Path(drive).resolve().name or "drive"
+    """A default backup label: the drive's volume name (a drive letter's root has no folder
+    name: "E:\\" would make every backup "drive"), else its folder name."""
+    from .drives import drive_for_path
+
+    try:
+        d = drive_for_path(Path(drive))
+    except Exception:  # noqa: BLE001 - only a name: never let it stop a backup
+        d = None
+    name = (d.label if d is not None else "") or Path(drive).resolve().name or "drive"
     return safe_name(str(name))

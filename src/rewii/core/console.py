@@ -69,10 +69,6 @@ class SystemMenu43:
     version: int  # title version (v513 = 4.3U ...)
     nus_title_id: str  # where NUS serves it
 
-    @property
-    def letter(self) -> str:
-        return REGION_LETTER[self.region]
-
 
 #: The only Wii Menus ReWii knows: 4.3 per (platform, region). Versions from NUSGet's
 #: database. There is no Korean vWii and no downloadable Wii mini menu.

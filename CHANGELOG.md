@@ -145,6 +145,12 @@ to be simpler. Everything below is compared with 0.1.0.
   channel loading screen, and the Korean-console setting.
 
 ### Fixed
+- On Windows a FAT16 drive (often an old SD card or small stick) was taken for FAT32, so
+  the drive check didn't say the Wii can't use it. The same for a FAT16 card on a Mac.
+- Backups made on Windows were all named "drive"; they're named after the drive's volume.
+- Moving an app up a folder could leave files the outer folder already had hidden for good.
+- A damaged drive.json made every job's history note fail.
+- A ReWii update without a checksum list, or whose download didn't match it, now says so.
 - The "cover art" loading screen crushed covers to a few washed-out colors. It is now a
   loading screen: the cover on the left at one standard size for every game, the title, publisher and
   year beside it from the cover's top edge, and "Loading…" on a line level with its bottom

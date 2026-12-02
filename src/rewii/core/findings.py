@@ -87,7 +87,7 @@ FIX_SUMMARY: dict[str, str] = {
     Fix.CONVERT_GAME: "Add the game again from the Games section.",
     Fix.DOWNLOAD_COVERS: "Download the missing cover art (needs the internet).",
     Fix.SHRINK_GAMES: "Store them as CISO, leaving out the unused space.",
-    Fix.REBUILD_GC_CHANNELS: "Rebuild those channels for the game's new place (then install them with YAWMME).",
+    Fix.REBUILD_GC_CHANNELS: "Rebuild those channels so they find the game again, then install them with YAWMME.",
 }
 
 

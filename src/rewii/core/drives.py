@@ -205,13 +205,26 @@ def human_size(n: Optional[int]) -> str:
     return f"{n} B"
 
 
+def _mac_fs(info: dict, content: str) -> str:
+    """A macOS volume's file system from its diskutil info. diskutil calls FAT16 and FAT32
+    both "msdos": only the user-visible name tells them apart."""
+    fs = normalize_fs(info.get("FilesystemType") or info.get("FilesystemName") or content)
+    if str(info.get("FilesystemName", "")).upper().endswith("FAT16)") or "FAT16" in str(
+        info.get("FilesystemUserVisibleName", "")
+    ):
+        fs = FAT16
+    return fs
+
+
 def normalize_fs(name: Optional[str], version: Optional[str] = None) -> str:
     """Map an OS-specific filesystem name onto ReWii's names."""
     n = (name or "").strip().lower()
     v = (version or "").strip().upper()
     if not n:
         return UNKNOWN
-    if n in ("vfat", "fat", "msdos", "ms-dos", "fat32", "dos_fat_32", "ms-dos (fat32)", "ms-dos fat32"):
+    if n == "fat":  # Windows says "FAT" for FAT12/FAT16 and "FAT32" for FAT32
+        return FAT32 if v == "FAT32" else FAT16
+    if n in ("vfat", "msdos", "ms-dos", "fat32", "dos_fat_32", "ms-dos (fat32)", "ms-dos fat32"):
         if v in ("FAT16", "FAT12"):
             return FAT16
         return FAT32
@@ -415,11 +428,7 @@ def parse_diskutil(
             pcontent = p.get("Content") or pinfo.get("Content") or ""
             if pcontent in ("EFI", "Apple_Boot", "Microsoft Reserved"):
                 continue
-            fs = normalize_fs(pinfo.get("FilesystemType") or pinfo.get("FilesystemName") or pcontent)
-            if pinfo.get("FilesystemName", "").upper().endswith("FAT16)") or "FAT16" in pinfo.get(
-                "FilesystemUserVisibleName", ""
-            ):
-                fs = FAT16
+            fs = _mac_fs(pinfo, pcontent)
             if fs == UNKNOWN and pcontent == "Windows_NTFS":
                 fs = NTFS
             if fs == UNKNOWN and pcontent == "Windows_FAT_32":
@@ -445,7 +454,7 @@ def parse_diskutil(
                 Volume(
                     device="/dev/" + ident,
                     size=size,
-                    filesystem=normalize_fs(info.get("FilesystemType") or content),
+                    filesystem=_mac_fs(info, content),  # a whole-disk ("superfloppy") volume
                     label=entry.get("VolumeName") or info.get("VolumeName") or "",
                     mount_points=[mp] if mp else [],
                     cluster_size=_as_int(info.get("VolumeAllocationBlockSize")) or None,
