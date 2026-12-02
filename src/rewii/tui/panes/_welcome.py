@@ -53,7 +53,7 @@ class Welcome(Dialog[tuple[str, Optional[DR.Drive]]]):
                 for c in CONSOLE_TYPES:
                     yield RadioButton(f"{CONSOLE_CHOICE_LABELS[c]}  [dim]{HINTS.get(c, '')}[/dim]",
                                       value=c == self.console_type, id=f"ct-{c}")
-            yield Label("Select its USB drive", classes="q")
+            yield Label("Select your USB drive", classes="q")
             yield OptionList(id="drives")
             yield Static("Plug it in. It shows up here.", id="nodrive")
             with Horizontal():

@@ -75,7 +75,7 @@ to be simpler. Everything below is compared with 0.1.0.
 - Sections that work on the drive (Games, Saves, Cheats, Mods, Homebrew, Drive backup) show
   "No Wii drive chosen yet" with a Choose drive button until one is chosen, and are dimmed in
   the sidebar meanwhile.
-- ReWii opens on Drive. The first start has one window to select your console and its USB
+- ReWii opens on Drive. The first start has one window to select your console and your USB
   drive, then carries on as if Use drive was pressed (format and
   set-up offers). The Home section is gone.
 - Settings' Save button is under the settings; the version reads "Current version: v0.2.0".
