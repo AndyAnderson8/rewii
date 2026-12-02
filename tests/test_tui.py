@@ -53,7 +53,7 @@ def make_app(tmp_path: Path, drive: bool = True, **settings) -> ReWiiApp:
 
 def items(table) -> list[str]:
     """The row keys of a list, without its group headings."""
-    return [k for k in table.row_keys() if not table.is_heading(k)]
+    return table.item_keys()
 
 
 async def settle(pilot, n: int = 4) -> None:
@@ -1371,7 +1371,7 @@ async def test_jobs_are_written_to_the_drive_history(tmp_path):
     assert "ReWii " in hist and "Adding 1 game(s) to the drive: done" in hist
     import json
     assert json.loads((tmp_path / "drive" / "rewii" / "drive.json").read_text())["last_used_with"].startswith("ReWii ")
-    assert app.title.startswith("ReWii (v") and app.sub_title.startswith("USB drive ")
+    assert app.title.startswith("ReWii (v") and app.sub_title.startswith("Drive ")
     assert str(app.format_title(app.title, app.sub_title)) == f"{app.title} - {app.sub_title}"
     assert str(app.format_title(app.title, "")) == app.title
 
@@ -1514,6 +1514,13 @@ async def test_a_group_heading_ticks_everything_under_it(tmp_path):
         assert t.selected_keys() == ["a", "b"]
         t.toggle(one)
         assert t.selected_keys() == []
-        await pilot.click(t, offset=(1, t.row_keys().index(two) + 2))    # the heading's box (1 blank line above)
+        await pilot.click(t, offset=(1, t.row_keys().index(two) + 1))    # the heading's box (under the header)
         await settle(pilot)
         assert t.selected_keys() == ["c"] and t.current_key() != two
+        gap = t.row_keys().index(two) - 1                                 # the blank row above it
+        assert t.is_gap(t.row_keys()[gap])
+        before = t.current_key()
+        await pilot.click(t, offset=(1, gap + 1))
+        await pilot.click(t, offset=(10, gap + 1))
+        await settle(pilot)
+        assert t.selected_keys() == ["c"] and t.current_key() == before   # nothing ticked or highlighted

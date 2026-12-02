@@ -42,7 +42,7 @@ the guide's own steps (https://wii.hacks.guide/cios) before you start here.
 
 Then everything lives on **one USB drive**:
 
-1. **USB drive → Use drive**: ReWii formats the drive if the Wii can't read it (that erases it!)
+1. **Drive → Use drive**: ReWii formats the drive if the Wii can't read it (that erases it!)
    and installs the apps the Wii needs: USB Loader GX, Nintendont, YAWMME and SaveGame
    Manager GX.
 2. **Games → Add games**: they go straight onto the drive, with their cover art.

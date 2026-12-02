@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Generic, Optional, TypeVar
 from collections.abc import Callable, Iterable, Sequence
 
+from rich.segment import Segment
 from rich.style import Style
 from rich.text import Text
 from textual import events, on
@@ -141,9 +142,21 @@ class MarkTable(DataTable):
         self._show_rows()
 
     GROUP_PREFIX = "\x00group:"
+    GAP_PREFIX = "\x00gap:"
 
     def is_heading(self, key: Optional[str]) -> bool:
         return bool(key) and str(key).startswith(self.GROUP_PREFIX)
+
+    def is_gap(self, key: Optional[str]) -> bool:
+        """The blank row above a group heading (never highlighted, ticked or opened)."""
+        return bool(key) and str(key).startswith(self.GAP_PREFIX)
+
+    def _not_item(self, key: Optional[str]) -> bool:
+        return self.is_heading(key) or self.is_gap(key)
+
+    def item_keys(self) -> list[str]:
+        """The row keys of the items, without group headings and the gaps between groups."""
+        return [k for k in self.row_keys() if not self._not_item(k)]
 
     def _ordered(self) -> list[tuple[str, list[Any]]]:
         """The rows in display order: sorted by the chosen column (ties keep the order they
@@ -167,6 +180,8 @@ class MarkTable(DataTable):
             members = [r for r in rows if self._groups.get(r[0], "") == g]
             if g:
                 key = f"{self.GROUP_PREFIX}{n}"
+                if out:                            # a blank row between groups
+                    out.append((f"{self.GAP_PREFIX}{n}", [""] * width))
                 self._members[key] = [k for k, _cells in members]
                 out.append((key, [heading_text(g, len(members))] + [""] * (width - 1)))
             out += members
@@ -182,20 +197,17 @@ class MarkTable(DataTable):
         self.clear()
         for key, cells in self._ordered():
             heading = self.is_heading(key)
-            # a heading after the first gets a blank line above it, between the groups
-            height = 2 if heading and self.row_count else 1
             if self._mark_col is None:
-                self.add_row(*cells, key=key, height=height)
+                self.add_row(*cells, key=key)
             else:
-                box = (self._group_box(key) if heading else "" if key in self.boxless
+                box = (self._group_box(key) if heading else "" if key in self.boxless or self.is_gap(key)
                        else CHECKED if key in self.marked else UNCHECKED)
-                self.add_row(box, *cells, key=key, height=height)
+                self.add_row(box, *cells, key=key)
         shown = self.row_keys()
         if shown:
             row = shown.index(keep) if keep in shown else min(keep_row, len(shown) - 1)
-            if self.is_heading(shown[row]) and row + 1 < len(shown):
-                row += 1                          # land on a row, not on a heading
             self.move_cursor(row=row)
+            self._off_heading(1)                  # land on an item, not on a heading or gap
         self._marks_changed()
 
     def selected_keys(self) -> list[str]:
@@ -204,7 +216,7 @@ class MarkTable(DataTable):
 
     def _items(self) -> list[str]:
         """The shown rows that can be ticked (not headings, not box-less rows)."""
-        return [k for k in self.row_keys() if k not in self.boxless and not self.is_heading(k)]
+        return [k for k in self.item_keys() if k not in self.boxless]
 
     def _marks_changed(self) -> None:
         keys = self._items()
@@ -247,21 +259,25 @@ class MarkTable(DataTable):
 
     def _render_line_in_row(self, row_key: Any, line_no: int, base_style: Style,
                             cursor_location: Any, hover_location: Any) -> Any:
-        """A group heading after the first is two lines high: the blank line goes above it
-        (the table would put it below)."""
-        if self.is_heading(row_key.value) and self.rows[row_key].height == 2:
-            line_no = 1 - line_no
-        return super()._render_line_in_row(row_key, line_no, base_style, cursor_location, hover_location)
+        """A gap between groups is drawn plain: no stripe, no hover or cursor highlight."""
+        if not self.is_gap(row_key.value):
+            return super()._render_line_in_row(row_key, line_no, base_style, cursor_location, hover_location)
+        width = max(self.size.width, self.virtual_size.width)
+        return [], [[Segment(" " * width, base_style + Style.from_meta({"gap": True}))]]
 
-    # the keyboard cursor steps over group headings (they aren't items)
+    # the keyboard cursor steps over group headings and gaps (they aren't items)
     def _off_heading(self, step: int) -> None:
         keys = self.row_keys()
         r = self.cursor_row
-        if 0 <= r < len(keys) and self.is_heading(keys[r]):
-            for nr in (r + step, r - step):
-                if 0 <= nr < len(keys) and not self.is_heading(keys[nr]):
-                    self.move_cursor(row=nr)
-                    return
+        if not (0 <= r < len(keys)) or not self._not_item(keys[r]):
+            return
+        for direction in (step, -step):
+            nr = r + direction
+            while 0 <= nr < len(keys) and self._not_item(keys[nr]):
+                nr += direction
+            if 0 <= nr < len(keys):
+                self.move_cursor(row=nr)
+                return
 
     def action_cursor_down(self) -> None:
         super().action_cursor_down()
@@ -329,6 +345,8 @@ class MarkTable(DataTable):
                 self.toggle_all()
             elif isinstance(row, int) and 0 <= row < self.row_count:
                 key = self.row_keys()[row]
+                if self.is_gap(key):
+                    return
                 if self.is_heading(key):
                     self.toggle(key)                # ticks the group; the cursor stays where it is
                 else:
@@ -336,8 +354,9 @@ class MarkTable(DataTable):
                     self.toggle(key)
             return
         row = meta.get("row")
-        if isinstance(row, int) and 0 <= row < self.row_count and self.is_heading(self.row_keys()[row]):
-            event.stop()                            # a heading's name: nothing to open
+        if meta.get("gap") or (isinstance(row, int) and 0 <= row < self.row_count
+                               and self._not_item(self.row_keys()[row])):
+            event.stop()                            # a heading's name or a gap: nothing to open
             event.prevent_default()
             return
         if self.cursor_type == "row" and isinstance(row, int) and 0 <= row < self.row_count:
@@ -501,7 +520,7 @@ class NoDrive(Vertical):
         self.what = what
 
     def compose(self) -> ComposeResult:
-        yield Label("No USB drive chosen yet", classes="head")
+        yield Label("No drive chosen yet", classes="head")
         yield Static(f"{self.what} Choose the Wii's USB drive first.", markup=False)
         yield Button("Choose drive", id="nodrive-go", variant="primary")
 
@@ -637,7 +656,9 @@ class JobBar(Horizontal):
     resolves to its result, or to ``JobFailed``/``Cancelled`` instances."""
 
     DEFAULT_CSS = """
-    JobBar { height: 2; background: $boost; border-top: solid $accent; padding: 0 1; display: none; }
+    /* a banner: an accent line above and below the job's one line */
+    JobBar { height: 3; background: $boost; border-top: solid $accent; border-bottom: solid $accent;
+             padding: 0 1; display: none; }
     JobBar.-running { display: block; }
     JobBar #jtitle { width: auto; max-width: 40; text-style: bold; padding: 0 2 0 0; height: 1; }
     JobBar #jmsg { width: 1fr; color: $text-muted; padding: 0 1 0 0; height: 1; }

@@ -13,7 +13,7 @@ to be simpler. Everything below is compared with 0.1.0.
   version for your computer, check it against the release's checksums and replace the
   app (restart to use it). At start ReWii says when a new version is out; a release marked
   urgent (a serious fix) is shown in a dialog that offers to update right away.
-- Copying, converting and downloading run in a bar at the bottom of the window with a
+- Copying, converting and downloading run in a banner at the bottom of the window with a
   Cancel button, so you can keep looking around meanwhile (one job at a time). Adding
   games shows "2 of 5"; cancelling keeps the games already added and says what wasn't.
 - New games are checked for damage right after they're added; a damaged one shows in
@@ -65,7 +65,7 @@ to be simpler. Everything below is compared with 0.1.0.
   longer puts the cIOS installer or its files on the drive, and the cIOS guide is gone.
 - WiiWare and Virtual Console WADs no longer get a "not properly signed" warning (that is
   normal for them); a WAD's details say how it is signed.
-- The title bar shows the version and the drive ("ReWii (v0.2.0) - USB drive E:\"); the version and
+- The title bar shows the version and the drive ("ReWii (v0.2.0) - Drive E:\"); the version and
   drive are dimmed. The window is named "ReWii".
 - Moving through the sidebar with the arrow keys shows each section right away; Enter or a
   click moves into it.
@@ -93,15 +93,15 @@ to be simpler. Everything below is compared with 0.1.0.
 - Uninstalling a core app (USB Loader GX, Nintendont, YAWMME, SaveGame Manager GX) asks
   first, saying what stops working without it.
 - Group headings in lists (e.g., Wii games and Core apps) have their own checkbox, which
-  selects everything under them, and a quiet grey style.
+  selects everything under them, with a blank row (never highlighted) between groups, and a quiet grey style.
 - The drive check uses three levels, each with one meaning: Error (the Wii can't use the
   drive), Warning (something on it won't work, like a game or a missing core app) and Info
   (works, but good to know). Their icons are the same width.
 - Homebrew lists softmod tools (e.g., cIOS installers, SysCheck, Priiloader and NAND dumpers) in
   their own group, so it's clear they aren't needed day to day. Priiloader is no longer
   offered when setting up a drive (the softmod guide installs it).
-- The Drive section is now "USB drive" and Drive backup is "Backup & restore"; the app says
-  "USB drive" where it means the Wii's drive. Lists say "check" and "select" instead of "tick".
+- Drive backup is now "Backup & restore". Text says "USB drive" where it first mentions the
+  Wii's drive. Lists say "check" and "select" instead of "tick".
 - A guide that needs an app on the drive (CleanRip) shows it in a banner at the top, with an
   "Install CleanRip" button.
 - Channel loading screen has a third choice, "Original (the loader's own)": the loader's

@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 log = logging.getLogger("rewii")
 
 SECTIONS = [
-    ("drive", "USB drive"),
+    ("drive", "Drive"),
     ("games", "Games"),
     ("saves", "Saves"),
     ("cheats", "Cheats"),
@@ -66,7 +66,7 @@ class ReWiiApp(App):
     """
     BINDINGS = [
         Binding("q", "quit", "Quit"),
-        Binding("d", "section('drive')", "USB drive", show=False),
+        Binding("d", "section('drive')", "Drive", show=False),
         Binding("g", "section('games')", "Games", show=False),
         Binding("f5", "reload", "Refresh"),
         Binding("question_mark", "section('guides')", "Guides", show=False),
@@ -84,7 +84,7 @@ class ReWiiApp(App):
             if start and start.is_dir():
                 self.drive_layout = DriveLayout(start)
             elif drive is not None:
-                self.startup_problems.append(f"The drive {drive} isn't there. Choose one in the USB drive section.")
+                self.startup_problems.append(f"The drive {drive} isn't there. Choose one in the Drive section.")
         except OSError:
             pass
 
@@ -172,7 +172,7 @@ class ReWiiApp(App):
     def _update_subtitle(self) -> None:
         d = self.drive_layout
         # the header reads "ReWii (v0.2.0) - Drive E:\" (see format_title)
-        self.sub_title = f"USB drive {d.root}" if d else "No USB drive"
+        self.sub_title = f"Drive {d.root}" if d else "No drive"
         # the sections that need a drive are dimmed in the sidebar until one is chosen
         from .base import Pane
         for p in self.query(Pane):

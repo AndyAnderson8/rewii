@@ -186,7 +186,7 @@ class SavesPane(Pane):
                 seen.add(v.game_id)
                 newest.add(str(i))
         ticked = await self.checklist(
-            "Restore saves", "Check the saves to put back on the USB drive. Each game's newest backup is already checked.",
+            "Restore saves", "Check the saves to put back on the drive. Each game's newest backup is already checked.",
             [(str(i), f"{v.title or v.game_id} [{v.game_id}] - {v.when}",
               f"{v.kind}, {human_size(v.size)}, from {APP_NAMES.get(v.app, v.app)}", str(i) in newest)
              for i, v in enumerate(versions)], yes="Restore")
@@ -199,7 +199,7 @@ class SavesPane(Pane):
         for_dm = False
         if wii_files:
             ch = await self.choose("Restore for which app?",
-                                   "Restore the Wii saves for SaveGame Manager GX (on the USB drive) or for "
+                                   "Restore the Wii saves for SaveGame Manager GX (on the drive) or for "
                                    "the Wii Menu's Data Management (needs an SD card)?",
                                    a="SaveGame Manager GX", b="Data Management (SD)")
             if ch is None:

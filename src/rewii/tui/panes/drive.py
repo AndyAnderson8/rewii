@@ -92,7 +92,7 @@ class DrivePane(Pane):
         self._checked_key: tuple[Any, ...] | None = None
 
     def compose(self) -> ComposeResult:
-        yield Label("USB drive", classes="title")
+        yield Label("Drive", classes="title")
         yield Static("Pick the Wii's USB drive and press Use drive. Highlight any drive to see what's on it and "
                      "what would need fixing.", classes="hint")
         with Horizontal(classes="toolbar"):
@@ -154,7 +154,7 @@ class DrivePane(Pane):
             t.move_cursor(row=ids.index(want))
         lay = self.layout_
         self.query_one("#current", Label).update(
-            f"USB drive in use: [b]{lay.root}[/b]" if lay else
+            f"Drive in use: [b]{lay.root}[/b]" if lay else
             "No drive in use yet. Plug in the Wii's USB drive, highlight it above and press Use drive"
             + ("" if ds else " (none found yet: plug it in and it shows up by itself)") + ".")
         self._check_if_changed()
@@ -550,6 +550,6 @@ class DrivePane(Pane):
                              lambda p, c: setup.setup_drive(lay, s, p, c, which=picked), quiet=True)
         if res is not FAILED:
             lines, bad = res.lines()
-            await self.message("Drive set up" if not bad else "USB drive set up, with problems",
+            await self.message("Drive set up" if not bad else "Drive set up, with problems",
                                "\n\n".join(lines), error=bad)
         self.reload()
