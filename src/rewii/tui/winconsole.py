@@ -12,6 +12,7 @@ if Windows hands even that copy to Terminal, it simply runs there.
 """
 from __future__ import annotations
 
+import ntpath
 import os
 import subprocess
 import sys
@@ -52,12 +53,29 @@ def console_window_class() -> Optional[str]:
         return None
 
 
+def explorer_started(ancestors: Sequence[str], exe: str) -> bool:
+    """Whether the first of ``ancestors`` (exe paths, parent first) that isn't ReWii's own
+    ``exe`` is Explorer. The one-file exe runs as two processes - a small launcher and,
+    under it, ReWii - so the parent that counts is the launcher's."""
+    own = os.path.normcase(os.path.abspath(exe))
+    for path in ancestors:
+        if path and os.path.normcase(os.path.abspath(path)) == own:
+            continue
+        return ntpath.basename(path).lower() == "explorer.exe"
+    return False
+
+
 def started_by_explorer() -> bool:
-    """True when the parent process is Explorer, i.e. ReWii was double-clicked."""
+    """True when ReWii was started by Explorer, i.e. double-clicked."""
     try:
         import psutil
-        parent = psutil.Process().parent()
-        return parent is not None and parent.name().lower() == "explorer.exe"
+        chain = []
+        for p in psutil.Process().parents()[:2]:     # the launcher, then whoever started it
+            try:
+                chain.append(p.exe())
+            except psutil.Error:                      # e.g. a system process: not Explorer
+                chain.append("")
+        return explorer_started(chain, sys.executable)
     except Exception:  # noqa: BLE001
         return False
 
@@ -75,6 +93,14 @@ def relaunch_command(exe: str, args: Sequence[str], system_root: str) -> list[st
     return [os.path.join(system_root, "System32", "conhost.exe"), exe, *args]
 
 
+def relaunch_env(env: Mapping[str, str]) -> dict[str, str]:
+    """The relaunched copy's environment: marked as relaunched, and started as a fresh
+    ReWii. Without ``PYINSTALLER_RESET_ENVIRONMENT`` the one-file exe would take the
+    inherited ``_PYI_*`` variables to mean "already unpacked" and run from this copy's
+    temporary folder - which is deleted when this copy quits, so it died at once."""
+    return {**env, RELAUNCHED: "1", "PYINSTALLER_RESET_ENVIRONMENT": "1"}
+
+
 def move_to_own_window() -> bool:
     """Restart ReWii in a classic console window when that's needed. True if it was
     restarted there (the caller then quits); False to carry on here."""
@@ -87,7 +113,7 @@ def move_to_own_window() -> bool:
     cmd = relaunch_command(sys.executable, sys.argv[1:], os.environ.get("SystemRoot", r"C:\Windows"))
     try:
         detached = getattr(subprocess, "DETACHED_PROCESS", 0x8) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200)
-        subprocess.Popen(cmd, env={**os.environ, RELAUNCHED: "1"}, creationflags=detached, close_fds=True)
+        subprocess.Popen(cmd, env=relaunch_env(os.environ), creationflags=detached, close_fds=True)
     except OSError as e:
         _note(f"couldn't open a console window of its own ({e}); staying here")
         return False             # no classic console here: just run in Terminal
@@ -99,11 +125,11 @@ def set_console_icon() -> str:
     """Give this program's console window ReWii's icon (title bar, Alt+Tab, taskbar) and the
     title "ReWii". Returns what happened, for the log.
 
-    Three things matter here: the handles are 64-bit on 64-bit Windows (ctypes' default
-    32-bit int would cut them), the icon is loaded at the sizes Windows asks for (16 px for
-    the title bar, 32 px and up for the taskbar) from ReWii's own .exe, and the console's
-    own SetConsoleIcon is used as well as WM_SETICON - a console window belongs to the
-    console host, which may ignore the message."""
+    Two things matter here: the handles are 64-bit on 64-bit Windows (ctypes' default
+    32-bit int would cut them), and the icon is loaded at the sizes Windows asks for (16 px
+    for the title bar, 32 px and up for the taskbar) from ReWii's own .exe. The classic
+    console window takes WM_SETICON (checked on Windows: title bar and taskbar both
+    change), so the undocumented SetConsoleIcon isn't needed."""
     import ctypes
     from ctypes import wintypes
     k32, u32 = ctypes.windll.kernel32, ctypes.windll.user32  # type: ignore[attr-defined]
@@ -129,11 +155,4 @@ def set_console_icon() -> str:
     wm_seticon = 0x0080
     u32.SendMessageW(hwnd, wm_seticon, 0, small or big)      # ICON_SMALL: title bar
     u32.SendMessageW(hwnd, wm_seticon, 1, big or small)      # ICON_BIG: Alt+Tab, taskbar
-    used = "WM_SETICON"
-    set_icon = getattr(k32, "SetConsoleIcon", None)          # long-standing, if undocumented
-    if set_icon is not None:
-        set_icon.argtypes = [wintypes.HICON]
-        set_icon.restype = wintypes.BOOL
-        if set_icon(small or big):
-            used += " + SetConsoleIcon"
-    return f"{used} on a {console_window_class() or '?'} window"
+    return f"WM_SETICON on a {console_window_class() or '?'} window"
