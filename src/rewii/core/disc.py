@@ -6,6 +6,7 @@ Detected but needing conversion (see ``convert``): RVZ, WIA, GCZ, NKit, WDF.
 Also implements Wii partition decryption, FST parsing and the "usage table"
 used for scrubbing (copying only the sectors a game actually uses).
 """
+
 from __future__ import annotations
 
 import os
@@ -22,22 +23,22 @@ from .ids import is_disc_id
 
 WII_MAGIC = 0x5D1C9EA3
 GC_MAGIC = 0xC2339F3D
-WII_SECTOR = 0x8000              # raw disc sector / encrypted cluster size
-WII_SECTOR_DATA = 0x7C00         # payload bytes per encrypted cluster
-WII_SL_SECTORS = 143432          # single-layer Wii disc
-WII_DL_SECTORS = 143432 * 2      # dual-layer Wii disc (max)
-WII_SL_SIZE = WII_SL_SECTORS * WII_SECTOR   # 4,699,979,776
+WII_SECTOR = 0x8000  # raw disc sector / encrypted cluster size
+WII_SECTOR_DATA = 0x7C00  # payload bytes per encrypted cluster
+WII_SL_SECTORS = 143432  # single-layer Wii disc
+WII_DL_SECTORS = 143432 * 2  # dual-layer Wii disc (max)
+WII_SL_SIZE = WII_SL_SECTORS * WII_SECTOR  # 4,699,979,776
 WII_DL_SIZE = 8_511_160_320
 GC_DISC_SIZE = 1_459_978_240
-FAT32_SPLIT = 4 * 1024 ** 3 - 32 * 1024     # 0xFFFF8000, standard split size
+FAT32_SPLIT = 4 * 1024**3 - 32 * 1024  # 0xFFFF8000, standard split size
 
 #: Formats that are recognised but must be converted to ISO first (see ``convert``),
 #: and the file extensions they usually have. The one place these are defined.
 NEEDS_CONVERSION = frozenset({"RVZ", "WIA", "GCZ", "NKIT", "WDF"})
-NEEDS_CONVERSION_EXTS = frozenset({".rvz", ".wia", ".gcz", ".wdf"})   # NKit files are ".nkit.iso"
+NEEDS_CONVERSION_EXTS = frozenset({".rvz", ".wia", ".gcz", ".wdf"})  # NKit files are ".nkit.iso"
 #: File extensions of game images - the one place they are defined.
-WII_DRIVE_EXTS = frozenset({".wbfs", ".iso", ".ciso"})      # what loaders read from wbfs/
-GC_DRIVE_EXTS = frozenset({".iso", ".gcm", ".ciso"})        # what Nintendont reads from games/
+WII_DRIVE_EXTS = frozenset({".wbfs", ".iso", ".ciso"})  # what loaders read from wbfs/
+GC_DRIVE_EXTS = frozenset({".iso", ".gcm", ".ciso"})  # what Nintendont reads from games/
 #: Everything a game image in the PC library may be called (Wii and GameCube).
 LIBRARY_EXTS = WII_DRIVE_EXTS | GC_DRIVE_EXTS | NEEDS_CONVERSION_EXTS
 #: What the "add games" file picker offers (".nkit" for files named like "x.nkit").
@@ -53,10 +54,27 @@ MAX_DISC_FILE_READ = 64 * 1024 * 1024
 _BAD_DATA = (struct.error, ValueError, OverflowError, ZeroDivisionError, IndexError, MemoryError)
 
 REGION_BY_CHAR = {
-    "E": "NTSC-U", "N": "NTSC-U",
-    "J": "NTSC-J", "K": "NTSC-K", "W": "NTSC-K", "T": "NTSC-K", "Q": "NTSC-K",
-    "P": "PAL", "D": "PAL", "F": "PAL", "I": "PAL", "S": "PAL", "H": "PAL", "U": "PAL",
-    "X": "PAL", "Y": "PAL", "Z": "PAL", "L": "PAL", "M": "PAL", "R": "PAL", "V": "PAL",
+    "E": "NTSC-U",
+    "N": "NTSC-U",
+    "J": "NTSC-J",
+    "K": "NTSC-K",
+    "W": "NTSC-K",
+    "T": "NTSC-K",
+    "Q": "NTSC-K",
+    "P": "PAL",
+    "D": "PAL",
+    "F": "PAL",
+    "I": "PAL",
+    "S": "PAL",
+    "H": "PAL",
+    "U": "PAL",
+    "X": "PAL",
+    "Y": "PAL",
+    "Z": "PAL",
+    "L": "PAL",
+    "M": "PAL",
+    "R": "PAL",
+    "V": "PAL",
     "A": "Region free",
 }
 
@@ -84,6 +102,7 @@ def aes_cbc_encrypt(key: bytes, iv: bytes, data: bytes) -> bytes:
 
 def common_key(index: int = 0) -> bytes:
     from libWiiPy.title.commonkeys import get_common_key
+
     return get_common_key(index)
 
 
@@ -214,7 +233,7 @@ class WbfsFileReader(DiscReader):
 
     def __init__(self, path: Path, slot: int = 0, _stream=None, _part_off: int = 0):
         self.path = Path(path)
-        self._owns_stream = _stream is None      # a partition's stream is shared by all its games
+        self._owns_stream = _stream is None  # a partition's stream is shared by all its games
         self.m = _stream or _MultiFile(split_parts(self.path))
         self.part_off = _part_off
         try:
@@ -245,7 +264,7 @@ class WbfsFileReader(DiscReader):
         self.wlba = struct.unpack(f">{self.n_wbfs_sec_disc}H", info[0x100:])
         used = [i for i, v in enumerate(self.wlba) if v]
         self._size = WII_DL_SIZE if used and (used[-1] + 1) * self.sec_sz > WII_SL_SIZE else WII_SL_SIZE
-        self._phys = getattr(self.m, "total", None)      # None = unknown (e.g. a raw device)
+        self._phys = getattr(self.m, "total", None)  # None = unknown (e.g. a raw device)
 
     def read(self, offset: int, size: int) -> bytes:
         out = bytearray()
@@ -318,7 +337,7 @@ class CisoReader(DiscReader):
         self.base = 0x8000
         self._size = WII_DL_SIZE if logical > WII_SL_SIZE else WII_SL_SIZE
         if struct.unpack(">I", self.read(0x1C, 4))[0] == GC_MAGIC:
-            self._size = GC_DISC_SIZE      # its last block may run past the end of the disc
+            self._size = GC_DISC_SIZE  # its last block may run past the end of the disc
         elif logical <= GC_DISC_SIZE:
             self._size = GC_DISC_SIZE
 
@@ -410,7 +429,7 @@ def open_disc(path: Path | str) -> DiscReader:
 class DiscInfo:
     game_id: str
     title: str
-    platform: str            # "wii" | "gc"
+    platform: str  # "wii" | "gc"
     disc_number: int
     version: int
     region: str
@@ -460,11 +479,11 @@ def disc_info(path: Path | str) -> DiscInfo:
 @dataclass
 class WiiPartition:
     index: int
-    type: int            # 0 = game, 1 = update, 2 = channel
-    offset: int          # absolute disc offset
-    data_offset: int     # absolute offset of the encrypted data area
+    type: int  # 0 = game, 1 = update, 2 = channel
+    offset: int  # absolute disc offset
+    data_offset: int  # absolute offset of the encrypted data area
     data_size: int
-    header_size: int     # bytes from offset to data_offset (ticket/tmd/cert/h3)
+    header_size: int  # bytes from offset to data_offset (ticket/tmd/cert/h3)
     title_key: bytes = b""
     ticket: bytes = b""
     tmd: bytes = b""
@@ -482,15 +501,15 @@ def _wii_partitions(d: DiscReader) -> list[WiiPartition]:
     seen: set[int] = set()
     tables = d.read(0x40000, 0x20)
     for t in range(4):
-        count, tbl = struct.unpack(">II", tables[t * 8:t * 8 + 8])
+        count, tbl = struct.unpack(">II", tables[t * 8 : t * 8 + 8])
         tbl <<= 2
         if count == 0 or count > 64:
             continue
         ents = d.read(tbl, count * 8)
         for i in range(count):
-            poff, ptype = struct.unpack(">II", ents[i * 8:i * 8 + 8])
+            poff, ptype = struct.unpack(">II", ents[i * 8 : i * 8 + 8])
             poff <<= 2
-            if poff in seen:           # listed again (a damaged or crafted table): one is enough
+            if poff in seen:  # listed again (a damaged or crafted table): one is enough
                 continue
             seen.add(poff)
             hdr = d.read(poff, 0x2C0)
@@ -498,8 +517,9 @@ def _wii_partitions(d: DiscReader) -> list[WiiPartition]:
             data_off, data_size = struct.unpack(">II", hdr[0x2B8:0x2C0])
             if tmd_size > MAX_TMD_SIZE:
                 raise DiscError("damaged partition header")
-            p = WiiPartition(len(parts), ptype, poff, poff + (data_off << 2), data_size << 2,
-                             data_off << 2, ticket=hdr[:0x2A4])
+            p = WiiPartition(
+                len(parts), ptype, poff, poff + (data_off << 2), data_size << 2, data_off << 2, ticket=hdr[:0x2A4]
+            )
             p.tmd = d.read(poff + (tmd_off << 2), tmd_size)
             try:
                 ck = common_key(hdr[0x1F1] if hdr[0x1F1] in (0, 1, 2) else 0)
@@ -531,7 +551,7 @@ class PartitionReader:
         while size > 0:
             n, within = divmod(off, WII_SECTOR_DATA)
             take = min(size, WII_SECTOR_DATA - within)
-            out += self.cluster(n)[within:within + take]
+            out += self.cluster(n)[within : within + take]
             off += take
             size -= take
         return bytes(out)
@@ -540,7 +560,7 @@ class PartitionReader:
 @dataclass
 class FstEntry:
     path: str
-    offset: int      # offset within the partition (or disc, for GC)
+    offset: int  # offset within the partition (or disc, for GC)
     size: int
 
 
@@ -567,8 +587,8 @@ def _parse_fst(read, shift: int) -> tuple[list[FstEntry], dict]:
     dol_hdr = read(dol_off, 0x100)
     dol_sz = 0x100
     for i in range(18):
-        o = struct.unpack(">I", dol_hdr[i * 4:i * 4 + 4])[0]
-        s = struct.unpack(">I", dol_hdr[0x90 + i * 4:0x94 + i * 4])[0]
+        o = struct.unpack(">I", dol_hdr[i * 4 : i * 4 + 4])[0]
+        s = struct.unpack(">I", dol_hdr[0x90 + i * 4 : 0x94 + i * 4])[0]
         if o and s:
             dol_sz = max(dol_sz, o + s)
     layout = {"dol": (dol_off, dol_sz), "fst": (fst_off, fst_sz), "apploader": (0x2440, app_sz)}
@@ -581,11 +601,11 @@ def _parse_fst(read, shift: int) -> tuple[list[FstEntry], dict]:
     count = struct.unpack(">I", fst[8:12])[0]
     if count > MAX_FST_ENTRIES or count * 12 > len(fst):
         raise DiscError("damaged file table")
-    strings = fst[count * 12:]
+    strings = fst[count * 12 :]
 
     def name_at(o: int) -> str:
         e = strings.find(b"\0", o)
-        return strings[o:e if e >= 0 else None].decode("shift_jis", "replace")
+        return strings[o : e if e >= 0 else None].decode("shift_jis", "replace")
 
     # iterative walk keeping directory end indices
     stack: list[tuple[int, str]] = [(count, "")]
@@ -593,7 +613,7 @@ def _parse_fst(read, shift: int) -> tuple[list[FstEntry], dict]:
     while i < count:
         while stack and i >= stack[-1][0]:
             stack.pop()
-        word, a, b = struct.unpack(">III", fst[i * 12:i * 12 + 12])
+        word, a, b = struct.unpack(">III", fst[i * 12 : i * 12 + 12])
         is_dir, noff = word >> 24, word & 0xFFFFFF
         name = name_at(noff)
         prefix = stack[-1][1] if stack else ""
@@ -646,12 +666,12 @@ def wii_usage_table(d: DiscReader, include_update: bool = False) -> list[bool]:
         if b > a:
             used[a:b] = [True] * (b - a)
 
-    mark(0, 0x50000)                       # header, partition table, region info
+    mark(0, 0x50000)  # header, partition table, region info
     for p in wii_partitions(d):
         if p.type == 1 and not include_update:
             continue
         if not d.sector_present(p.offset // WII_SECTOR):
-            continue                       # stripped from this image
+            continue  # stripped from this image
         mark(p.offset, p.header_size)
         if not p.title_key:
             mark(p.data_offset, p.data_size)
@@ -660,8 +680,7 @@ def wii_usage_table(d: DiscReader, include_update: bool = False) -> list[bool]:
         n_clusters = (p.data_size + WII_SECTOR - 1) // WII_SECTOR
         extents: list[tuple[int, int]] = []
 
-        def add(o: int, s: int, n_clusters: int = n_clusters,
-                extents: list[tuple[int, int]] = extents) -> None:
+        def add(o: int, s: int, n_clusters: int = n_clusters, extents: list[tuple[int, int]] = extents) -> None:
             if s <= 0:
                 return
             c0 = o // WII_SECTOR_DATA
@@ -685,8 +704,9 @@ def wii_usage_table(d: DiscReader, include_update: bool = False) -> list[bool]:
     return used
 
 
-def used_sectors(d: DiscReader, scrub: bool = True, include_update: bool = False,
-                 table: list[bool] | None = None) -> list[bool]:
+def used_sectors(
+    d: DiscReader, scrub: bool = True, include_update: bool = False, table: list[bool] | None = None
+) -> list[bool]:
     """Sectors to copy. Without scrubbing, every sector the container has.
     ``table`` is a usage table already computed by :func:`wii_usage_table`."""
     n = d.size // WII_SECTOR
@@ -701,8 +721,7 @@ def used_sectors(d: DiscReader, scrub: bool = True, include_update: bool = False
 INCOMPLETE = "the image is incomplete (it ends early, or a split part is missing)"
 
 
-def incomplete_reason(d: DiscReader, *, include_update: bool = False,
-                      table: list[bool] | None = None) -> Optional[str]:
+def incomplete_reason(d: DiscReader, *, include_update: bool = False, table: list[bool] | None = None) -> Optional[str]:
     """Why this image can't be a whole game, or None if all the data it needs is there.
 
     Readers return zeros for data beyond the end of a file, so a truncated

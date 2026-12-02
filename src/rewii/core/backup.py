@@ -8,6 +8,7 @@ back to a copy where the OS or filesystem can't hard-link.
 
 Restoring never deletes anything on the target drive.
 """
+
 from __future__ import annotations
 
 import json
@@ -20,8 +21,17 @@ from typing import Optional
 
 from .drives import human_size
 from .layout import GAME_DIR_NAMES, DriveLayout, safe_name
-from .fileops import (PARTIAL_DIR_SUFFIX, UnsafePath, copy_atomic, free_space, is_inside, is_temp_name, require_drive, safe_join,
-                      sha1_file)
+from .fileops import (
+    PARTIAL_DIR_SUFFIX,
+    UnsafePath,
+    copy_atomic,
+    free_space,
+    is_inside,
+    is_temp_name,
+    require_drive,
+    safe_join,
+    sha1_file,
+)
 from .progress import CancelToken, ProgressFn, Reporter
 from .errors import ReWiiError
 
@@ -29,11 +39,19 @@ MANIFEST = "manifest.json"
 FILES = "files"
 GAME_DIRS = GAME_DIR_NAMES
 # OS clutter that is never backed up
-SKIP_NAMES = {"system volume information", "$recycle.bin", ".spotlight-v100", ".trashes",
-              ".fseventsd", ".temporaryitems", "thumbs.db", ".ds_store"}
-MTIME_SLACK = 2.0        # FAT32 stores mtimes with 2-second resolution
+SKIP_NAMES = {
+    "system volume information",
+    "$recycle.bin",
+    ".spotlight-v100",
+    ".trashes",
+    ".fseventsd",
+    ".temporaryitems",
+    "thumbs.db",
+    ".ds_store",
+}
+MTIME_SLACK = 2.0  # FAT32 stores mtimes with 2-second resolution
 TZ_SHIFT_MAX_HOURS = 26  # UTC-12..UTC+14 apart, see _same()
-FAT32_MAX_FILE = 0xFFFFFFFF          # 4 GiB - 1: the largest file FAT32 can hold
+FAT32_MAX_FILE = 0xFFFFFFFF  # 4 GiB - 1: the largest file FAT32 can hold
 
 
 class BackupError(ReWiiError):
@@ -45,8 +63,10 @@ class FileTooBig(BackupError):
 
     def __init__(self, paths: list[str]):
         shown = "\n  ".join(paths[:20]) + (f"\n  ... and {len(paths) - 20} more" if len(paths) > 20 else "")
-        super().__init__(f"{len(paths)} file(s) are 4 GB or larger, which a FAT32 drive can't hold. "
-                         f"Nothing was copied. Remove or split them first:\n  {shown}")
+        super().__init__(
+            f"{len(paths)} file(s) are 4 GB or larger, which a FAT32 drive can't hold. "
+            f"Nothing was copied. Remove or split them first:\n  {shown}"
+        )
         self.paths = paths
 
 
@@ -54,8 +74,9 @@ class InsufficientSpace(BackupError):
     """The target doesn't have enough free space."""
 
     def __init__(self, needed: int, free: int):
-        super().__init__(f"Not enough free space on the target: this needs {human_size(needed)} but only "
-                         f"{human_size(free)} is free.")
+        super().__init__(
+            f"Not enough free space on the target: this needs {human_size(needed)} but only {human_size(free)} is free."
+        )
         self.needed = needed
         self.free = free
 
@@ -64,6 +85,7 @@ class InsufficientSpace(BackupError):
 @dataclass
 class FileEntry:
     """One file in a manifest. ``path`` is relative, POSIX-style."""
+
     path: str
     size: int
     mtime: float
@@ -80,8 +102,7 @@ def _skip(name: str) -> bool:
     return name.lower() in SKIP_NAMES or is_temp_name(name)
 
 
-def scan_tree(root: Path, *, include_games: bool = True,
-              cancel: CancelToken | None = None) -> list[FileEntry]:
+def scan_tree(root: Path, *, include_games: bool = True, cancel: CancelToken | None = None) -> list[FileEntry]:
     """List regular files under ``root`` (sorted), skipping OS clutter.
 
     Symlinks are not followed.
@@ -143,6 +164,7 @@ def _rel_to_path(base: Path, rel: str) -> Path:
 @dataclass
 class Snapshot:
     """One drive backup (its folder and manifest)."""
+
     dir: Path
     label: str
     created: str
@@ -174,8 +196,13 @@ def _load_snapshot(d: Path) -> Optional[Snapshot]:
         files = []
         for e in raw:
             path, size, mtime, sha1 = e["path"], e["size"], e["mtime"], e.get("sha1", "")
-            if not (isinstance(path, str) and type(size) is int and size >= 0
-                    and type(mtime) in (int, float) and isinstance(sha1, str)):
+            if not (
+                isinstance(path, str)
+                and type(size) is int
+                and size >= 0
+                and type(mtime) in (int, float)
+                and isinstance(sha1, str)
+            ):
                 return None
             files.append(FileEntry(path, size, float(mtime), sha1))
         return Snapshot(d, label, created, bool(m.get("include_games", True)), files)
@@ -214,9 +241,16 @@ def _can_hard_link(folder: Path) -> bool:
             p.unlink(missing_ok=True)
 
 
-def create_snapshot(source: Path, into: Path, label: str, *, include_games: bool = True,
-                    now: datetime | None = None, progress: ProgressFn | None = None,
-                    cancel: CancelToken | None = None) -> Snapshot:
+def create_snapshot(
+    source: Path,
+    into: Path,
+    label: str,
+    *,
+    include_games: bool = True,
+    now: datetime | None = None,
+    progress: ProgressFn | None = None,
+    cancel: CancelToken | None = None,
+) -> Snapshot:
     """Back up ``source`` (a drive root or any folder) as a new backup folder inside ``into``.
 
     Files unchanged since the newest backup of ``label`` in ``into`` are hard-linked
@@ -252,8 +286,14 @@ def create_snapshot(source: Path, into: Path, label: str, *, include_games: bool
                     prev_file = _rel_to_path(prev.files_dir, e.path)
                     if prev_file.is_file():
                         links[e.path] = prev_file
-        _check_target(tmp, [(_rel_to_path(source, e.path), _rel_to_path(tmp / FILES, e.path), e)
-                            for e in entries if e.path not in links])
+        _check_target(
+            tmp,
+            [
+                (_rel_to_path(source, e.path), _rel_to_path(tmp / FILES, e.path), e)
+                for e in entries
+                if e.path not in links
+            ],
+        )
         rep.set_total(sum(e.size for e in entries), "Backing up drive")
         for e in entries:
             rep.check()
@@ -267,12 +307,16 @@ def create_snapshot(source: Path, into: Path, label: str, *, include_games: bool
                     rep.advance(e.size, e.path)
                     continue
                 except OSError:
-                    pass                  # copy it instead
+                    pass  # copy it instead
             rep.message = e.path
             e.sha1 = copy_atomic(_rel_to_path(source, e.path), dst, rep, want_hash=True)
         created = (now or datetime.now()).isoformat(timespec="seconds")
-        manifest = {"label": label, "created": created, "include_games": include_games,
-                    "files": [asdict(e) for e in entries]}
+        manifest = {
+            "label": label,
+            "created": created,
+            "include_games": include_games,
+            "files": [asdict(e) for e in entries],
+        }
         (tmp / MANIFEST).write_text(json.dumps(manifest, indent=1), "utf-8")
         os.replace(tmp, final)
     except BaseException:
@@ -287,8 +331,9 @@ def create_snapshot(source: Path, into: Path, label: str, *, include_games: bool
 @dataclass
 class CopyReport:
     """Result of a restore."""
+
     copied: list[str] = field(default_factory=list)
-    skipped: list[str] = field(default_factory=list)     # already identical
+    skipped: list[str] = field(default_factory=list)  # already identical
     failed_verify: list[str] = field(default_factory=list)
     bytes_copied: int = 0
 
@@ -302,12 +347,14 @@ def _cluster_size(path: Path) -> int:
         if hasattr(os, "statvfs"):
             st = os.statvfs(p)
             return int(st.f_frsize or st.f_bsize) or 4096
-        import ctypes                                    # Windows
+        import ctypes  # Windows
+
         spc, bps = ctypes.c_ulong(0), ctypes.c_ulong(0)
         free, total = ctypes.c_ulong(0), ctypes.c_ulong(0)
         root = os.path.splitdrive(os.path.abspath(p))[0] + "\\"
         if ctypes.windll.kernel32.GetDiskFreeSpaceW(  # type: ignore[attr-defined]
-                root, ctypes.byref(spc), ctypes.byref(bps), ctypes.byref(free), ctypes.byref(total)):
+            root, ctypes.byref(spc), ctypes.byref(bps), ctypes.byref(free), ctypes.byref(total)
+        ):
             return int(spc.value * bps.value) or 4096
     except (OSError, AttributeError, ValueError):
         pass
@@ -319,6 +366,7 @@ def _space_needed(todo: list[tuple[Path, Path, FileEntry]], cluster: int) -> int
 
     Files take whole clusters, and a file being replaced is written next to the
     old one first (atomic copy), so for a moment both are on the drive."""
+
     def alloc(n: int) -> int:
         return -(-n // cluster) * cluster
 
@@ -348,6 +396,7 @@ def is_fat32(path: Path) -> Optional[bool]:
     """Is ``path`` on a FAT32 volume? None when the filesystem can't be determined."""
     try:
         import psutil
+
         target = os.path.realpath(path)
         best = None
         for part in psutil.disk_partitions(all=True):
@@ -389,8 +438,9 @@ def _plan(snapshot: Snapshot, target: Path, skipped: list[str]) -> list[tuple[Pa
     return todo
 
 
-def restore_snapshot(snapshot: Snapshot, target: Path, *, progress: ProgressFn | None = None,
-                     cancel: CancelToken | None = None) -> CopyReport:
+def restore_snapshot(
+    snapshot: Snapshot, target: Path, *, progress: ProgressFn | None = None, cancel: CancelToken | None = None
+) -> CopyReport:
     """Copy a backup onto ``target`` and check what landed there.
 
     Free space is checked first. Files already identical are skipped; nothing on the
@@ -398,7 +448,7 @@ def restore_snapshot(snapshot: Snapshot, target: Path, *, progress: ProgressFn |
     the backup (the SHA-1 in its manifest, or of the bytes just copied for an old backup
     without one); mismatches are listed in :attr:`CopyReport.failed_verify`.
     """
-    target = require_drive(target)         # never (re)create a drive that isn't there
+    target = require_drive(target)  # never (re)create a drive that isn't there
     report = CopyReport()
     todo = _plan(snapshot, target, report.skipped)
     _check_target(target, todo)

@@ -14,6 +14,7 @@ Loading screen styles (Settings.forwarder_style):
 
 Replaces CRAP / WiiGSC.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -52,9 +53,9 @@ BANNER_BRICK_IDS = {
 _SPLASH_LEN = 32080
 
 # Ticket / TMD layout used when building and checking channels
-TIK_KEY_INDEX = 0x1F1        # which common key encrypts the title key: 0 common, 1 Korean, 2 vWii
-TIK_FAKESIGN_PAD = 0x1F2     # unused bytes after it: brute-forced for the fakesign
-TMD_FAKESIGN_PAD = 0x1D4     # unused bytes in the TMD header
+TIK_KEY_INDEX = 0x1F1  # which common key encrypts the title key: 0 common, 1 Korean, 2 vWii
+TIK_FAKESIGN_PAD = 0x1F2  # unused bytes after it: brute-forced for the fakesign
+TMD_FAKESIGN_PAD = 0x1D4  # unused bytes in the TMD header
 MAX_BANNER_SIZE = 16 * 1024 * 1024
 MAX_TMD_BYTES = 1024 * 1024
 
@@ -112,7 +113,7 @@ def patch_game_id(dol: bytearray, game_id: str) -> None:
     if len(hits) != 1:
         raise ForwarderError(f"expected one #GAMEID placeholder in the loader, found {len(hits)}")
     # keep the '#', overwrite the 6 ID bytes (CFG compares "#GAMEID" then uses buf+1)
-    dol[hits[0] + 1:hits[0] + 7] = game_id.encode("ascii")
+    dol[hits[0] + 1 : hits[0] + 7] = game_id.encode("ascii")
 
 
 def add_argv(dol: bytes, args: list[str | bytes]) -> bytes:
@@ -126,7 +127,7 @@ def add_argv(dol: bytes, args: list[str | bytes]) -> bytes:
     d = bytearray(dol)
     entry = struct.unpack(">I", d[0xE0:0xE4])[0]
     e_off = _dol_file_offset(d, entry)
-    if d[e_off + 4:e_off + 8] != b"_arg":
+    if d[e_off + 4 : e_off + 8] != b"_arg":
         raise ForwarderError("loader has no argv support")
     secs = _dol_sections(d)
     free = next((i for i in range(7, 18) if secs[i][2] == 0), None)
@@ -136,7 +137,7 @@ def add_argv(dol: bytes, args: list[str | bytes]) -> bytes:
     end = max([a + s for _o, a, s in secs if s] + [bss_addr + bss_size])
     addr = (end + 0x1F) & ~0x1F
     cmd = b"".join((a if isinstance(a, bytes) else a.encode("utf-8")) + b"\0" for a in args)
-    blob = cmd + bytes(0x100)                      # room for argv pointers
+    blob = cmd + bytes(0x100)  # room for argv pointers
     blob += bytes((-len(blob)) % 32)
     file_off = (len(d) + 0x1F) & ~0x1F
     d += bytes(file_off - len(d)) + blob
@@ -152,11 +153,11 @@ def read_argv_raw(dol: bytes) -> bytes:
     """The raw command-line buffer injected by add_argv (b"" if none)."""
     entry = struct.unpack(">I", dol[0xE0:0xE4])[0]
     e_off = _dol_file_offset(dol, entry)
-    magic, addr, length = struct.unpack(">III", dol[e_off + 8:e_off + 20])
+    magic, addr, length = struct.unpack(">III", dol[e_off + 8 : e_off + 20])
     if magic != 0x5F617267:
         return b""
     off = _dol_file_offset(dol, addr)
-    return dol[off:off + length]
+    return dol[off : off + length]
 
 
 def read_argv(dol: bytes) -> list[str]:
@@ -168,7 +169,7 @@ def _png_end(dol: bytes, o: int) -> int:
     """Offset just past the IEND chunk of the PNG starting at ``o``."""
     p = o + 8
     while p + 8 <= len(dol):
-        ln, typ = struct.unpack(">I4s", dol[p:p + 8])
+        ln, typ = struct.unpack(">I4s", dol[p : p + 8])
         p += 12 + ln
         if typ == b"IEND":
             break
@@ -180,7 +181,7 @@ def _pngs_640x480(dol: bytes) -> list[tuple[int, int]]:
     out = []
     for m in re.finditer(rb"\x89PNG\r\n\x1a\n", dol):
         o = m.start()
-        if struct.unpack(">II", dol[o + 16:o + 24]) == (640, 480):
+        if struct.unpack(">II", dol[o + 16 : o + 24]) == (640, 480):
             out.append((o, _png_end(dol, o)))
     return out
 
@@ -195,6 +196,7 @@ def _find_splash(dol: bytes | bytearray) -> int:
 
 def _black_png() -> bytes:
     from PIL import Image
+
     buf = io.BytesIO()
     Image.new("P", (640, 480), 0).save(buf, "PNG", optimize=True)
     return buf.getvalue()
@@ -211,7 +213,7 @@ def blank_backgrounds(dol: bytearray, splash: int) -> int:
     return n
 
 
-SPLASH_BG = (16, 20, 26)            # the screen's background: near-black, a little blue
+SPLASH_BG = (16, 20, 26)  # the screen's background: near-black, a little blue
 #: The cover's height on the loading screen (of 480). The image must fit the loader's 32 KB
 #: slot: at this size every cover tried (busy ones like Super Smash Bros. Brawl too) fits
 #: with 64 or more colours, so all channels get the same size.
@@ -225,6 +227,7 @@ def _font(size: int):
     """Pillow's built-in scalable font (no font file to ship); its tiny bitmap font if
     FreeType isn't there."""
     from PIL import ImageFont
+
     try:
         return ImageFont.load_default(size=size)
     except (OSError, TypeError, AttributeError):
@@ -252,14 +255,16 @@ def _quantize(canvas, cover_area, colors: int, bg: tuple[int, int, int]):
     its real colours) plus exact shades for the background and the text, so neither ever
     picks up a tint from the cover."""
     from PIL import Image
+
     fixed: list[tuple[int, int, int]] = [bg]
-    for ink in (SPLASH_TEXT, SPLASH_DIM, SPLASH_LINE):     # the text's anti-aliased edges too
+    for ink in (SPLASH_TEXT, SPLASH_DIM, SPLASH_LINE):  # the text's anti-aliased edges too
         fixed += [tuple(round(b + (i - b) * k / 7) for b, i in zip(bg, ink)) for k in range(1, 8)]  # type: ignore[misc]
     pal: list[int] = []
     if cover_area is not None:
-        cover = canvas.crop(cover_area).quantize(colors=min(colors, 256 - len(fixed)),
-                                                 method=Image.Quantize.MAXCOVERAGE, dither=Image.Dither.NONE)
-        pal = (cover.getpalette() or [])[:3 * len(cover.getcolors(256) or [])]
+        cover = canvas.crop(cover_area).quantize(
+            colors=min(colors, 256 - len(fixed)), method=Image.Quantize.MAXCOVERAGE, dither=Image.Dither.NONE
+        )
+        pal = (cover.getpalette() or [])[: 3 * len(cover.getcolors(256) or [])]
     for c in fixed:
         pal += list(c)
     pal_img = Image.new("P", (1, 1))
@@ -267,8 +272,7 @@ def _quantize(canvas, cover_area, colors: int, bg: tuple[int, int, int]):
     return canvas.quantize(palette=pal_img, dither=Image.Dither.NONE)
 
 
-def splash_png(cover_png: bytes | None, budget: int = _SPLASH_LEN, *, title: str = "",
-               details: str = "") -> bytes:
+def splash_png(cover_png: bytes | None, budget: int = _SPLASH_LEN, *, title: str = "", details: str = "") -> bytes:
     """The "cover" loading screen: a 640x480 PNG that fits in ``budget`` bytes - the fixed
     slot the loader keeps for its start-up image (about 32 KB).
 
@@ -286,7 +290,7 @@ def splash_png(cover_png: bytes | None, budget: int = _SPLASH_LEN, *, title: str
 
     def render(height: int, colors: int) -> bytes:
         canvas = Image.new("RGB", (640, 480), SPLASH_BG if title else (0, 0, 0))
-        text_x, top, bottom = 48, 480 // 2 - 160, 480 // 2 + 160     # the text's band without a cover
+        text_x, top, bottom = 48, 480 // 2 - 160, 480 // 2 + 160  # the text's band without a cover
         cover_area: tuple[int, int, int, int] | None = None
         if cover is not None:
             img = cover.resize((max(1, int(cover.width * height / cover.height)), height), Image.Resampling.LANCZOS)
@@ -303,7 +307,7 @@ def splash_png(cover_png: bytes | None, budget: int = _SPLASH_LEN, *, title: str
             width = 640 - 40 - text_x
             big, small = _font(30), _font(18)
             lines = _wrap(draw, title, big, width, 4)
-            y = top - 4                     # the title starts level with the top of the cover
+            y = top - 4  # the title starts level with the top of the cover
             for line in lines:
                 draw.text((text_x, y), line, font=big, fill=SPLASH_TEXT)
                 y += 38
@@ -319,11 +323,11 @@ def splash_png(cover_png: bytes | None, budget: int = _SPLASH_LEN, *, title: str
 
     # one size for every game, so all channels look alike: fewer colours before a smaller cover
     size = SPLASH_COVER_HEIGHT if title else 440
-    for colors in (234, 128, 64, 32):                # 234 + the text's 22 shades = a full palette
+    for colors in (234, 128, 64, 32):  # 234 + the text's 22 shades = a full palette
         data = render(size, colors)
         if len(data) <= budget:
             return data
-    for height in (size - 40, size - 80, 200, 160, 120):     # noise-like art: whatever still fits
+    for height in (size - 40, size - 80, 200, 160, 120):  # noise-like art: whatever still fits
         for colors in (16, 8, 4):
             data = render(height, colors)
             if len(data) <= budget:
@@ -331,8 +335,14 @@ def splash_png(cover_png: bytes | None, budget: int = _SPLASH_LEN, *, title: str
     raise ForwarderError("cover image too detailed to embed")
 
 
-def build_loader_dol(game_id: str, fat: bool = True, style: str = "cover",
-                     cover_png: bytes | None = None, title: str = "", details: str = "") -> bytes:
+def build_loader_dol(
+    game_id: str,
+    fat: bool = True,
+    style: str = "cover",
+    cover_png: bytes | None = None,
+    title: str = "",
+    details: str = "",
+) -> bytes:
     if style not in STYLES:
         raise ForwarderError(f"style must be one of {STYLES}")
     dol = bytearray(asset("ConfUsbLoaderFat.dol" if fat else "ConfUsbLoader.dol"))
@@ -340,7 +350,7 @@ def build_loader_dol(game_id: str, fat: bool = True, style: str = "cover",
     if style == "cover":
         o = _find_splash(dol)
         png = splash_png(cover_png, title=title, details=details)
-        dol[o:o + _SPLASH_LEN] = png + bytes(_SPLASH_LEN - len(png))
+        dol[o : o + _SPLASH_LEN] = png + bytes(_SPLASH_LEN - len(png))
         blank_backgrounds(dol, o)
     elif style == "black":
         blank_backgrounds(dol, _find_splash(bytes(dol)))
@@ -361,7 +371,7 @@ def fakesign(blob: bytes, brute_off: int) -> bytes:
     b = bytearray(blob)
     b[4:0x104] = bytes(0x100)
     for v in range(0x10000):
-        b[brute_off:brute_off + 2] = struct.pack(">H", v)
+        b[brute_off : brute_off + 2] = struct.pack(">H", v)
         if hashlib.sha1(b[0x140:]).digest()[0] == 0:
             return bytes(b)
     raise ForwarderError("fakesign failed")
@@ -377,9 +387,16 @@ class ChannelInfo:
     size: int
 
 
-def build_wad(banner: bytes, dol: bytes, game_id: str, *, cert_chain: bytes,
-              channel_id: str | None = None,
-              ios: int | None = None, access_rights: int | None = None) -> bytes:
+def build_wad(
+    banner: bytes,
+    dol: bytes,
+    game_id: str,
+    *,
+    cert_chain: bytes,
+    channel_id: str | None = None,
+    ios: int | None = None,
+    access_rights: int | None = None,
+) -> bytes:
     """Build a fakesigned channel WAD: content 0 ``banner``, content 1 ``dol``,
     content 2 the NAND loader that boots it. Nothing here touches the network:
     ``cert_chain`` is Nintendo's certificate chain (:func:`rewii.core.nus.cert_chain`).
@@ -418,8 +435,8 @@ def build_wad(banner: bytes, dol: bytes, game_id: str, *, cert_chain: bytes,
         raise ForwarderError("TMD template has unexpected content count")
     for i, data in enumerate(contents):
         rec = 0x1E4 + 36 * i
-        tmd[rec + 8:rec + 16] = struct.pack(">Q", len(data))
-        tmd[rec + 16:rec + 36] = hashlib.sha1(data).digest()
+        tmd[rec + 8 : rec + 16] = struct.pack(">Q", len(data))
+        tmd[rec + 16 : rec + 36] = hashlib.sha1(data).digest()
     tmd_signed = fakesign(bytes(tmd), TMD_FAKESIGN_PAD)
 
     cert = cert_chain
@@ -429,10 +446,10 @@ def build_wad(banner: bytes, dol: bytes, game_id: str, *, cert_chain: bytes,
         iv = struct.pack(">H", i) + bytes(14)
         enc.append(_pad(aes_cbc_encrypt(tkey, iv, _pad(data, 16)), 64))
     blob = b"".join(enc)
-    hdr = struct.pack(">I2sHIIIIII", 0x20, b"Is", 0, len(cert), 0, len(tik_signed), len(tmd_signed),
-                      len(blob), len(trailer))
-    return (_pad(hdr, 64) + _pad(cert, 64) + _pad(tik_signed, 64) + _pad(tmd_signed, 64) + blob
-            + _pad(trailer, 64))
+    hdr = struct.pack(
+        ">I2sHIIIIII", 0x20, b"Is", 0, len(cert), 0, len(tik_signed), len(tmd_signed), len(blob), len(trailer)
+    )
+    return _pad(hdr, 64) + _pad(cert, 64) + _pad(tik_signed, 64) + _pad(tmd_signed, 64) + blob + _pad(trailer, 64)
 
 
 def save_channel(wad: bytes, out_dir: Path, title: str, channel_id: str, game_id: str) -> Path:
@@ -443,7 +460,7 @@ def save_channel(wad: bytes, out_dir: Path, title: str, channel_id: str, game_id
     out = out_dir / f"{safe_name(title)} - {channel_id} - {game_id}.wad"
     tmp = part_path(out)
     try:
-        with open(tmp, "wb") as f:           # usually straight onto the USB drive
+        with open(tmp, "wb") as f:  # usually straight onto the USB drive
             f.write(wad)
             f.flush()
             os.fsync(f.fileno())
@@ -458,10 +475,18 @@ def save_channel(wad: bytes, out_dir: Path, title: str, channel_id: str, game_id
     return out
 
 
-def make_channel(game_path: Path, out_dir: Path, *, style: str = "cover", fat: bool = True,
-                 cover_png: bytes | None = None,
-                 title: str | None = None, details: str = "", cert_chain: bytes,
-                 channel_id: str | None = None) -> ChannelInfo:
+def make_channel(
+    game_path: Path,
+    out_dir: Path,
+    *,
+    style: str = "cover",
+    fat: bool = True,
+    cover_png: bytes | None = None,
+    title: str | None = None,
+    details: str = "",
+    cert_chain: bytes,
+    channel_id: str | None = None,
+) -> ChannelInfo:
     """Build a channel WAD for a Wii game image (WBFS/ISO/CISO).
 
     ``channel_id`` is the 4-character title ID to give the channel (default: the
@@ -519,9 +544,11 @@ def verify_unpack(data: bytes) -> dict:
     ``fakesigned`` and the ticket's raw ``key_index`` byte."""
     hsz, _t, _v, csz, _r, tsz, msz, _dsz, _fsz = struct.unpack(">I2sHIIIIII", data[:0x20])
     pos = align(hsz, 64)
-    pos = align(pos + csz, 64)                    # certificate chain: not needed
-    tik = data[pos:pos + tsz]; pos = align(pos + tsz, 64)
-    tmd = data[pos:pos + msz]; pos = align(pos + msz, 64)
+    pos = align(pos + csz, 64)  # certificate chain: not needed
+    tik = data[pos : pos + tsz]
+    pos = align(pos + tsz, 64)
+    tmd = data[pos : pos + msz]
+    pos = align(pos + msz, 64)
     if len(tik) < 0x2A4 or len(tmd) < 0x1E4:
         raise ForwarderError("WAD is too short")
     key_index = tik[TIK_KEY_INDEX]
@@ -533,18 +560,23 @@ def verify_unpack(data: bytes) -> dict:
     contents, ok = [], True
     for i in range(n):
         rec = 0x1E4 + 36 * i
-        idx = struct.unpack(">H", tmd[rec + 4:rec + 6])[0]
-        size = struct.unpack(">Q", tmd[rec + 8:rec + 16])[0]
+        idx = struct.unpack(">H", tmd[rec + 4 : rec + 6])[0]
+        size = struct.unpack(">Q", tmd[rec + 8 : rec + 16])[0]
         encsz = align(size, 16)
         if pos + encsz > len(data):
             raise ForwarderError("WAD content is cut short")
-        dec = aes_cbc_decrypt(tkey, struct.pack(">H", idx) + bytes(14), data[pos:pos + encsz])[:size]
+        dec = aes_cbc_decrypt(tkey, struct.pack(">H", idx) + bytes(14), data[pos : pos + encsz])[:size]
         pos += align(encsz, 64)
-        ok &= hashlib.sha1(dec).digest() == tmd[rec + 16:rec + 36]
+        ok &= hashlib.sha1(dec).digest() == tmd[rec + 16 : rec + 36]
         contents.append(dec)
     fake = hashlib.sha1(tik[0x140:]).digest()[0] == 0 and hashlib.sha1(tmd[0x140:]).digest()[0] == 0
-    return dict(title_id=tid[4:].decode("ascii", "replace"), contents=contents,
-                hashes_ok=ok, fakesigned=fake, key_index=key_index)
+    return dict(
+        title_id=tid[4:].decode("ascii", "replace"),
+        contents=contents,
+        hashes_ok=ok,
+        fakesigned=fake,
+        key_index=key_index,
+    )
 
 
 def verify_wad(path: Path) -> tuple[bool, str]:
@@ -559,14 +591,15 @@ def verify_wad(path: Path) -> tuple[bool, str]:
     return True, "ok"
 
 
-MAX_LOADER_DOL = 16 * 1024 * 1024       # a forwarder's loader is 1-2 MB; anything huge isn't one
+MAX_LOADER_DOL = 16 * 1024 * 1024  # a forwarder's loader is 1-2 MB; anything huge isn't one
 
 
 @dataclass
 class WadHeader:
     """What a WAD's small header, ticket and TMD say - read without touching its contents."""
-    title_id: str            # 16 hex digits
-    ios: int                 # TMD system version (low word = IOS number)
+
+    title_id: str  # 16 hex digits
+    ios: int  # TMD system version (low word = IOS number)
     access_rights: int
     num_contents: int
 
@@ -582,6 +615,7 @@ class WadHeader:
     def looks_like_gamecube_channel(self) -> bool:
         """IOS58 + AHB access: how ReWii builds GameCube channels (a cheap first filter)."""
         from .gcforwarder import IOS58, TMD_ACCESS_AHB_DVD
+
         return self.is_channel and self.ios == IOS58 and self.access_rights == TMD_ACCESS_AHB_DVD
 
 
@@ -594,7 +628,7 @@ def _read_prelude(f: BinaryIO) -> Optional[tuple[bytes, bytes, int]]:
     hsz, _t, _v, csz, _r, tsz, msz, _dsz, _fsz = struct.unpack(">I2sHIIIIII", head)
     if hsz != 0x20 or tsz > 0x10000 or msz > MAX_TMD_BYTES:
         return None
-    pos = align(align(hsz, 64) + csz, 64)          # past the certificate chain
+    pos = align(align(hsz, 64) + csz, 64)  # past the certificate chain
     f.seek(pos)
     tik = f.read(tsz)
     pos = align(pos + tsz, 64)
@@ -616,8 +650,12 @@ def read_wad_header(path: Path) -> Optional[WadHeader]:
     if prelude is None:
         return None
     tik, tmd, _pos = prelude
-    return WadHeader(tik[0x1DC:0x1E4].hex(), struct.unpack(">Q", tmd[0x184:0x18C])[0],
-                     struct.unpack(">I", tmd[0x1D8:0x1DC])[0], struct.unpack(">H", tmd[0x1DE:0x1E0])[0])
+    return WadHeader(
+        tik[0x1DC:0x1E4].hex(),
+        struct.unpack(">Q", tmd[0x184:0x18C])[0],
+        struct.unpack(">I", tmd[0x1D8:0x1DC])[0],
+        struct.unpack(">H", tmd[0x1DE:0x1E0])[0],
+    )
 
 
 def read_wad_content(path: Path, position: int, max_size: int = MAX_LOADER_DOL) -> Optional[bytes]:
@@ -637,8 +675,8 @@ def read_wad_content(path: Path, position: int, max_size: int = MAX_LOADER_DOL) 
             return None
         for i in range(position + 1):
             rec = 0x1E4 + 36 * i
-            idx = struct.unpack(">H", tmd[rec + 4:rec + 6])[0]
-            size = struct.unpack(">Q", tmd[rec + 8:rec + 16])[0]
+            idx = struct.unpack(">H", tmd[rec + 4 : rec + 6])[0]
+            size = struct.unpack(">Q", tmd[rec + 8 : rec + 16])[0]
             encsz = align(size, 16)
             if i < position:
                 pos += align(encsz, 64)
@@ -671,7 +709,7 @@ def gamecube_channel_path(path: Path) -> Optional[tuple[str, str]]:
         j = raw.find(NIN_CFG_MAGIC)
         if j < 0:
             return None
-        game_path = raw[j + 20:j + 275].split(b"\0")[0].decode("utf-8", "replace")
+        game_path = raw[j + 20 : j + 275].split(b"\0")[0].decode("utf-8", "replace")
         gid = _game_id_from_loader(dol)
         return (gid, game_path) if gid and game_path else None
     except Exception:  # noqa: BLE001 - not one of our GameCube channels
@@ -690,15 +728,15 @@ def channel_game_id(path: Path) -> Optional[str]:
 
 def _game_id_from_loader(dol: bytes) -> Optional[str]:
     try:
-        raw = read_argv_raw(dol)               # GameCube channel: Nintendont autoboot config
+        raw = read_argv_raw(dol)  # GameCube channel: Nintendont autoboot config
         j = raw.find(NIN_CFG_MAGIC)
         if j >= 0:
             # the game's path: ".../Title [GAMEID]/game.iso" (a "[Europe]" in the title isn't the ID)
-            path = raw[j + 20:j + 275].split(b"\0", 1)[0].decode("utf-8", "replace")
+            path = raw[j + 20 : j + 275].split(b"\0", 1)[0].decode("utf-8", "replace")
             return id_in_brackets(PurePosixPath(path).parent.name)
         i = dol.find(b"CFGUSB")
-        if i > 12 and dol[i - 12:i - 11] == b"#":
-            return dol[i - 11:i - 5].decode("ascii")
+        if i > 12 and dol[i - 12 : i - 11] == b"#":
+            return dol[i - 11 : i - 5].decode("ascii")
     except Exception:  # noqa: BLE001 - whatever it is, it isn't one of our channels
         return None
     return None

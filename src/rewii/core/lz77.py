@@ -5,14 +5,15 @@ this one keeps, for every 3-byte prefix, the positions it was seen at and only
 compares against those, which makes a banner take a few hundredths of a second.
 The output is the standard format any LZ10 decoder (the Wii Menu's included) reads.
 """
+
 from __future__ import annotations
 
 import struct
 
 MIN_MATCH = 3
-MAX_MATCH = 18           # 4 bits of length (+3)
-WINDOW = 4096            # 12 bits of distance (+1)
-MAX_CANDIDATES = 64      # how many earlier positions of the same prefix are tried
+MAX_MATCH = 18  # 4 bits of length (+3)
+WINDOW = 4096  # 12 bits of distance (+1)
+MAX_CANDIDATES = 64  # how many earlier positions of the same prefix are tried
 
 
 def compress(data: bytes) -> bytes:
@@ -33,7 +34,7 @@ def compress(data: bytes) -> bytes:
                 break
             best_len = best_dist = 0
             if i + MIN_MATCH <= n:
-                key = data[i:i + MIN_MATCH]
+                key = data[i : i + MIN_MATCH]
                 cands = heads.get(key)
                 if cands:
                     limit = min(MAX_MATCH, n - i)
@@ -57,7 +58,7 @@ def compress(data: bytes) -> bytes:
                 out.append(data[i])
                 step = 1
             for k in range(i, min(i + step, n - MIN_MATCH + 1)):
-                heads.setdefault(data[k:k + MIN_MATCH], []).append(k)
+                heads.setdefault(data[k : k + MIN_MATCH], []).append(k)
             i += step
         out[flag_pos] = flags
     return bytes(out)

@@ -1,4 +1,5 @@
 """User settings, persisted as JSON in the per-OS config directory."""
+
 from __future__ import annotations
 
 import json
@@ -58,10 +59,10 @@ def cache_dir() -> Path:
 @dataclass
 class Settings:
     # the console: picks the apps that run on it and guards WADs; the region only warns about WADs
-    console_type: str = ""          # "" = not set yet; see CONSOLE_TYPES
-    console_region: str = ""        # "" = not set; see REGIONS
+    console_type: str = ""  # "" = not set yet; see CONSOLE_TYPES
+    console_region: str = ""  # "" = not set; see REGIONS
     # games
-    scrub_games: bool = True        # "Shrink games": Wii scrubbed WBFS, GameCube CISO
+    scrub_games: bool = True  # "Shrink games": Wii scrubbed WBFS, GameCube CISO
     # channels (forwarders): "cover" shows the cover art while loading, "black" is a blank screen
     forwarder_style: str = "cover"
     # covers
@@ -71,8 +72,8 @@ class Settings:
     # (WiiLink WFC isn't a loader option - it uses the WiiLink WFC Patcher app)
     online_server: str = "wiimmfi"
     last_drive: str = ""
-    last_backup_folder: str = ""    # where the last drive backup went (the next one starts there)
-    last_pick_dir: str = ""         # the folder the file picker last chose from (it starts there)
+    last_backup_folder: str = ""  # where the last drive backup went (the next one starts there)
+    last_pick_dir: str = ""  # the folder the file picker last chose from (it starts there)
     first_run_done: bool = False
 
     @property

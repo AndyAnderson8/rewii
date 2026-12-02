@@ -1,6 +1,7 @@
 """Every id that links a finding to an action, a guide or an app list resolves to something real.
 
 A typo in one of these chains used to fail silently (the button did nothing)."""
+
 from __future__ import annotations
 
 import re
@@ -18,18 +19,22 @@ from rewii.tui.panes import _prepare as prepare
 def _fixes_used(module) -> set[Fix]:
     """The ``Fix.X`` members a module's source mentions (what its findings can name)."""
     names = set(re.findall(r"\bFix\.([A-Z0-9_]+)", Path(module.__file__).read_text("utf-8")))
-    return {Fix[n] for n in names}          # KeyError = a fix id that doesn't exist
+    return {Fix[n] for n in names}  # KeyError = a fix id that doesn't exist
 
 
 def test_one_severity_type_everywhere():
-    f = Finding("x", "warning", "m")                        # type: ignore[arg-type]
+    f = Finding("x", "warning", "m")  # type: ignore[arg-type]
     assert f.severity is Severity.WARNING and f.severity == "warning" and f.fix == ""
     assert health.WARN is Severity.WARNING and Severity.WARNING.short == "warn"
     assert Risk("error", "c", "m").blocks and Risk("warning", "c", "m").severity is Severity.WARNING  # type: ignore[arg-type]
     assert set(SEVERITY_ICON) == set(Severity)
     assert severity_icon("warning") == "!" and severity_icon("nonsense") == "?"
-    assert [x.severity for x in sorted([Finding("a", Severity.INFO, ""), Finding("b", Severity.ERROR, "")],
-                                       key=lambda x: x.severity.rank)] == ["error", "info"]
+    assert [
+        x.severity
+        for x in sorted(
+            [Finding("a", Severity.INFO, ""), Finding("b", Severity.ERROR, "")], key=lambda x: x.severity.rank
+        )
+    ] == ["error", "info"]
 
 
 def test_every_health_fix_is_automatic_or_has_a_ui_action():
@@ -50,4 +55,4 @@ def test_every_guide_prepare_action_exists_and_its_apps_are_in_the_starter_kit()
     for action, slugs in prepare.PREPARE_APPS.items():
         assert slugs and set(slugs) <= kit, f"{action}: {set(slugs) - kit} not in osc.STARTER_KIT"
     used = {g.prepare for g in guides.GUIDES if g.prepare}
-    assert set(prepare.PREPARE_APPS) == used    # nothing dead either
+    assert set(prepare.PREPARE_APPS) == used  # nothing dead either

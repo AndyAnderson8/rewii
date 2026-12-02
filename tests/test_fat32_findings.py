@@ -5,6 +5,7 @@ test needs FAT32's behaviour it either checks the code path that FAT32 requires
 (e.g. the temporary-name hop for case-only renames) or fakes the OS answer
 (``errno``, read-only, "these two names are the same file").
 """
+
 from __future__ import annotations
 
 import errno
@@ -32,12 +33,13 @@ from rewii.core.config import Settings
 from rewii.core.drives import FAT32, Drive, Volume
 from rewii.core.layout import DriveLayout
 
-OLD = time.time() - 3 * 3600          # "nothing has written to it for hours"
+OLD = time.time() - 3 * 3600  # "nothing has written to it for hours"
 
 
 @pytest.fixture(autouse=True)
 def private_cache(tmp_path, monkeypatch):
     from rewii.core import config
+
     (tmp_path / "cache").mkdir()
     monkeypatch.setattr(config, "cache_dir", lambda: tmp_path / "cache")
     yield
@@ -71,8 +73,15 @@ def oserr(code: int, path: str = "") -> OSError:
 
 # ------------------------------------------------------------------ 1: temp files are never games
 def test_temp_names():
-    for n in (".rewii-tmp-game.iso", ".rewii-tmp-RSPE01.wbf1", "data.bin.rewii-part", "cover.png.part",
-              "RSPE01.wbf2.partial", "data.bin.rewii-new", "X.REWII-PART"):
+    for n in (
+        ".rewii-tmp-game.iso",
+        ".rewii-tmp-RSPE01.wbf1",
+        "data.bin.rewii-part",
+        "cover.png.part",
+        "RSPE01.wbf2.partial",
+        "data.bin.rewii-new",
+        "X.REWII-PART",
+    ):
         assert FO.is_temp_name(n), n
     for n in ("game.iso", "RSPE01.wbfs", "RSPE01.wbf1", "party.iso", "game.part0.iso", "departed.txt"):
         assert not FO.is_temp_name(n), n
@@ -97,16 +106,16 @@ def test_health_never_promotes_an_interrupted_copy_to_a_game(lay):
     assert G.scan_drive(lay) == []
     log = H.fix(lay, left[0])
     assert len(log) == 4 and not part.exists() and not wii.exists()
-    assert not folder.exists()                      # the now-empty game folder goes too
+    assert not folder.exists()  # the now-empty game folder goes too
     assert not (lay.gc_games / "Kirby Air Ride [GKYE01]" / "game.iso").exists()
     assert [f.id for f in H.check(lay) if f.id == "temp_leftovers"] == []
 
 
 def test_temp_cleanup_leaves_running_copies_and_foreign_files_alone(lay):
-    fresh = lay.wbfs / ".rewii-tmp-RMCE01.wbfs"             # being written right now
+    fresh = lay.wbfs / ".rewii-tmp-RMCE01.wbfs"  # being written right now
     fresh.write_bytes(b"x")
     old = aged(lay.wbfs / ".rewii-tmp-RSPE01.wbfs")
-    mine = aged(lay.root / "Movies" / "holiday.avi.part")     # not ReWii's folder: maybe a download
+    mine = aged(lay.root / "Movies" / "holiday.avi.part")  # not ReWii's folder: maybe a download
     # a save moved aside by a restore that never finished: the only copy, so it's put back
     old_save = aged(lay.private_saves / "RSBE" / "data.bin.rewii-old")
     f = next(x for x in H.check(lay) if x.id == "temp_leftovers")
@@ -135,9 +144,11 @@ def test_drive_unplugged_mid_copy_says_so(lay, tmp_path, monkeypatch):
 
     def yank(s, dest, *a, **kw):
         import shutil
+
         shutil.rmtree(lay.root)
         raise FileNotFoundError(errno.ENOENT, "No such file or directory", str(dest))
-    monkeypatch.setattr(G.fileops, "copy_into", yank)            # the plain copy (not shrunk)
+
+    monkeypatch.setattr(G.fileops, "copy_into", yank)  # the plain copy (not shrunk)
     with pytest.raises(FO.DriveNotConnected) as ei:
         G.install_game(lay, src, scrub=False)
     assert "isn't connected" in str(ei.value) and ".rewii-tmp" not in str(ei.value)
@@ -155,6 +166,7 @@ def test_nothing_recreates_a_vanished_drive(tmp_path, settings, monkeypatch):
     (snap_src / "apps" / "a.txt").write_text("a")
     snap = B.create_snapshot(snap_src, tmp_path / "backups", "t")
     from rewii.core import cheats, covers, online, saves, wad as WD
+
     calls = [
         lambda: gone.ensure_dirs(),
         lambda: gone.write_manifest({"a": 1}),
@@ -167,7 +179,7 @@ def test_nothing_recreates_a_vanished_drive(tmp_path, settings, monkeypatch):
         lambda: R.install_mod(tmp_path / "nomod.zip", gone.root),
         lambda: online.write_gx_config(gone, {"a": "b"}),
         lambda: B.restore_snapshot(snap, gone.root),
-        lambda: saves.restore_save(None, gone.root, "sgm_gx", settings),     # type: ignore[arg-type]
+        lambda: saves.restore_save(None, gone.root, "sgm_gx", settings),  # type: ignore[arg-type]
         lambda: H.fix(gone, H.Finding("mac_junk", H.INFO, "", "delete_mac_junk", gone.root)),
     ]
     for i, call in enumerate(calls):
@@ -175,7 +187,7 @@ def test_nothing_recreates_a_vanished_drive(tmp_path, settings, monkeypatch):
             call()
         except FO.DriveNotConnected as e:
             assert "isn't connected" in str(e)
-        except (R.ModError, AttributeError):    # refused for another reason before touching the drive
+        except (R.ModError, AttributeError):  # refused for another reason before touching the drive
             pass
         assert not gone.root.exists(), f"call {i} re-created the drive"
 
@@ -192,12 +204,13 @@ def test_cli_and_explain_report_a_missing_drive(capsys, tmp_path, monkeypatch):
 # ------------------------------------------------------------------ 3: channel --out is atomic
 def test_channel_out_never_leaves_a_cut_off_wad(capsys, tmp_path, local_patch):
     from test_wad import CERTS
+
     s = Settings()
     local_patch.setattr(Settings, "load", classmethod(lambda cls, path=None: s))
     local_patch.setattr("rewii.core.nus.cert_chain", lambda: CERTS)
     local_patch.setattr(cli, "_title_db", lambda s: None)
     iso = make_wii_iso(tmp_path / "RAAE01.iso", "RAAE01", "Alpha")
-    made = Path("ALPHA - UAAE - RAAE01.wad")         # the name the new channel gets
+    made = Path("ALPHA - UAAE - RAAE01.wad")  # the name the new channel gets
     out = tmp_path / "usb" / "wad"
     out.mkdir(parents=True)
     good = out / made.name
@@ -209,7 +222,7 @@ def test_channel_out_never_leaves_a_cut_off_wad(capsys, tmp_path, local_patch):
             self.f = f
 
         def write(self, b):
-            self.f.write(b[:100])                        # some bytes land, then the drive is full
+            self.f.write(b[:100])  # some bytes land, then the drive is full
             raise oserr(errno.ENOSPC)
 
         def __getattr__(self, n):
@@ -224,13 +237,14 @@ def test_channel_out_never_leaves_a_cut_off_wad(capsys, tmp_path, local_patch):
     def fake_open(p, mode="r", *a, **k):
         f = real_open(p, mode, *a, **k)
         return Full(f) if "w" in mode and str(p).startswith(str(out)) else f
+
     local_patch.setattr("builtins.open", fake_open)
     rc = entry.main(["channel", str(iso), "--style", "black", "--out", str(out)])
     local_patch.undo()
     err = capsys.readouterr().err
     assert rc == 1 and "full" in err and "Errno" not in err and "rewii-part" not in err
-    assert good.read_bytes() == b"the good old wad"         # not deleted first, not half-replaced
-    assert [p.name for p in out.iterdir()] == [made.name]   # no temp file left either
+    assert good.read_bytes() == b"the good old wad"  # not deleted first, not half-replaced
+    assert [p.name for p in out.iterdir()] == [made.name]  # no temp file left either
 
 
 # ------------------------------------------------------------------ 4/5: renames on FAT32
@@ -243,12 +257,13 @@ def test_rename_path_hops_through_a_temp_name_for_case_only_changes(tmp_path, mo
     def spy(s, d, *args, **kw):
         seen.append((Path(s).name, Path(d).name))
         return real(s, d, *args, **kw)
+
     monkeypatch.setattr(os, "rename", spy)
     FO.rename_path(a, tmp_path / "game.iso")
     # a direct rename is a silent no-op on Linux vfat: it must go via another name
     assert len(seen) == 2 and seen[0][0] == "game.ISO" and seen[1][1] == "game.iso"
     assert seen[0][1] == seen[1][0] and seen[0][1].lower() != "game.iso"
-    assert not FO.is_temp_name(seen[0][1])                  # a crash mid-way must not hide the game
+    assert not FO.is_temp_name(seen[0][1])  # a crash mid-way must not hide the game
     assert sorted(p.name for p in tmp_path.iterdir() if p.is_file()) == ["game.iso"]
     # folders too
     d = tmp_path / "Wii Sports [RSPE01]"
@@ -266,7 +281,7 @@ def test_rename_path_never_replaces_another_file_and_rolls_back(tmp_path, monkey
     with pytest.raises(FileExistsError):
         FO.rename_path(a, b)
     assert a.read_text() == "a" and b.read_text() == "b"
-    FO.rename_path(a, a)                                    # nothing to do
+    FO.rename_path(a, a)  # nothing to do
     (tmp_path / "sub").mkdir()
     FO.rename_path(a, tmp_path / "sub" / "c.txt")
     assert (tmp_path / "sub" / "c.txt").read_text() == "a"
@@ -281,6 +296,7 @@ def test_rename_path_never_replaces_another_file_and_rolls_back(tmp_path, monkey
         if n["i"] == 2:
             raise oserr(errno.EIO)
         return real(s, d, *args, **kw)
+
     monkeypatch.setattr(os, "rename", flaky)
     with pytest.raises(OSError):
         FO.rename_path(x, tmp_path / "x.bin")
@@ -292,8 +308,8 @@ def _fat_same_file(monkeypatch):
     real = FO.same_file
 
     def ci(a: Path, b: Path) -> bool:
-        return real(a, b) or (a.parent == b.parent and a.name.lower() == b.name.lower()
-                              and (a.exists() or b.exists()))
+        return real(a, b) or (a.parent == b.parent and a.name.lower() == b.name.lower() and (a.exists() or b.exists()))
+
     for mod in (FO, G, H):
         if hasattr(mod, "same_file"):
             monkeypatch.setattr(mod, "same_file", ci)
@@ -321,9 +337,11 @@ def test_case_only_misnamed_games_can_be_normalised(lay, tmp_path, local_patch):
     _fat_same_file(local_patch)
     real_exists = Path.exists
 
-    def exists(self: Path) -> bool:                     # FAT32: RHAE01.wbfs "exists" as rhae01.wbfs
-        return real_exists(self) or any(p.name.lower() == self.name.lower()
-                                        for p in (self.parent.iterdir() if real_exists(self.parent) else []))
+    def exists(self: Path) -> bool:  # FAT32: RHAE01.wbfs "exists" as rhae01.wbfs
+        return real_exists(self) or any(
+            p.name.lower() == self.name.lower() for p in (self.parent.iterdir() if real_exists(self.parent) else [])
+        )
+
     local_patch.setattr(Path, "exists", exists)
     for f in [f for f in H.check(lay) if f.fix_id in ("move_wii_game", "move_gc_game")]:
         log = H.fix(lay, f)
@@ -339,8 +357,14 @@ def test_normalize_does_not_skip_a_case_only_rename_on_fat32(lay, tmp_path, loca
     wii.path.rename(low)
     _fat_same_file(local_patch)
     real_exists = Path.exists
-    local_patch.setattr(Path, "exists", lambda self: real_exists(self) or (
-        real_exists(self.parent) and any(p.name.lower() == self.name.lower() for p in self.parent.iterdir())))
+    local_patch.setattr(
+        Path,
+        "exists",
+        lambda self: (
+            real_exists(self)
+            or (real_exists(self.parent) and any(p.name.lower() == self.name.lower() for p in self.parent.iterdir()))
+        ),
+    )
     msgs = G.normalize_drive(lay)
     local_patch.undo()
     assert msgs and msgs[0].startswith("moved"), msgs
@@ -379,8 +403,12 @@ def test_removing_a_mod_keeps_files_another_mod_recorded_in_other_case(lay, tmp_
     R.install_mod(a, lay.root)
     # what installing a second mod with the same file leaves in the record on FAT32
     rec = R._load_record(lay.root)
-    rec["ModB"] = {"xmls": ["modb.xml"], "paths": ["modshared/FILES/A.BIN", "riivolution/modb.xml"],
-                   "games": [], "source": ""}
+    rec["ModB"] = {
+        "xmls": ["modb.xml"],
+        "paths": ["modshared/FILES/A.BIN", "riivolution/modb.xml"],
+        "games": [],
+        "source": "",
+    }
     R._save_record(lay.root, rec)
     removed = R.remove_mod(lay.root, "ModA")
     assert (lay.root / "ModShared" / "files" / "a.bin").is_file()
@@ -393,7 +421,7 @@ def test_a_mod_cannot_take_over_another_mods_file(lay, tmp_path):
     # on FAT32 "MODA.XML" *is* ModA.xml; here the same name stands in for that
     e = mod_zip(tmp_path / "ModE.zip", "ModA.xml", "ModE", {"ModE/files/e.bin": b"E"})
     before = (lay.riivolution / "ModA.xml").read_bytes()
-    with pytest.raises(R.ModError, match="belongs to the installed mod \"ModA\""):
+    with pytest.raises(R.ModError, match='belongs to the installed mod "ModA"'):
         R.install_mod(e, lay.root)
     assert (lay.riivolution / "ModA.xml").read_bytes() == before
     assert not (lay.root / "ModE").exists()
@@ -403,7 +431,7 @@ def test_a_mod_cannot_take_over_another_mods_file(lay, tmp_path):
     R._save_record(lay.root, rec)
     with pytest.raises(R.ModError, match="belongs to"):
         R.install_mod(e, lay.root)
-    R.install_mod(a, lay.root)              # updating a mod itself still works
+    R.install_mod(a, lay.root)  # updating a mod itself still works
 
 
 # ------------------------------------------------------------------ 7: plain-language errors
@@ -425,13 +453,17 @@ def test_explain_os_error(tmp_path):
     assert "(data.bin)" in FO.explain_os_error(oserr(errno.ENOSPC, tmpname), drive)
     assert FO.explain_os_error(oserr(errno.ENOSPC), None).startswith("The drive is full")
     # a full library is not "the drive"
-    assert "This computer's disk is full" in FO.explain_os_error(oserr(errno.ENOSPC, str(tmp_path / "lib" / "x")), drive)
+    assert "This computer's disk is full" in FO.explain_os_error(
+        oserr(errno.ENOSPC, str(tmp_path / "lib" / "x")), drive
+    )
     # the root is gone: whatever the errno, the drive was disconnected
     gone = tmp_path / "gone"
     for code in (errno.ENOENT, errno.EIO, errno.ENODEV):
         assert "was disconnected" in FO.explain_os_error(oserr(code, str(gone / "wbfs" / ".rewii-tmp-x.wbfs")), gone)
-    assert FO.explain_os_error(FileNotFoundError(errno.ENOENT, "nope", str(drive / "a.iso")), drive) \
+    assert (
+        FO.explain_os_error(FileNotFoundError(errno.ENOENT, "nope", str(drive / "a.iso")), drive)
         == "a.iso: no such file or folder"
+    )
     assert FO.explain_os_error(ValueError("plain message")) == "plain message"
     assert "isn't connected" in FO.explain_os_error(FO.DriveNotConnected(gone), gone)
 
@@ -451,6 +483,7 @@ def test_health_reports_a_read_only_drive(lay, monkeypatch):
         @property
         def f_flag(self):
             return self.st.f_flag | os.ST_RDONLY
+
     monkeypatch.setattr(os, "statvfs", lambda p: RO(real(p)))
     fs = H.check(lay)
     assert fs[0].id == "read_only" and fs[0].severity == H.ERROR and "write-protected" in fs[0].message.lower()
@@ -467,7 +500,7 @@ def test_health_fix_reports_failures_and_exits_non_zero(capsys, lay, tmp_path, m
     junk = lay.root / "._junk"
     junk.write_bytes(b"j")
     make_gc_iso(lay.gc_games / "loose.iso", "GKYE01", "Kirby")
-    monkeypatch.setattr("rewii.core.drives.drive_for_path", lambda p: None)   # layout checks only
+    monkeypatch.setattr("rewii.core.drives.drive_for_path", lambda p: None)  # layout checks only
     assert entry.main(["health", "--drive", str(lay.root)]) == 0
     real_unlink, real_move = Path.unlink, FO.shutil.move
     monkeypatch.setattr(Path, "unlink", lambda self, *a, **k: (_ for _ in ()).throw(oserr(errno.EROFS, str(self))))
@@ -480,22 +513,34 @@ def test_health_fix_reports_failures_and_exits_non_zero(capsys, lay, tmp_path, m
     assert rc == 1 and out.err.count("couldn't fix:") == 2
     assert "write-protected" in out.err and "Errno" not in out.err
     assert "2 fix(es) failed" in out.out and junk.exists()
-    assert entry.main(["health", "--drive", str(lay.root), "--fix"]) == 0     # writable again: fixed
+    assert entry.main(["health", "--drive", str(lay.root), "--fix"]) == 0  # writable again: fixed
 
 
 def test_failed_app_install_leaves_no_empty_app_folder(lay, local_patch):
     import hashlib
     import io
+
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
         z.writestr("apps/CleanRip/boot.dol", b"d" * 1000)
         z.writestr("apps/CleanRip/meta.xml", b"<app/>")
     data = buf.getvalue()
-    app = osc.App.from_api({
-        "slug": "CleanRip", "name": "CleanRip", "version": "1", "category": "utilities",
-        "assets": {"archive": {"url": "https://hbb1.oscwii.org/api/contents/CleanRip/CleanRip.zip",
-                               "hash": hashlib.md5(data).hexdigest(), "size": len(data)}},
-        "subdirectories": ["/apps/CleanRip"]})
+    app = osc.App.from_api(
+        {
+            "slug": "CleanRip",
+            "name": "CleanRip",
+            "version": "1",
+            "category": "utilities",
+            "assets": {
+                "archive": {
+                    "url": "https://hbb1.oscwii.org/api/contents/CleanRip/CleanRip.zip",
+                    "hash": hashlib.md5(data).hexdigest(),
+                    "size": len(data),
+                }
+            },
+            "subdirectories": ["/apps/CleanRip"],
+        }
+    )
     net.set_client(httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(200, content=data))))
     real_open = open
 
@@ -503,6 +548,7 @@ def test_failed_app_install_leaves_no_empty_app_folder(lay, local_patch):
         if "w" in mode and str(p).startswith(str(lay.apps)):
             raise oserr(errno.ENOSPC, str(p))
         return real_open(p, mode, *a, **k)
+
     local_patch.setattr("builtins.open", full)
     with pytest.raises(OSError):
         osc.install_app(lay, app)
@@ -517,8 +563,10 @@ def test_space_check_counts_clusters_and_the_copy_next_to_the_old_file(tmp_path)
     old = tmp_path / "t" / "big.bin"
     old.parent.mkdir()
     old.write_bytes(b"o" * 40_000)
-    todo = [(tmp_path / "s1", old, B.FileEntry("big.bin", 40_000, 0)),
-            (tmp_path / "s2", tmp_path / "t" / "small.txt", B.FileEntry("small.txt", 10, 0))]
+    todo = [
+        (tmp_path / "s1", old, B.FileEntry("big.bin", 40_000, 0)),
+        (tmp_path / "s2", tmp_path / "t" / "small.txt", B.FileEntry("small.txt", 10, 0)),
+    ]
     cl = 32768
     # big.bin is replaced by a same-size file: for a moment both exist (2 clusters more);
     # the 10-byte file still costs a whole cluster
@@ -542,11 +590,11 @@ def test_files_too_big_for_fat32_are_refused_before_anything_is_copied(tmp_path,
         B.restore_snapshot(snap, dst)
     assert ei.value.paths == ["media/big1.bin", "media/big2.bin"]
     assert "4 GB or larger" in str(ei.value) and "media/big2.bin" in str(ei.value)
-    assert list(dst.iterdir()) == []                         # not even the small file was copied
-    with pytest.raises(B.FileTooBig):                        # nor backed up onto a FAT32 disk
+    assert list(dst.iterdir()) == []  # not even the small file was copied
+    with pytest.raises(B.FileTooBig):  # nor backed up onto a FAT32 disk
         B.create_snapshot(src, tmp_path / "fatdisk", "s")
     assert list((tmp_path / "fatdisk").iterdir()) == []
-    monkeypatch.setattr(B, "is_fat32", lambda p: None)       # unknown filesystem: just try
+    monkeypatch.setattr(B, "is_fat32", lambda p: None)  # unknown filesystem: just try
     assert len(B.restore_snapshot(snap, dst).copied) == 3
     assert B.is_fat32(tmp_path) in (False, None)
 
@@ -555,13 +603,14 @@ def test_files_too_big_for_fat32_are_refused_before_anything_is_copied(tmp_path,
 def test_whole_hour_time_shifts_are_not_changes():
     def e(mtime, size=10):
         return B.FileEntry("f", size, mtime)
+
     t = 1_700_000_000.0
     assert B._same(e(t), e(t + 1.5))
-    for hours in (1, -1, 2, 13, 26):                         # DST, another time zone
+    for hours in (1, -1, 2, 13, 26):  # DST, another time zone
         assert B._same(e(t), e(t + hours * 3600)), hours
         assert B._same(e(t), e(t + hours * 3600 + 2)), hours
     assert not B._same(e(t), e(t + 27 * 3600))
-    assert not B._same(e(t), e(t + 1800))                    # half an hour is a real change
+    assert not B._same(e(t), e(t + 1800))  # half an hour is a real change
     assert not B._same(e(t), e(t + 3600 + 5))
     assert not B._same(e(t), e(t + 3600, size=11))
 
@@ -572,7 +621,7 @@ def test_restore_after_a_time_zone_shift_copies_nothing(tmp_path):
     (src / "apps" / "boot.dol").write_bytes(b"d" * 100)
     snap = B.create_snapshot(src, tmp_path / "backups", "s")
     st = (src / "apps" / "boot.dol").stat()
-    os.utime(src / "apps" / "boot.dol", (st.st_atime, st.st_mtime + 3600))      # the clocks changed
+    os.utime(src / "apps" / "boot.dol", (st.st_atime, st.st_mtime + 3600))  # the clocks changed
     rep = B.restore_snapshot(snap, src)
     assert rep.copied == [] and rep.skipped == ["apps/boot.dol"]
 
@@ -582,7 +631,7 @@ def wbfs_partition(tmp_path: Path, wii: Path) -> Path:
     with D.open_disc(wii) as d:
         wf = W.write_wbfs(d, tmp_path / "one.wbfs")[0]
     data = bytearray(wf.read_bytes())
-    data[12] = 1                                             # slot 0 in use
+    data[12] = 1  # slot 0 in use
     img = tmp_path / "part.img"
     img.write_bytes(data)
     wf.unlink()
@@ -595,7 +644,7 @@ def test_migrate_reports_cut_off_images_and_fails_the_command(capsys, tmp_path, 
     img = wbfs_partition(tmp_path, make_wii_iso(tmp_path / "game.iso"))
     whole = img.stat().st_size
     with open(img, "r+b") as f:
-        f.truncate(whole // 2)                               # the image ends before the game does
+        f.truncate(whole // 2)  # the image ends before the game does
     out = tmp_path / "out"
     out.mkdir()
     res = G.migrate_wbfs_partition(img, None, out)
@@ -620,7 +669,7 @@ def test_migrate_verifies_and_flags_damaged_games(capsys, tmp_path, settings, la
     bad = G.migrate_wbfs_partition(img, None, out)
     assert bad.damaged == 1 and bad.skipped == 0
     assert "DAMAGED" in bad[0] and "36 damaged clusters" in bad[0] and "kept" in bad[0]
-    assert len(list(out.iterdir())) == 1          # the copy is kept, but flagged
+    assert len(list(out.iterdir())) == 1  # the copy is kept, but flagged
     for p in list(out.iterdir()):
         p.unlink()
     assert entry.main(["games", "migrate", str(img), "--out", str(out)]) == 1
@@ -634,7 +683,7 @@ def _fat_drive(size: int, cluster: int) -> Drive:
 
 
 def test_cluster_size_warning_matches_what_the_formatter_would_choose():
-    gib = 1024 ** 3
+    gib = 1024**3
     assert H.expected_cluster(2 * gib) == 16384 and H.expected_cluster(64 * gib) == 32768
     # 2 GB drive formatted by ReWii: 16 KB is the right answer there, no warning
     assert [f for f in H.check_drive(_fat_drive(2 * gib, 16384)) if f.id == "cluster_size"] == []
@@ -649,8 +698,11 @@ def test_apps_inside_apps_is_reported_once_and_fixed_without_errors(lay):
     inner = lay.apps / "apps" / "WiiXplorer"
     inner.mkdir(parents=True)
     (inner / "boot.dol").write_bytes(b"d")
-    fs = [f for f in H.check(lay) if f.path is not None and "apps" in str(f.path)
-          and f.id in ("nested_apps", "app_double_folder", "app_no_boot")]
+    fs = [
+        f
+        for f in H.check(lay)
+        if f.path is not None and "apps" in str(f.path) and f.id in ("nested_apps", "app_double_folder", "app_no_boot")
+    ]
     assert [f.id for f in fs] == ["nested_apps"]
     for f in [f for f in H.check(lay) if f.auto_fixable]:
         assert not any(line.startswith(H.NOT_FIXED) for line in H.fix(lay, f))
@@ -659,25 +711,32 @@ def test_apps_inside_apps_is_reported_once_and_fixed_without_errors(lay):
 
 def test_scan_flags_a_split_game_with_a_missing_part(lay, tmp_path, monkeypatch):
     monkeypatch.setattr(G, "FAT32_SPLIT", 5 << 20)
-    iso = make_wii_iso(tmp_path / "g.iso", "RSPE01", "Sports",
-                       files={"opening.bnr": fakedisc.imet_banner(), "data.bin": os.urandom(9 << 20)})
+    iso = make_wii_iso(
+        tmp_path / "g.iso",
+        "RSPE01",
+        "Sports",
+        files={"opening.bnr": fakedisc.imet_banner(), "data.bin": os.urandom(9 << 20)},
+    )
     g = G.install_game(lay, iso)
     assert len(g.files) >= 3 and G.scan_drive(lay)[0].problem == ""
     hold = g.files[1].with_name("hold.bin")
-    g.files[1].rename(hold)                                  # .wbf1 gone, .wbf2 still there
+    g.files[1].rename(hold)  # .wbf1 gone, .wbf2 still there
     assert G.scan_drive(lay)[0].problem == G.INCOMPLETE_PROBLEM
     hold.rename(g.files[1])
-    g.files[-1].unlink()                                     # the last part gone
+    g.files[-1].unlink()  # the last part gone
     assert G.scan_drive(lay)[0].problem == G.INCOMPLETE_PROBLEM
-    assert G.normalize_drive(lay) == []                      # never shuffled around as "misplaced"
+    assert G.normalize_drive(lay) == []  # never shuffled around as "misplaced"
 
 
 def test_network_errors_say_check_your_connection(tmp_path):
     def boom(req):
         raise httpx.ConnectError("[Errno 111] Connection refused")
+
     net.set_client(httpx.Client(transport=httpx.MockTransport(boom)))
-    for call in (lambda: net.get_bytes("https://hbb1.oscwii.org/api/v4/contents"),
-                 lambda: net.download("https://hbb1.oscwii.org/x.zip", tmp_path / "x.zip")):
+    for call in (
+        lambda: net.get_bytes("https://hbb1.oscwii.org/api/v4/contents"),
+        lambda: net.download("https://hbb1.oscwii.org/x.zip", tmp_path / "x.zip"),
+    ):
         with pytest.raises(net.NetError) as ei:
             call()
         msg = str(ei.value)
@@ -694,7 +753,7 @@ def test_swap_leftovers_folders_and_finished_swaps_are_cleaned(lay):
     for p in (stale_new, *stale_new.iterdir()):
         os.utime(p, (time.time() - 7200, time.time() - 7200))
     done_old = aged(lay.private_saves / "RMCE" / "data.bin.rewii-old")
-    (lay.private_saves / "RMCE" / "data.bin").write_bytes(b"current")     # the swap finished
+    (lay.private_saves / "RMCE" / "data.bin").write_bytes(b"current")  # the swap finished
     busy = lay.savegames / "0001000053534145.rewii-new"
     busy.mkdir(parents=True)
     (busy / "banner.bin").write_bytes(b"being copied right now")
@@ -720,6 +779,7 @@ def test_health_fix_names_folders_with_the_proper_title(capsys, lay, tmp_path, m
 
     def broken(gid):
         raise RuntimeError("database is corrupt")
+
     H.fix(lay, f, lookup=broken)
     assert (lay.gc_games / "KIRBY AIR RIDE INTERNAL [GKYE01]" / "game.iso").is_file()
 
@@ -727,7 +787,7 @@ def test_health_fix_names_folders_with_the_proper_title(capsys, lay, tmp_path, m
 def test_windows_error_codes_get_plain_messages(lay):
     for winerror, words in ((19, "write-protected"), (112, "is full"), (21, "stopped responding")):
         e = OSError(errno.EINVAL, "Windows says something", str(lay.root / "x"))
-        e.winerror = winerror                     # what Windows puts on OSError
+        e.winerror = winerror  # what Windows puts on OSError
         assert words in FO.explain_os_error(e, lay.root)
 
 
@@ -747,5 +807,6 @@ def test_volume_read_only_reports_the_mount_flag(lay, monkeypatch):
         @property
         def f_flag(self):
             return self.st.f_flag | os.ST_RDONLY
+
     monkeypatch.setattr(os, "statvfs", lambda p: RO(real(p)))
     assert FO.volume_read_only(lay.root) is True

@@ -2,6 +2,7 @@
 
 Drive layout:  wbfs/Title [ID]/ID.wbfs (+.wbf1...), games/Title [ID]/game.iso (+disc2.iso)
 """
+
 from __future__ import annotations
 
 import contextlib
@@ -19,21 +20,49 @@ from collections.abc import Callable, Iterable, Iterator
 
 from . import config as _config
 from . import fileops
-from .disc import (FAT32_SPLIT, GC_DRIVE_EXTS, INCOMPLETE, NEEDS_CONVERSION, NEEDS_CONVERSION_EXTS, WII_DL_SECTORS,
-                   WII_DRIVE_EXTS, WII_SECTOR, DiscError, WiiPartition, aes_cbc_decrypt, cleanrip_part,
-                   incomplete_reason, open_disc, parse_header, region_of, sniff_format, split_parts, used_sectors,
-                   wii_partitions, wii_usage_table)
+from .disc import (
+    FAT32_SPLIT,
+    GC_DRIVE_EXTS,
+    INCOMPLETE,
+    NEEDS_CONVERSION,
+    NEEDS_CONVERSION_EXTS,
+    WII_DL_SECTORS,
+    WII_DRIVE_EXTS,
+    WII_SECTOR,
+    DiscError,
+    WiiPartition,
+    aes_cbc_decrypt,
+    cleanrip_part,
+    incomplete_reason,
+    open_disc,
+    parse_header,
+    region_of,
+    sniff_format,
+    split_parts,
+    used_sectors,
+    wii_partitions,
+    wii_usage_table,
+)
 from .errors import ReWiiError
-from .fileops import (TEMP_PREFIX, DriveNotConnected, explain_os_error, is_temp_name, remove_quietly, rename_path,
-                      same_file, same_spelling, write_atomic)
+from .fileops import (
+    TEMP_PREFIX,
+    DriveNotConnected,
+    explain_os_error,
+    is_temp_name,
+    remove_quietly,
+    rename_path,
+    same_file,
+    same_spelling,
+    write_atomic,
+)
 from .ids import platform_guess, valid_game_id
 from .layout import DriveLayout, game_folder_name, gc_disc_name, id_from_folder
 from .progress import UNIT_STEPS, CancelToken, ProgressFn, Reporter
 from . import ciso
 from .wbfs import WBFS_SEC_S, WbfsPartition, write_wbfs
 
-UNKNOWN_ID = "??????"             # a game that needs conversion and has no [ID] in its name
-STALE_TMP_AGE = 24 * 3600         # ReWii's own leftovers this old are removed at start
+UNKNOWN_ID = "??????"  # a game that needs conversion and has no [ID] in its name
+STALE_TMP_AGE = 24 * 3600  # ReWii's own leftovers this old are removed at start
 
 
 def _is_stale(p: Path) -> bool:
@@ -42,12 +71,14 @@ def _is_stale(p: Path) -> bool:
         return time.time() - p.stat().st_mtime > STALE_TMP_AGE
     except OSError:
         return False
-WORK_DIR_NAME = "work"             # under the cache folder: joined / converted images
+
+
+WORK_DIR_NAME = "work"  # under the cache folder: joined / converted images
 
 #: Values of ``Game.problem`` ("" = fine). They are also what the lists show.
 NEEDS_CONVERSION_PROBLEM = "needs conversion"
 MISPLACED = "misplaced"
-INCOMPLETE_PROBLEM = "incomplete"   # a split part is missing, or the file is cut short
+INCOMPLETE_PROBLEM = "incomplete"  # a split part is missing, or the file is cut short
 
 TitleLookup = Callable[[str], Optional[str]]
 
@@ -63,16 +94,16 @@ class AlreadyOnDrive(GameError):
 @dataclass
 class Game:
     game_id: str
-    title: str                 # best known title (GameTDB if available)
-    disc_title: str            # title from the disc header
-    platform: str              # "wii" | "gc"
+    title: str  # best known title (GameTDB if available)
+    disc_title: str  # title from the disc header
+    platform: str  # "wii" | "gc"
     disc_number: int
     region: str
-    fmt: str                   # ISO/WBFS/CISO/RVZ/...
-    path: Path                 # main file
+    fmt: str  # ISO/WBFS/CISO/RVZ/...
+    path: Path  # main file
     files: list[Path] = field(default_factory=list)
     size: int = 0
-    problem: str = ""          # NEEDS_CONVERSION_PROBLEM, MISPLACED or INCOMPLETE_PROBLEM
+    problem: str = ""  # NEEDS_CONVERSION_PROBLEM, MISPLACED or INCOMPLETE_PROBLEM
 
     @property
     def is_wii(self) -> bool:
@@ -114,8 +145,7 @@ def identify(path: Path, lookup: TitleLookup | None = None) -> Optional[Game]:
         gid = id_from_folder(path.stem) or id_from_folder(path.parent.name) or UNKNOWN_ID
         plat = platform_guess(gid)
         t = _title(lookup, gid, path.stem)
-        return Game(gid, t, path.stem, plat, 0, region_of(gid), fmt, path, files, size,
-                    NEEDS_CONVERSION_PROBLEM)
+        return Game(gid, t, path.stem, plat, 0, region_of(gid), fmt, path, files, size, NEEDS_CONVERSION_PROBLEM)
     if fmt not in ("ISO", "WBFS", "CISO"):
         return None
     problem = ""
@@ -125,10 +155,9 @@ def identify(path: Path, lookup: TitleLookup | None = None) -> Optional[Game]:
             # a split game whose .wbfN part is gone: the block table points past the data there is
             if fmt == "WBFS" and (d.missing(0, d.size) or _part_gap(path, files)):
                 problem = INCOMPLETE_PROBLEM
-    except (DiscError, OSError):       # includes damaged headers and invalid game IDs
+    except (DiscError, OSError):  # includes damaged headers and invalid game IDs
         return None
-    return Game(gid, _title(lookup, gid, dt), dt, plat, num, region_of(gid), fmt, path, files, size,
-                problem)
+    return Game(gid, _title(lookup, gid, dt), dt, plat, num, region_of(gid), fmt, path, files, size, problem)
 
 
 def _part_gap(path: Path, files: list[Path]) -> bool:
@@ -136,8 +165,10 @@ def _part_gap(path: Path, files: list[Path]) -> bool:
     try:
         have = {f.name.lower() for f in files}
         stem = path.stem.lower()
-        return any(x.name.lower() not in have and x.stem.lower() == stem
-                   and re.fullmatch(r"\.wbf\d+", x.suffix.lower()) for x in path.parent.iterdir())
+        return any(
+            x.name.lower() not in have and x.stem.lower() == stem and re.fullmatch(r"\.wbf\d+", x.suffix.lower())
+            for x in path.parent.iterdir()
+        )
     except OSError:
         return False
 
@@ -154,7 +185,6 @@ def _iter_images(root: Path, exts: Iterable[str]) -> Iterable[Path]:
             continue
         if p.is_file() and p.suffix.lower() in exts and not p.name.startswith("._"):
             yield p
-
 
 
 def purge_stale_temp(layout: DriveLayout | None = None) -> list[Path]:
@@ -193,8 +223,12 @@ def scan_drive(layout: DriveLayout, lookup: TitleLookup | None = None) -> list[G
         if not g:
             continue
         _folder_title(g, p)
-        if not g.is_wii or p.parent.parent != layout.wbfs or id_from_folder(p.parent.name) != g.game_id \
-                or p.name != f"{g.game_id}{p.suffix.lower()}":       # (a GameCube game here is misplaced too)
+        if (
+            not g.is_wii
+            or p.parent.parent != layout.wbfs
+            or id_from_folder(p.parent.name) != g.game_id
+            or p.name != f"{g.game_id}{p.suffix.lower()}"
+        ):  # (a GameCube game here is misplaced too)
             g.problem = g.problem or MISPLACED
         out.append(g)
     for p in _iter_images(layout.gc_games, GC_DRIVE_EXTS | NEEDS_CONVERSION_EXTS):
@@ -204,8 +238,12 @@ def scan_drive(layout: DriveLayout, lookup: TitleLookup | None = None) -> list[G
         _folder_title(g, p)
         # the same rules as health.check_gc_games, so both agree on what is misplaced
         want = gc_disc_name(g.disc_number) + p.suffix.lower()
-        if g.is_wii or p.parent.parent != layout.gc_games or id_from_folder(p.parent.name) != g.game_id \
-                or p.name != want:
+        if (
+            g.is_wii
+            or p.parent.parent != layout.gc_games
+            or id_from_folder(p.parent.name) != g.game_id
+            or p.name != want
+        ):
             g.problem = g.problem or MISPLACED
         out.append(g)
     return sorted(out, key=lambda g: (g.platform != "wii", g.title.lower(), g.disc_number))
@@ -230,6 +268,7 @@ def estimate_install_size(path: Path, scrub: bool = True) -> int:
     g_fmt = sniff_format(path)
     if g_fmt in NEEDS_CONVERSION:
         from . import convert
+
         return convert.expected_iso_size(path, g_fmt) or raw * 3
     try:
         with open_disc(path) as d:
@@ -237,7 +276,7 @@ def estimate_install_size(path: Path, scrub: bool = True) -> int:
             if plat == "gc":
                 return raw
             used = used_sectors(d, scrub=scrub)
-            block = 1 << WBFS_SEC_S              # as write_wbfs stores it: whole WBFS blocks + block 0
+            block = 1 << WBFS_SEC_S  # as write_wbfs stores it: whole WBFS blocks + block 0
             blocks = {i * WII_SECTOR // block for i, u in enumerate(used) if u}
             return (len(blocks) + 1) * block
     except DiscError:
@@ -262,24 +301,28 @@ def _work_dir() -> Iterator[Path]:
 
 def _need_work_space(folder: Path, need: int, what: str) -> None:
     if need and free_space(folder) < need + 64 * 1024 * 1024:
-        raise GameError(f"Not enough free space on this computer to {what}: it needs "
-                        f"{need / 1e9:.1f} GB of temporary space in {folder.parent}")
+        raise GameError(
+            f"Not enough free space on this computer to {what}: it needs "
+            f"{need / 1e9:.1f} GB of temporary space in {folder.parent}"
+        )
 
 
 def _prepare_source(src: Path, tmpdir: Path, rep: Reporter) -> Path:
     """Join CleanRip part files / convert RVZ/NKit/etc. to ISO in ``tmpdir`` if needed."""
     from . import cleanrip, convert
+
     try:
         if cleanrip_part(src.name) is not None:
             dumps = cleanrip.find_dumps(src.parent)
             dump = next((d for d in dumps if any(p.name.lower() == src.name.lower() for p in d.parts)), None)
             if dump is None:
-                raise GameError(f"{src.name} is one part of a split dump, but its first part "
-                                "(.part0.iso) is missing")
+                raise GameError(f"{src.name} is one part of a split dump, but its first part (.part0.iso) is missing")
             if not dump.complete:
-                raise GameError(f"{dump.name}: part{'s' if len(dump.missing_parts) > 1 else ''} "
-                               f"{', '.join(map(str, dump.missing_parts))} of the dump "
-                               f"{'are' if len(dump.missing_parts) > 1 else 'is'} missing")
+                raise GameError(
+                    f"{dump.name}: part{'s' if len(dump.missing_parts) > 1 else ''} "
+                    f"{', '.join(map(str, dump.missing_parts))} of the dump "
+                    f"{'are' if len(dump.missing_parts) > 1 else 'is'} missing"
+                )
             problem = dump.size_problem()
             if problem:
                 raise GameError(f"{dump.name}: {problem}")
@@ -323,7 +366,7 @@ def move_files(files: list[Path], dest_main: Path) -> list[Path]:
     done: list[tuple[Path, Path]] = []
     try:
         for src, dst in zip(files, targets):
-            if not same_spelling(src, dst):       # not `!=`: on Windows paths compare ignoring case
+            if not same_spelling(src, dst):  # not `!=`: on Windows paths compare ignoring case
                 rename_path(src, dst)
             done.append((src, dst))
     except BaseException:
@@ -381,8 +424,9 @@ def _put_back(pairs: list[tuple[Path, Path]]) -> None:
                 os.replace(aside, orig)
 
 
-def _replace_game(old: Optional[Game], swap_in: Callable[[], list[Path]], layout: DriveLayout,
-                  keep: Path) -> list[Path]:
+def _replace_game(
+    old: Optional[Game], swap_in: Callable[[], list[Path]], layout: DriveLayout, keep: Path
+) -> list[Path]:
     """Put a new copy of a game in place of ``old`` without ever having neither: the old
     files are set aside first, ``swap_in()`` moves the new ones in, and only then are the
     old ones deleted. If ``swap_in`` fails the old copy is restored."""
@@ -422,10 +466,18 @@ def _quick_identify(src: Path, lookup: TitleLookup | None) -> Optional[Game]:
     return g
 
 
-def install_game(layout: DriveLayout, src: Path, *, title: str | None = None, scrub: bool = True,
-                 lookup: TitleLookup | None = None, progress: ProgressFn | None = None,
-                 cancel: CancelToken | None = None, overwrite: bool = False,
-                 games: list[Game] | None = None) -> Game:
+def install_game(
+    layout: DriveLayout,
+    src: Path,
+    *,
+    title: str | None = None,
+    scrub: bool = True,
+    lookup: TitleLookup | None = None,
+    progress: ProgressFn | None = None,
+    cancel: CancelToken | None = None,
+    overwrite: bool = False,
+    games: list[Game] | None = None,
+) -> Game:
     """Put a Wii or GameCube game on the drive in the ReWii layout.
 
     ``games`` is an up-to-date :func:`scan_drive` result; pass it when installing
@@ -459,13 +511,21 @@ def install_game(layout: DriveLayout, src: Path, *, title: str | None = None, sc
                     raise GameError(f"Not enough free space on the drive ({need / 1e9:.1f} GB needed)")
                 layout.wbfs.mkdir(parents=True, exist_ok=True)
                 with open_disc(real) as d:
-                    staged = write_wbfs(d, layout.wbfs / f"{TEMP_PREFIX}{info.game_id}.wbfs", scrub=scrub,
-                                        split=FAT32_SPLIT, progress=progress, cancel=cancel, what=t)
+                    staged = write_wbfs(
+                        d,
+                        layout.wbfs / f"{TEMP_PREFIX}{info.game_id}.wbfs",
+                        scrub=scrub,
+                        split=FAT32_SPLIT,
+                        progress=progress,
+                        cancel=cancel,
+                        what=t,
+                    )
                 files = _replace_game(existing, lambda: _replace_files(staged, dest), layout, dest.parent)
             else:
-                shrink = scrub and info.fmt != "CISO"       # stored as a CISO (see core.ciso)
-                dest = layout.gc_game_file(t, info.game_id, info.disc_number,
-                                           ".ciso" if shrink or info.fmt == "CISO" else ".iso")
+                shrink = scrub and info.fmt != "CISO"  # stored as a CISO (see core.ciso)
+                dest = layout.gc_game_file(
+                    t, info.game_id, info.disc_number, ".ciso" if shrink or info.fmt == "CISO" else ".iso"
+                )
                 existing = find_on_drive(layout, info.game_id, info.disc_number, on_drive)
                 if existing and not overwrite:
                     raise AlreadyOnDrive(f"{t} (disc {info.disc_number + 1}) is already on the drive")
@@ -498,17 +558,18 @@ def install_game(layout: DriveLayout, src: Path, *, title: str | None = None, sc
                 def swap_gc() -> list[Path]:
                     tmp.replace(dest)
                     return [dest]
+
                 files = _replace_game(existing, swap_gc, layout, dest.parent)
         except DiscError as e:
             remove_quietly(staged)
             raise GameError(str(e)) from e
         except OSError as e:
             remove_quietly(staged)
-            if not layout.connected():      # unplugged mid-copy: say so, not "no such file"
+            if not layout.connected():  # unplugged mid-copy: say so, not "no such file"
                 raise DriveNotConnected(layout.root) from e
             raise
         except BaseException:
-            remove_quietly(staged)           # no-op for files already moved into place
+            remove_quietly(staged)  # no-op for files already moved into place
             raise
     g = identify(files[0], lookup)
     if g is None:
@@ -516,8 +577,7 @@ def install_game(layout: DriveLayout, src: Path, *, title: str | None = None, sc
     return g
 
 
-def find_on_drive(layout: DriveLayout, game_id: str, disc: int = 0,
-                  games: list[Game] | None = None) -> Optional[Game]:
+def find_on_drive(layout: DriveLayout, game_id: str, disc: int = 0, games: list[Game] | None = None) -> Optional[Game]:
     for g in games if games is not None else scan_drive(layout):
         if g.game_id == game_id and g.disc_number == disc:
             return g
@@ -539,8 +599,9 @@ def can_shrink(game: Game) -> bool:
     return not game.is_wii and game.fmt == "ISO" and len(game.files or [game.path]) == 1
 
 
-def shrink_game(layout: DriveLayout, game: Game, progress: ProgressFn | None = None,
-                cancel: CancelToken | None = None) -> Path:
+def shrink_game(
+    layout: DriveLayout, game: Game, progress: ProgressFn | None = None, cancel: CancelToken | None = None
+) -> Path:
     """Store a GameCube game on the drive as a CISO (``game.iso`` -> ``game.ciso``). The
     image is only removed once the CISO is written and reads back complete."""
     if not can_shrink(game):
@@ -567,8 +628,7 @@ def shrink_game(layout: DriveLayout, game: Game, progress: ProgressFn | None = N
     return dest
 
 
-def game_dest(layout: DriveLayout, src: Path, game_id: str, is_wii: bool, disc_number: int,
-              title: str) -> Path:
+def game_dest(layout: DriveLayout, src: Path, game_id: str, is_wii: bool, disc_number: int, title: str) -> Path:
     """Where a drive game's main file ``src`` belongs in the ReWii layout. A game already
     in a folder named for it keeps that folder (only the file name is put right), and a
     GameCube disc joins the folder its game already has, whatever title that is under."""
@@ -586,8 +646,12 @@ def game_dest(layout: DriveLayout, src: Path, game_id: str, is_wii: bool, disc_n
     return container / game_folder_name(title, game_id) / name
 
 
-def normalize_drive(layout: DriveLayout, lookup: TitleLookup | None = None,
-                    progress: ProgressFn | None = None, cancel: CancelToken | None = None) -> list[str]:
+def normalize_drive(
+    layout: DriveLayout,
+    lookup: TitleLookup | None = None,
+    progress: ProgressFn | None = None,
+    cancel: CancelToken | None = None,
+) -> list[str]:
     """Move misplaced games into the proper ``Title [ID]/ID.wbfs`` / ``game.iso`` layout."""
     msgs = []
     games = [g for g in scan_drive(layout, lookup) if g.problem == MISPLACED]
@@ -609,7 +673,7 @@ def normalize_drive(layout: DriveLayout, lookup: TitleLookup | None = None,
 
 
 # --------------------------------------------------------------------------- damage checks
-CHECKS_NAME = "game-checks.json"     # in the drive's rewii/ folder
+CHECKS_NAME = "game-checks.json"  # in the drive's rewii/ folder
 
 
 def _check_key(layout: DriveLayout, game: Game) -> str:
@@ -626,8 +690,12 @@ def record_check(layout: DriveLayout, game: Game, result: "VerifyResult") -> Non
     except (OSError, ValueError):
         data = {}
     st = game.path.stat()
-    data[_check_key(layout, game)] = {"size": st.st_size, "mtime": int(st.st_mtime), "ok": result.ok,
-                                      "message": result.message}
+    data[_check_key(layout, game)] = {
+        "size": st.st_size,
+        "mtime": int(st.st_mtime),
+        "ok": result.ok,
+        "message": result.message,
+    }
     path.parent.mkdir(parents=True, exist_ok=True)
     write_atomic(path, json.dumps(data, indent=1))
 
@@ -646,8 +714,12 @@ def damaged_games(layout: DriveLayout, games: list[Game]) -> dict[str, str]:
             st = g.path.stat()
         except (OSError, ValueError, AttributeError):
             continue
-        if isinstance(rec, dict) and not rec.get("ok", True) and rec.get("size") == st.st_size \
-                and rec.get("mtime") == int(st.st_mtime):
+        if (
+            isinstance(rec, dict)
+            and not rec.get("ok", True)
+            and rec.get("size") == st.st_size
+            and rec.get("mtime") == int(st.st_mtime)
+        ):
             out[str(g.path)] = str(rec.get("message", ""))
     return out
 
@@ -659,11 +731,10 @@ class VerifyResult:
     checked_clusters: int = 0
     bad_clusters: int = 0
     message: str = ""
-    missing_clusters: int = 0       # data the game needs that isn't in the image
+    missing_clusters: int = 0  # data the game needs that isn't in the image
 
 
-def verify_game(path: Path, progress: ProgressFn | None = None,
-                cancel: CancelToken | None = None) -> VerifyResult:
+def verify_game(path: Path, progress: ProgressFn | None = None, cancel: CancelToken | None = None) -> VerifyResult:
     """Check a game's integrity.
 
     Wii: every cluster the game's file tables use must be in the image (not cut
@@ -675,15 +746,16 @@ def verify_game(path: Path, progress: ProgressFn | None = None,
     rep = Reporter(progress, cancel)
     try:
         d = open_disc(path)
-    except (DiscError, OSError) as e:           # includes NeedsConversion
+    except (DiscError, OSError) as e:  # includes NeedsConversion
         return VerifyResult(False, message=str(e))
     with d:
         try:
             _gid, _t, plat, *_ = parse_header(d.read(0, 0x60))
             if plat == "gc":
                 why = incomplete_reason(d)
-                return VerifyResult(why is None, message=why or "The image is complete (GameCube discs "
-                                                                "have no checksums to verify)")
+                return VerifyResult(
+                    why is None, message=why or "The image is complete (GameCube discs have no checksums to verify)"
+                )
             if d.missing(0, 0x50000):
                 return VerifyResult(False, message=INCOMPLETE)
             # The update partition is optional (scrubbing drops its data but its header
@@ -691,12 +763,12 @@ def verify_game(path: Path, progress: ProgressFn | None = None,
             # clusters are checksummed, but missing ones are never counted as lost.
             table = wii_usage_table(d, include_update=False)
             # a partition whose header the image doesn't store was removed by a scrub
-            parts = [p for p in wii_partitions(d)
-                     if p.title_key and d.sector_present(p.offset // WII_SECTOR)]
+            parts = [p for p in wii_partitions(d) if p.title_key and d.sector_present(p.offset // WII_SECTOR)]
         except DiscError as e:
             return VerifyResult(False, message=str(e))
         if not parts:
             return VerifyResult(False, message="no readable partitions")
+
         def clusters() -> Iterator[tuple[WiiPartition, int, int]]:
             """(partition, cluster number in it, does the game need it) for every cluster to
             look at. Generated, never stored: a disc has up to 290,000 of them."""
@@ -716,20 +788,20 @@ def verify_game(path: Path, progress: ProgressFn | None = None,
         bad = checked = lost = 0
         for k, (p, i, needed) in enumerate(clusters(), 1):
             if k % 64 == 0 or k == total:
-                rep.update(k)                   # also checks for cancel
+                rep.update(k)  # also checks for cancel
             off = p.data_offset + i * WII_SECTOR
             if needed and (d.missing(off, WII_SECTOR) or not d.sector_present(off // WII_SECTOR)):
                 lost += 1
                 continue
             raw = d.read(off, WII_SECTOR)
             if raw.count(0) == len(raw):
-                lost += needed          # blank: fine if scrubbed away, not if the game uses it
+                lost += needed  # blank: fine if scrubbed away, not if the game uses it
                 continue
             hashes = aes_cbc_decrypt(p.title_key, bytes(16), raw[:0x400])
             data = aes_cbc_decrypt(p.title_key, raw[0x3D0:0x3E0], raw[0x400:])
             checked += 1
             for b in range(31):
-                if hashlib.sha1(data[b * 0x400:(b + 1) * 0x400]).digest() != hashes[b * 20:(b + 1) * 20]:
+                if hashlib.sha1(data[b * 0x400 : (b + 1) * 0x400]).digest() != hashes[b * 20 : (b + 1) * 20]:
                     bad += 1
                     break
         problems = []
@@ -741,8 +813,10 @@ def verify_game(path: Path, progress: ProgressFn | None = None,
 
 
 # --------------------------------------------------------------------------- legacy migration
-CUT_OFF = ("the old drive (or its image file) is cut off before the end of this game, so the "
-           "game's data isn't all there. Copy the whole drive again and retry.")
+CUT_OFF = (
+    "the old drive (or its image file) is cut off before the end of this game, so the "
+    "game's data isn't all there. Copy the whole drive again and retry."
+)
 
 
 class MigrateResult(list[str]):
@@ -767,11 +841,18 @@ def _cut_off(part: WbfsPartition, slot: int) -> bool:
         return False
 
 
-def migrate_wbfs_partition(source: Path, layout: DriveLayout | None = None,
-                           out_dir: Path | None = None, slots: list[int] | None = None,
-                           offset: int = 0, lookup: TitleLookup | None = None,
-                           progress: ProgressFn | None = None, cancel: CancelToken | None = None,
-                           *, games: list[Game] | None = None) -> MigrateResult:
+def migrate_wbfs_partition(
+    source: Path,
+    layout: DriveLayout | None = None,
+    out_dir: Path | None = None,
+    slots: list[int] | None = None,
+    offset: int = 0,
+    lookup: TitleLookup | None = None,
+    progress: ProgressFn | None = None,
+    cancel: CancelToken | None = None,
+    *,
+    games: list[Game] | None = None,
+) -> MigrateResult:
     """Copy games out of an old WBFS-formatted drive (or disk image) to the new
     layout on ``layout`` and/or as ``Title [ID].wbfs`` files into the folder ``out_dir``.
 
@@ -784,11 +865,13 @@ def migrate_wbfs_partition(source: Path, layout: DriveLayout | None = None,
     out = MigrateResult()
     try:
         todo = [g for g in part.games() if slots is None or g.slot in slots]
-        out += [f"slot {slot}: skipped ({why})" for slot, why in part.skipped
-                if slots is None or slot in slots]
+        out += [f"slot {slot}: skipped ({why})" for slot, why in part.skipped if slots is None or slot in slots]
         out.skipped += len(out)
-        on_drive = {g.game_id for g in (games if games is not None else scan_drive(layout))
-                    if g.is_wii} if layout is not None else set()
+        on_drive = (
+            {g.game_id for g in (games if games is not None else scan_drive(layout)) if g.is_wii}
+            if layout is not None
+            else set()
+        )
         rep = Reporter(progress, cancel)
         for i, pg in enumerate(todo, 1):
             rep.check()
@@ -797,8 +880,15 @@ def migrate_wbfs_partition(source: Path, layout: DriveLayout | None = None,
             need = pg.size + (2 << 20) + 64 * 1024 * 1024
             jobs: list[tuple[str, Path, Path, Path, int | None]] = []
             if layout is not None and pg.game_id not in on_drive:
-                jobs.append(("drive", layout.root, layout.wii_game_file(title, pg.game_id),
-                             layout.wbfs / f"{TEMP_PREFIX}{pg.game_id}.wbfs", FAT32_SPLIT))
+                jobs.append(
+                    (
+                        "drive",
+                        layout.root,
+                        layout.wii_game_file(title, pg.game_id),
+                        layout.wbfs / f"{TEMP_PREFIX}{pg.game_id}.wbfs",
+                        FAT32_SPLIT,
+                    )
+                )
             if out_dir is not None:
                 dest = Path(out_dir) / f"{game_folder_name(title, pg.game_id)}.wbfs"
                 jobs.append(("folder", Path(out_dir), dest, dest.with_name(TEMP_PREFIX + dest.name), None))
@@ -808,7 +898,7 @@ def migrate_wbfs_partition(source: Path, layout: DriveLayout | None = None,
                 out.append(f"{title}: skipped. {CUT_OFF[:1].upper()}{CUT_OFF[1:]}")
                 out.skipped += 1
                 continue
-            verdict: VerifyResult | None = None       # the copies are identical: check one
+            verdict: VerifyResult | None = None  # the copies are identical: check one
             for where, space_root, dest, staging, split in jobs:
                 tmp: list[Path] = []
                 try:
@@ -819,8 +909,15 @@ def migrate_wbfs_partition(source: Path, layout: DriveLayout | None = None,
                     if layout is not None and where == "drive":
                         layout.require_root()
                     staging.parent.mkdir(parents=True, exist_ok=True)
-                    tmp = write_wbfs(part.open_game(pg.slot), staging, scrub=False, split=split,
-                                     progress=progress, cancel=cancel, what=title)
+                    tmp = write_wbfs(
+                        part.open_game(pg.slot),
+                        staging,
+                        scrub=False,
+                        split=split,
+                        progress=progress,
+                        cancel=cancel,
+                        what=title,
+                    )
                     files = _replace_files(tmp, dest)
                     if verdict is None:
                         rep.note(f"[{i}/{len(todo)}] Checking {title}")
@@ -828,14 +925,15 @@ def migrate_wbfs_partition(source: Path, layout: DriveLayout | None = None,
                     if verdict.ok:
                         out.append(f"{title} -> {where}")
                     else:
-                        out.append(f"{title} -> {where}, but the game is DAMAGED on the old drive "
-                                   f"({verdict.message}). The copy was kept; it may crash or not "
-                                   "start. Rip the disc again if you can.")
+                        out.append(
+                            f"{title} -> {where}, but the game is DAMAGED on the old drive "
+                            f"({verdict.message}). The copy was kept; it may crash or not "
+                            "start. Rip the disc again if you can."
+                        )
                         out.damaged += 1
-                except (DiscError, GameError, OSError) as e:      # Cancelled is not caught here
+                except (DiscError, GameError, OSError) as e:  # Cancelled is not caught here
                     remove_quietly(tmp)
-                    why = explain_os_error(e, layout.root if layout is not None and where == "drive"
-                                           else None)
+                    why = explain_os_error(e, layout.root if layout is not None and where == "drive" else None)
                     out.append(f"{title}: not copied to the {where} ({why})")
                     out.skipped += 1
                 except BaseException:

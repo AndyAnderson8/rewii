@@ -17,6 +17,7 @@ wii.hacks.guide (docs/nintendowfc.md) tells users to set it to Wiimmfi.
 WiiLink WFC is *not* offered by the loader; the guide uses the separate
 "WiiLink WFC Patcher" homebrew app for it.
 """
+
 from __future__ import annotations
 
 from typing import Union
@@ -67,7 +68,7 @@ def _has_valid_header(lines: list[str]) -> bool:
         i = low.find("usb loader gx r")
         if i >= 0:
             digits = ""
-            for c in line[i + len("usb loader gx r"):]:
+            for c in line[i + len("usb loader gx r") :]:
                 if not c.isdigit():
                     break
                 digits += c
@@ -105,7 +106,7 @@ def write_gx_config(layout: DriveLayout, updates: Mapping[str, Value]) -> dict[s
             name = line.split("=", 1)[0].strip(" ")
             if name in pending:
                 if name in done or pending[name] is None:
-                    continue          # drop duplicates / removed keys
+                    continue  # drop duplicates / removed keys
                 out.append(f"{name} = {pending[name]}")
                 done.add(name)
                 continue
@@ -137,8 +138,11 @@ def set_loader_private_server(layout: DriveLayout, server: str) -> int:
 
 #: USB Loader GX settings ReWii's drive layout needs: GameCube games through Nintendont,
 #: from the drive's games/ folder.
-LOADER_DEFAULTS: dict[str, Value] = {"GameCubeMode": "2", "NINLoaderPath": "usb1:/apps/nintendont/",
-                                     "GameCubePath": "usb1:/games/"}
+LOADER_DEFAULTS: dict[str, Value] = {
+    "GameCubeMode": "2",
+    "NINLoaderPath": "usb1:/apps/nintendont/",
+    "GameCubePath": "usb1:/games/",
+}
 
 
 def apply_loader_defaults(layout: DriveLayout, server: str = "wiimmfi") -> None:

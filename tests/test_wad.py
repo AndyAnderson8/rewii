@@ -1,4 +1,5 @@
 """Tests for rewii.core.wad using tiny synthetic WADs built with libWiiPy."""
+
 from __future__ import annotations
 
 import hashlib
@@ -20,6 +21,7 @@ from rewii.core.progress import CancelToken
 def _cert(sig_type: int, sig_len: int, issuer: str, key_type: int, child: str, key_len: int) -> bytes:
     def pad(b: bytes, n: int = 0x40) -> bytes:
         return b + bytes((-len(b)) % n)
+
     c = struct.pack(">I", sig_type) + bytes(sig_len)
     c = pad(c)
     c += issuer.encode().ljust(0x40, b"\0") + struct.pack(">I", key_type)
@@ -29,33 +31,39 @@ def _cert(sig_type: int, sig_len: int, issuer: str, key_type: int, child: str, k
     return pad(c)
 
 
-CERTS = (_cert(0x10000, 0x200, "Root", 1, "CA00000001", 0x100)
-         + _cert(0x10001, 0x100, "Root-CA00000001", 1, "CP00000004", 0x100)
-         + _cert(0x10001, 0x100, "Root-CA00000001", 1, "XS00000003", 0x100))
+CERTS = (
+    _cert(0x10000, 0x200, "Root", 1, "CA00000001", 0x100)
+    + _cert(0x10001, 0x100, "Root-CA00000001", 1, "CP00000004", 0x100)
+    + _cert(0x10001, 0x100, "Root-CA00000001", 1, "XS00000003", 0x100)
+)
 
 
 def imet_banner(name: str) -> bytes:
     """Content 0 of a channel: 0x40 bytes, then an IMET header with channel names."""
     from libWiiPy.archive.u8 import IMETHeader
+
     h = IMETHeader()
     h.create([0, 0, 0], [(1, name), (0, "JP " + name)])
     return h.dump() + b"U\xaa8-" + bytes(0x100)
 
 
-def make_tmd(tid: str, version: int, ios: int, region: int, records: list[tuple[int, int, int, bytes]],
-             vwii: int = 0) -> bytes:
+def make_tmd(
+    tid: str, version: int, ios: int, region: int, records: list[tuple[int, int, int, bytes]], vwii: int = 0
+) -> bytes:
     hdr = bytearray(0x1E4)
     hdr[0:4] = b"\x00\x01\x00\x01"
     issuer = b"Root-CA00000001-CP00000004"
-    hdr[0x140:0x140 + len(issuer)] = issuer
+    hdr[0x140 : 0x140 + len(issuer)] = issuer
     hdr[0x183] = vwii
     hdr[0x184:0x18C] = bytes.fromhex(f"00000001{ios:08x}") if ios else bytes(8)
     hdr[0x18C:0x194] = bytes.fromhex(tid)
     hdr[0x194:0x198] = b"\x00\x00\x00\x01"
     hdr[0x19C:0x19E] = struct.pack(">H", region)
     hdr[0x1DC:0x1E0] = struct.pack(">HH", version, len(records))
-    body = b"".join(struct.pack(">IHHQ", cid, idx, ctype, len(data)) + hashlib.sha1(data).digest()
-                    for cid, idx, ctype, data in [(r[0], r[1], r[2], r[3]) for r in records])
+    body = b"".join(
+        struct.pack(">IHHQ", cid, idx, ctype, len(data)) + hashlib.sha1(data).digest()
+        for cid, idx, ctype, data in [(r[0], r[1], r[2], r[3]) for r in records]
+    )
     return bytes(hdr) + body
 
 
@@ -63,7 +71,7 @@ def make_ticket(tid: str, title_key: bytes, ckey: int = 0) -> bytes:
     t = bytearray(0x2A4)
     t[0:4] = b"\x00\x01\x00\x01"
     issuer = b"Root-CA00000001-XS00000003"
-    t[0x140:0x140 + len(issuer)] = issuer
+    t[0x140 : 0x140 + len(issuer)] = issuer
     t[0x1BF:0x1CF] = encrypt_title_key(title_key, ckey, tid)
     t[0x1DC:0x1E4] = bytes.fromhex(tid)
     t[0x1E4:0x1E6] = b"\xff\xff"
@@ -72,15 +80,25 @@ def make_ticket(tid: str, title_key: bytes, ckey: int = 0) -> bytes:
     return bytes(t)
 
 
-def make_title(tid: str = "0001000157414141", *, version: int = 1, ios: int = 58, region: int = 1,
-               ckey: int = 0, name: str | None = "Test Channel", contents: list[bytes] | None = None,
-               vwii: int = 0, fakesign: bool = True) -> Title:
+def make_title(
+    tid: str = "0001000157414141",
+    *,
+    version: int = 1,
+    ios: int = 58,
+    region: int = 1,
+    ckey: int = 0,
+    name: str | None = "Test Channel",
+    contents: list[bytes] | None = None,
+    vwii: int = 0,
+    fakesign: bool = True,
+) -> Title:
     key = bytes(range(16))
     if contents is None:
         contents = [imet_banner(name) if name else b"\0" * 64, b"hello world" * 100]
     records = [(i, i, 1, c) for i, c in enumerate(contents)]
     t = Title()
     from libWiiPy.title.cert import CertificateChain
+
     t.cert_chain = CertificateChain()
     t.cert_chain.load(CERTS)
     t.load_tmd(make_tmd(tid, version, ios, region, records, vwii))
@@ -123,7 +141,7 @@ def test_inspect_channel(tmp_path):
 def test_inspect_skip_hash_and_corruption(tmp_path):
     p = write_wad(tmp_path)
     data = bytearray(p.read_bytes())
-    data[-0x50] ^= 0xFF          # flip a byte in the last content
+    data[-0x50] ^= 0xFF  # flip a byte in the last content
     p.write_bytes(bytes(data))
     assert W.inspect_wad(p, verify_hashes=False).hashes_ok is None
     info = W.inspect_wad(p)
@@ -151,7 +169,7 @@ def test_a_huge_file_called_wad_is_not_loaded(tmp_path, monkeypatch):
 
 def test_a_ticket_for_another_title_is_blocked(tmp_path):
     """A "WiiWare" WAD carrying a Wii Menu ticket: the rules look at the TMD, the Wii at the ticket."""
-    t = make_title(fakesign=False)                           # TMD says WiiWare WAAA
+    t = make_title(fakesign=False)  # TMD says WiiWare WAAA
     t.load_ticket(make_ticket("0000000100000002", bytes(range(16))))
     t.fakesign()
     p = tmp_path / "sneaky.wad"
@@ -164,14 +182,25 @@ def test_a_ticket_for_another_title_is_blocked(tmp_path):
     assert W.inspect_wad(write_wad(tmp_path)).ticket_matches
 
 
-@pytest.mark.parametrize("tid,expected", [
-    ("0000000100000001", W.T_BOOT2), ("0000000100000002", W.T_SYSTEM_MENU),
-    ("000000010000003a", W.T_IOS), ("0000000100000100", W.T_BC), ("0000000100000101", W.T_MIOS),
-    ("0000000700000050", W.T_IOS), ("0001000146424345", W.T_VC), ("0001000157414141", W.T_WIIWARE),
-    ("0001000148414441", W.T_CHANNEL), ("0001000248414241", W.T_SYSTEM_CHANNEL),
-    ("0001000448414141", W.T_GAME_CHANNEL), ("0001000552534245", W.T_DLC),
-    ("0001000848414b45", W.T_HIDDEN), ("0001000052534245", W.T_DISC),
-])
+@pytest.mark.parametrize(
+    "tid,expected",
+    [
+        ("0000000100000001", W.T_BOOT2),
+        ("0000000100000002", W.T_SYSTEM_MENU),
+        ("000000010000003a", W.T_IOS),
+        ("0000000100000100", W.T_BC),
+        ("0000000100000101", W.T_MIOS),
+        ("0000000700000050", W.T_IOS),
+        ("0001000146424345", W.T_VC),
+        ("0001000157414141", W.T_WIIWARE),
+        ("0001000148414441", W.T_CHANNEL),
+        ("0001000248414241", W.T_SYSTEM_CHANNEL),
+        ("0001000448414141", W.T_GAME_CHANNEL),
+        ("0001000552534245", W.T_DLC),
+        ("0001000848414b45", W.T_HIDDEN),
+        ("0001000052534245", W.T_DISC),
+    ],
+)
 def test_title_types(tid, expected):
     assert W.title_type_of(tid) == expected
 
@@ -187,9 +216,19 @@ def test_system_menu_region():
 # --------------------------------------------------------------------------- risks
 def _sm(tmp_path, version, vwii=False):
     # real vWii system titles carry 00000001 IDs with the TMD's vWii flag set
-    return W.inspect_wad(write_wad(tmp_path, f"sm{version}.wad", tid="0000000100000002",
-                                   version=version, ios=80, region=0, name=None,
-                                   vwii=int(vwii), fakesign=False))
+    return W.inspect_wad(
+        write_wad(
+            tmp_path,
+            f"sm{version}.wad",
+            tid="0000000100000002",
+            version=version,
+            ios=80,
+            region=0,
+            name=None,
+            vwii=int(vwii),
+            fakesign=False,
+        )
+    )
 
 
 @pytest.fixture
@@ -206,7 +245,7 @@ def test_system_menu_rules(tmp_path, nintendo_signed):
     assert W.is_blocked(W.classify_risk(sm_u, Settings(console_type="wii", console_region="PAL")))
     assert W.is_blocked(W.classify_risk(sm_u, VWII_US))
     assert W.is_blocked(W.classify_risk(sm_u, MINI_PAL))
-    assert W.is_blocked(W.classify_risk(sm_u, Settings()))          # profile unset
+    assert W.is_blocked(W.classify_risk(sm_u, Settings()))  # profile unset
     with pytest.raises(W.Refused):
         W.ensure_allowed(sm_u, Settings(console_type="wii", console_region="NTSC-J"))
     vsm = _sm(tmp_path, 609, vwii=True)
@@ -221,8 +260,9 @@ def _blocking(info, settings):
 
 def test_system_menu_must_be_signed_43(tmp_path, monkeypatch):
     # a fakesigned / modified Wii Menu of the right region and version is refused
-    mod = W.inspect_wad(write_wad(tmp_path, "mod.wad", tid="0000000100000002", version=513,
-                                  ios=80, region=1, name=None))
+    mod = W.inspect_wad(
+        write_wad(tmp_path, "mod.wad", tid="0000000100000002", version=513, ios=80, region=1, name=None)
+    )
     assert not mod.signed and "modified_menu" in _blocking(mod, WII_US)
     monkeypatch.setattr(Title, "get_is_signed", lambda self: True)
     # a genuine but older menu of the right region (4.1U v449) is a downgrade: refused
@@ -238,8 +278,20 @@ def test_system_menu_must_be_signed_43(tmp_path, monkeypatch):
 
 def test_menu_ios_stub_and_unsigned_blocked(tmp_path, nintendo_signed):
     def ios(n, ver, **kw):
-        return W.inspect_wad(write_wad(tmp_path, f"ios{n}-{ver}.wad", tid=f"00000001{n:08x}",
-                                       version=ver, ios=0, region=3, name=None, fakesign=False, **kw))
+        return W.inspect_wad(
+            write_wad(
+                tmp_path,
+                f"ios{n}-{ver}.wad",
+                tid=f"00000001{n:08x}",
+                version=ver,
+                ios=0,
+                region=3,
+                name=None,
+                fakesign=False,
+                **kw,
+            )
+        )
+
     # Nintendo-signed stubs of the IOS a Wii Menu runs on
     for n, ver in ((30, 2816), (50, 5120), (60, 6400), (70, 6912)):
         assert _blocking(ios(n, ver), WII_US) == ["stub_menu_ios"], (n, ver)
@@ -254,12 +306,24 @@ def test_menu_ios_stub_and_unsigned_blocked(tmp_path, nintendo_signed):
 
 def test_vwii_menu_ios_must_be_signed(tmp_path):
     # vWii IOS80 as it really is: 00000001-00000050 with the vWii flag; fakesigned -> refused
-    v80 = W.inspect_wad(write_wad(tmp_path, "v80.wad", tid="0000000100000050", version=7200,
-                                  ios=0, region=3, name=None, vwii=1))
+    v80 = W.inspect_wad(
+        write_wad(tmp_path, "v80.wad", tid="0000000100000050", version=7200, ios=0, region=3, name=None, vwii=1)
+    )
     assert v80.platform == "vwii" and "modified_menu_ios" in _blocking(v80, VWII_US)
     # a re-keyed (so no longer signed) vWii cIOS base is not a menu IOS and stays allowed
-    v38 = W.inspect_wad(write_wad(tmp_path, "v38.wad", tid="0000000100000026", version=4380,
-                                  ios=0, region=3, name=None, vwii=1, fakesign=False))
+    v38 = W.inspect_wad(
+        write_wad(
+            tmp_path,
+            "v38.wad",
+            tid="0000000100000026",
+            version=4380,
+            ios=0,
+            region=3,
+            name=None,
+            vwii=1,
+            fakesign=False,
+        )
+    )
     assert not v38.signed and _blocking(v38, VWII_US) == []
     assert W.is_blocked(W.classify_risk(v38, WII_US))
 
@@ -286,10 +350,10 @@ def test_ensure_allowed_verifies_unchecked_wads(tmp_path):
     quick = W.inspect_wad(p, verify_hashes=False)
     assert quick.hashes_ok is None
     verified, risks = W.ensure_allowed(quick, WII_US)
-    assert verified.hashes_ok is True                   # verified on the way through...
-    assert quick.hashes_ok is None and verified is not quick   # ...without changing the argument
+    assert verified.hashes_ok is True  # verified on the way through...
+    assert quick.hashes_ok is None and verified is not quick  # ...without changing the argument
     assert not W.is_blocked(risks)
-    assert W.ensure_allowed(verified, WII_US)[0] is verified   # already checked: nothing to redo
+    assert W.ensure_allowed(verified, WII_US)[0] is verified  # already checked: nothing to redo
     # damage a content: the quick scan can't see it, ensure_allowed must
     data = bytearray(p.read_bytes())
     data[-500] ^= 0xFF
@@ -305,20 +369,17 @@ def test_ensure_allowed_verifies_unchecked_wads(tmp_path):
 
 
 def test_ios_rules(tmp_path):
-    ios = W.inspect_wad(write_wad(tmp_path, "ios.wad", tid="0000000100000026", ios=0, region=3,
-                                  name=None))
+    ios = W.inspect_wad(write_wad(tmp_path, "ios.wad", tid="0000000100000026", ios=0, region=3, name=None))
     assert ios.title_type == W.T_IOS and ios.name == "IOS38"
     assert ios.region == "World" and ios.required_ios == 0
     assert not W.is_blocked(W.classify_risk(ios, WII_US))
-    assert W.is_blocked(W.classify_risk(ios, VWII_US))       # Wii IOS on vWii
-    vios = W.inspect_wad(write_wad(tmp_path, "vios.wad", tid="0000000100000026", ios=0, region=3,
-                                   name=None, vwii=1))
-    assert W.is_blocked(W.classify_risk(vios, WII_US))       # vWii IOS on Wii
+    assert W.is_blocked(W.classify_risk(ios, VWII_US))  # Wii IOS on vWii
+    vios = W.inspect_wad(write_wad(tmp_path, "vios.wad", tid="0000000100000026", ios=0, region=3, name=None, vwii=1))
+    assert W.is_blocked(W.classify_risk(vios, WII_US))  # vWii IOS on Wii
     assert not W.is_blocked(W.classify_risk(vios, VWII_US))
-    ios80 = W.inspect_wad(write_wad(tmp_path, "ios80.wad", tid="0000000100000050", ios=0, region=3,
-                                    name=None))
+    ios80 = W.inspect_wad(write_wad(tmp_path, "ios80.wad", tid="0000000100000050", ios=0, region=3, name=None))
     codes = [r.code for r in W.classify_risk(ios80, WII_US) if r.blocks]
-    assert "modified_menu_ios" in codes                        # fakesigned IOS80 = brick risk
+    assert "modified_menu_ios" in codes  # fakesigned IOS80 = brick risk
 
 
 def test_boot2_always_blocked(tmp_path):
@@ -361,12 +422,12 @@ def test_scan_stage_list_unstage(tmp_path):
     assert len(res.wads) == 2 and len(res.errors) == 1
 
     layout = DriveLayout(tmp_path / "usb")
-    layout.root.mkdir(parents=True, exist_ok=True)   # the drive is plugged in
+    layout.root.mkdir(parents=True, exist_ok=True)  # the drive is plugged in
     events = []
     staged = W.stage_wads(layout, [a, lib / "sub" / "b.wad"], progress=events.append, settings=WII_US)
     assert [p.name for p in staged] == ["A game.wad", "b.wad"]
     assert events and events[-1].done == events[-1].total
-    again = W.stage_wads(layout, [a], settings=WII_US)                # identical -> skipped
+    again = W.stage_wads(layout, [a], settings=WII_US)  # identical -> skipped
     assert again[0] == staged[0]
     other = write_wad(tmp_path, "A game.wad", tid="0001000157434343")
     clash = W.stage_wads(layout, [other], settings=WII_US)
@@ -375,13 +436,13 @@ def test_scan_stage_list_unstage(tmp_path):
     removed = W.unstage(layout, ["b.wad", clash[0]])
     assert len(removed) == 2 and len(W.list_staged(layout).wads) == 1
     with pytest.raises(W.WadError):
-        W.unstage(layout, [a])                       # outside wad/
+        W.unstage(layout, [a])  # outside wad/
 
 
 def test_stage_refuses_blocked(tmp_path):
     sm = write_wad(tmp_path, "sm.wad", tid="0000000100000002", version=514, ios=80, region=2, name=None)
     layout = DriveLayout(tmp_path / "usb")
-    layout.root.mkdir(parents=True, exist_ok=True)   # the drive is plugged in
+    layout.root.mkdir(parents=True, exist_ok=True)  # the drive is plugged in
     with pytest.raises(W.Refused):
         W.stage_wads(layout, [sm], settings=WII_US)
     assert not layout.wad.exists() or not any(layout.wad.iterdir())
@@ -389,10 +450,11 @@ def test_stage_refuses_blocked(tmp_path):
 
 def test_stage_cancel(tmp_path):
     layout = DriveLayout(tmp_path / "usb")
-    layout.root.mkdir(parents=True, exist_ok=True)   # the drive is plugged in
+    layout.root.mkdir(parents=True, exist_ok=True)  # the drive is plugged in
     tok = CancelToken()
     tok.cancel()
     from rewii.core.progress import Cancelled
+
     with pytest.raises(Cancelled):
         W.stage_wads(layout, [write_wad(tmp_path)], cancel=tok, settings=WII_US)
     assert not list(layout.wad.glob("*.wad"))
@@ -400,10 +462,11 @@ def test_stage_cancel(tmp_path):
 
 def test_forwarder_game_id_is_lazy_and_cached(tmp_path, monkeypatch):
     from rewii.core import forwarder as F
+
     info = W.inspect_wad(write_wad(tmp_path))
     calls = []
     with monkeypatch.context() as m:
         m.setattr(F, "channel_game_id", lambda p: (calls.append(p), "RMCE01")[1])
-        assert calls == []                                   # inspecting doesn't look for it
+        assert calls == []  # inspecting doesn't look for it
         assert info.forwarder_game_id == "RMCE01" == info.forwarder_game_id and calls == [info.path]
-    assert W.inspect_wad(write_wad(tmp_path, "b.wad")).forwarder_game_id is None     # an ordinary channel
+    assert W.inspect_wad(write_wad(tmp_path, "b.wad")).forwarder_game_id is None  # an ordinary channel

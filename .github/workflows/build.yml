@@ -42,6 +42,7 @@ jobs:
       # ruff and mypy are dev dependencies (pinned by uv.lock) and run inside the project
       # environment, so mypy sees the real types of textual, httpx, Pillow...
       - run: uv run ruff check src tests
+      - run: uv run ruff format --check src tests
       - run: uv run mypy src/rewii
       - run: uv run pytest -q
       - name: A release tag must match the version in pyproject.toml

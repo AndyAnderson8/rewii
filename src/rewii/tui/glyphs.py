@@ -6,6 +6,7 @@ symbols like ★ ✓ ⚠ - the console shows those as boxes with "?" in them (it
 back to another font). There, plain stand-ins that Consolas has are used instead;
 everywhere else the nicer symbols stay.
 """
+
 from __future__ import annotations
 
 import sys
@@ -18,6 +19,7 @@ def limited_font() -> bool:
     if sys.platform != "win32":
         return False
     from .winconsole import CLASSIC_CONSOLE_CLASS, console_window_class
+
     return console_window_class() == CLASSIC_CONSOLE_CLASS
 
 
@@ -25,20 +27,26 @@ def pick(fancy: str, plain: str) -> str:
     return plain if limited_font() else fancy
 
 
-CHECK = pick("✓", "x")          # a ticked box: [✓]
-STAR = pick("★", "*")           # an essential guide
-WARN = pick("⚠ ", "")           # before "damaged" (the row is yellow as well)
-EDIT = pick("✎", "*")           # a cheat that needs a value typed in
+CHECK = pick("✓", "x")  # a ticked box: [✓]
+STAR = pick("★", "*")  # an essential guide
+WARN = pick("⚠ ", "")  # before "damaged" (the row is yellow as well)
+EDIT = pick("✎", "*")  # a cheat that needs a value typed in
 OK = pick("✔", "√")
 UP = pick("⬆", "↑")
 DOWN = pick("⬇", "↓")
 FOLDER = pick("📁", "►")
-APP_ICON = pick("⭘", "○")       # the header's corner icon
+APP_ICON = pick("⭘", "○")  # the header's corner icon
 
 #: Textual's border styles drawn with partial blocks -> box-drawing look-alikes
 _SAFE_BORDERS = {
-    "tall": "round", "panel": "round", "wide": "round", "tab": "round", "hkey": "round",
-    "vkey": "round", "inner": "round", "outer": "round",
+    "tall": "round",
+    "panel": "round",
+    "wide": "round",
+    "tab": "round",
+    "hkey": "round",
+    "vkey": "round",
+    "inner": "round",
+    "outer": "round",
 }
 
 
@@ -49,6 +57,7 @@ def adapt_textual() -> None:
         return
     from textual import _border
     from textual.scrollbar import ScrollBarRender
+
     for name, like in _SAFE_BORDERS.items():
         _border.BORDER_CHARS[name] = _border.BORDER_CHARS[like]  # type: ignore[index]
         _border.BORDER_LOCATIONS[name] = _border.BORDER_LOCATIONS[like]  # type: ignore[index]

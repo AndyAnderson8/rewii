@@ -1,4 +1,5 @@
 """Tests for rewii.core.archive (the shared safe zip extractor)."""
+
 from __future__ import annotations
 
 import zipfile
@@ -16,11 +17,20 @@ def make(path: Path, files: dict[str, bytes]) -> Path:
     return path
 
 
-@pytest.mark.parametrize("name", [
-    "../evil", "a/../../evil", "/abs/file", "C:/x", "C:x", "\\\\server\\share\\x",
-    "foo/D:/evil.txt",            # a drive letter in a later component moves to that drive on Windows
-    "a/b:stream", "a\\..\\b",
-])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "../evil",
+        "a/../../evil",
+        "/abs/file",
+        "C:/x",
+        "C:x",
+        "\\\\server\\share\\x",
+        "foo/D:/evil.txt",  # a drive letter in a later component moves to that drive on Windows
+        "a/b:stream",
+        "a\\..\\b",
+    ],
+)
 def test_unsafe_names_rejected(tmp_path, name):
     with pytest.raises(A.ArchiveError):
         A.safe_parts(name)
@@ -30,10 +40,22 @@ def test_unsafe_names_rejected(tmp_path, name):
     assert not (tmp_path / "out").exists() or not any((tmp_path / "out").rglob("*"))
 
 
-@pytest.mark.parametrize("name", [
-    "x/con", "x/NUL.txt", "COM1/x", "lpt9.dat", "a/aux.tar.gz", "trail./x", "x/space ",
-    "a/b\x01c", "a/what?.txt", "a/star*.bin", "Icon\r",
-])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "x/con",
+        "x/NUL.txt",
+        "COM1/x",
+        "lpt9.dat",
+        "a/aux.tar.gz",
+        "trail./x",
+        "x/space ",
+        "a/b\x01c",
+        "a/what?.txt",
+        "a/star*.bin",
+        "Icon\r",
+    ],
+)
 def test_unrepresentable_names_are_skipped_not_fatal(tmp_path, name):
     """One odd file (macOS 'Icon\\r', a '?' in a readme name) must not block a whole mod."""
     with pytest.raises(A.UnusableName):
@@ -81,8 +103,13 @@ def test_extract_mapping_allow_and_containment(tmp_path):
     z = make(tmp_path / "ok.zip", {"w/a.txt": b"a", "w/sub/b.txt": b"b", "w/skip/c.txt": b"c", "w/d/": b""})
     out = tmp_path / "out"
     events = []
-    res = A.extract_zip(z, out, mapping=lambda names: {n: n[2:] for n in names},
-                        allow=lambda rel: not rel.startswith("skip/"), progress=events.append)
+    res = A.extract_zip(
+        z,
+        out,
+        mapping=lambda names: {n: n[2:] for n in names},
+        allow=lambda rel: not rel.startswith("skip/"),
+        progress=events.append,
+    )
     assert sorted(p.relative_to(out).as_posix() for p in res.written) == ["a.txt", "sub/b.txt"]
     assert res.skipped == ["skip/c.txt"] and (out / "sub" / "b.txt").read_bytes() == b"b"
     assert events[-1].done == events[-1].total == 2 and not list(out.rglob("*.part"))

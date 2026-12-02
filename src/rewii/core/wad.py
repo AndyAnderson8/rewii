@@ -6,6 +6,7 @@ plain terms (:func:`inspect_wad`), decides how risky installing one is for the
 user's console (:func:`classify_risk`), and copies chosen WADs into the drive's
 ``wad/`` folder where YAWMME (YAWM ModMii Edition) finds them.
 """
+
 from __future__ import annotations
 
 import dataclasses
@@ -30,7 +31,7 @@ from .layout import DriveLayout, safe_name
 from .progress import CancelToken, ProgressFn, Reporter
 from .errors import ReWiiError
 
-MAX_WAD_BYTES = 1024 ** 3        # nothing installable is larger: the Wii's whole NAND is 512 MB
+MAX_WAD_BYTES = 1024**3  # nothing installable is larger: the Wii's whole NAND is 512 MB
 WAD_MAGICS = (b"\x00\x00\x00\x20Is\x00\x00", b"\x00\x00\x00\x20ib\x00\x00")
 
 
@@ -47,10 +48,10 @@ class Refused(WadError):
 
 # --------------------------------------------------------------------------- title ids
 # High word of the title ID -> broad category (https://wiibrew.org/wiki/Title_database)
-HIGH_SYSTEM = "00000001"        # boot2, System Menu, IOS, BC, MIOS (Wii)
-HIGH_VWII_SYSTEM = "00000007"   # vWii System Menu and IOS
-HIGH_DISC = "00010000"          # disc-based game data (saves etc.)
-HIGH_CHANNEL = "00010001"       # downloaded channels: WiiWare, VC, homebrew forwarders
+HIGH_SYSTEM = "00000001"  # boot2, System Menu, IOS, BC, MIOS (Wii)
+HIGH_VWII_SYSTEM = "00000007"  # vWii System Menu and IOS
+HIGH_DISC = "00010000"  # disc-based game data (saves etc.)
+HIGH_CHANNEL = "00010001"  # downloaded channels: WiiWare, VC, homebrew forwarders
 HIGH_SYSTEM_CHANNEL = "00010002"
 HIGH_GAME_CHANNEL = "00010004"  # channels installed by a disc (e.g. Wii Fit Channel)
 HIGH_DLC = "00010005"
@@ -60,9 +61,15 @@ HIGH_VWII_HIDDEN = "00070008"
 
 #: First letter of a 00010001 channel's 4-char ID used by Virtual Console titles.
 VC_PREFIXES = {
-    "C": "Commodore 64", "E": "Neo Geo / Arcade", "F": "NES", "J": "SNES",
-    "L": "Master System", "M": "Mega Drive / Genesis", "N": "Nintendo 64",
-    "P": "TurboGrafx-16", "Q": "TurboGrafx-CD",
+    "C": "Commodore 64",
+    "E": "Neo Geo / Arcade",
+    "F": "NES",
+    "J": "SNES",
+    "L": "Master System",
+    "M": "Mega Drive / Genesis",
+    "N": "Nintendo 64",
+    "P": "TurboGrafx-16",
+    "Q": "TurboGrafx-CD",
 }
 
 # Title type labels
@@ -167,7 +174,7 @@ def title_type_of(title_id: str) -> str:
 
 
 def pretty_title_id(title_id: str) -> str:
-    """"0001000146424345" -> "00010001-46424345"."""
+    """ "0001000146424345" -> "00010001-46424345"."""
     return f"{title_id[:8].upper()}-{title_id[8:].upper()}"
 
 
@@ -177,26 +184,26 @@ class WadInfo:
     """Everything ReWii shows about a WAD."""
 
     path: Optional[Path]
-    title_id: str                 # 16 lowercase hex digits
-    title_ascii: str              # 4-char ID ("FBCE") or hex low word
-    title_type: str               # one of the T_* labels
-    name: str                     # channel name from the banner, or a generated name
-    region: str                   # NTSC-U/PAL/NTSC-J/NTSC-K/Region free/World/Unknown
-    id_region: str                # region implied by the 4th char of the ID (channels)
+    title_id: str  # 16 lowercase hex digits
+    title_ascii: str  # 4-char ID ("FBCE") or hex low word
+    title_type: str  # one of the T_* labels
+    name: str  # channel name from the banner, or a generated name
+    region: str  # NTSC-U/PAL/NTSC-J/NTSC-K/Region free/World/Unknown
+    id_region: str  # region implied by the 4th char of the ID (channels)
     version: int
-    required_ios: int             # IOS the title runs on (0 for IOS/boot2 themselves)
+    required_ios: int  # IOS the title runs on (0 for IOS/boot2 themselves)
     file_size: int
-    installed_size: int           # decrypted content bytes (shared contents excluded)
+    installed_size: int  # decrypted content bytes (shared contents excluded)
     num_contents: int
-    common_key_index: int         # 0 normal, 1 Korean, 2 vWii (other values act as 0)
-    platform: str                 # "wii" | "vwii"
-    signed: bool                  # valid Nintendo signatures on TMD and ticket
+    common_key_index: int  # 0 normal, 1 Korean, 2 vWii (other values act as 0)
+    platform: str  # "wii" | "vwii"
+    signed: bool  # valid Nintendo signatures on TMD and ticket
     tmd_fakesigned: bool
     ticket_fakesigned: bool
-    hashes_ok: Optional[bool]     # None when the check was skipped
+    hashes_ok: Optional[bool]  # None when the check was skipped
     bad_contents: list[int] = field(default_factory=list)
-    wad_type: str = "Is"          # "Is" normal, "ib" boot2
-    ticket_matches: bool = True   # the ticket is for the same title as the TMD
+    wad_type: str = "Is"  # "Is" normal, "ib" boot2
+    ticket_matches: bool = True  # the ticket is for the same title as the TMD
 
     @property
     def fakesigned(self) -> bool:
@@ -204,7 +211,7 @@ class WadInfo:
 
     @property
     def signature_status(self) -> str:
-        """"signed", "fakesigned", "partly fakesigned" or "invalid"."""
+        """ "signed", "fakesigned", "partly fakesigned" or "invalid"."""
         if self.signed:
             return "signed"
         if self.fakesigned:
@@ -230,6 +237,7 @@ class WadInfo:
         if self.path is None or self.is_system or self.num_contents < 2:
             return None
         from .forwarder import channel_game_id
+
         return channel_game_id(self.path)
 
 
@@ -245,11 +253,11 @@ def _channel_name(title: Title) -> str:
         return ""
     h = IMETHeader()
     try:
-        h.load(data[pos - 0x40:pos - 0x40 + 0x600])
+        h.load(data[pos - 0x40 : pos - 0x40 + 0x600])
     except Exception:
         return ""
     names = [n.strip() for n in h.channel_names]
-    order = [1, 3, 2, 4, 5, 6, 0, 7, 8, 9]   # English, then other languages
+    order = [1, 3, 2, 4, 5, 6, 0, 7, 8, 9]  # English, then other languages
     for i in order:
         if i < len(names) and names[i]:
             return names[i]
@@ -297,8 +305,14 @@ def load_title(data: bytes) -> Title:
     return t
 
 
-def info_from_title(title: Title, *, path: Optional[Path] = None, file_size: int = 0,
-                    verify_hashes: bool = True, reporter: Reporter | None = None) -> WadInfo:
+def info_from_title(
+    title: Title,
+    *,
+    path: Optional[Path] = None,
+    file_size: int = 0,
+    verify_hashes: bool = True,
+    reporter: Reporter | None = None,
+) -> WadInfo:
     """Build a :class:`WadInfo` from an already-loaded Title."""
     tmd, tik = title.tmd, title.ticket
     tid = tmd.title_id.lower()
@@ -364,8 +378,13 @@ def info_from_title(title: Title, *, path: Optional[Path] = None, file_size: int
     )
 
 
-def inspect_wad(path: Path | str, *, verify_hashes: bool = True,
-                progress: ProgressFn | None = None, cancel: CancelToken | None = None) -> WadInfo:
+def inspect_wad(
+    path: Path | str,
+    *,
+    verify_hashes: bool = True,
+    progress: ProgressFn | None = None,
+    cancel: CancelToken | None = None,
+) -> WadInfo:
     """Read a WAD file and describe it.
 
     ``verify_hashes`` decrypts every content and compares its SHA-1 with the TMD
@@ -386,8 +405,7 @@ def inspect_wad(path: Path | str, *, verify_hashes: bool = True,
         raise WadError(f"Could not read {path.name}: {e.strerror or e}") from e
     title = load_title(data)
     rep = Reporter(progress, cancel) if (progress or cancel) else None
-    return info_from_title(title, path=path, file_size=len(data), verify_hashes=verify_hashes,
-                           reporter=rep)
+    return info_from_title(title, path=path, file_size=len(data), verify_hashes=verify_hashes, reporter=rep)
 
 
 # --------------------------------------------------------------------------- risk
@@ -429,18 +447,30 @@ def classify_risk(info: WadInfo, settings: Settings) -> list[Risk]:
         risks.append(Risk(Severity(level), code, msg))
 
     if info.hashes_ok is False:
-        add("error", "corrupt", "This WAD is damaged (its contents don't match their checksums). "
-            "Installing it could break the title or the console. Download it again.")
+        add(
+            "error",
+            "corrupt",
+            "This WAD is damaged (its contents don't match their checksums). "
+            "Installing it could break the title or the console. Download it again.",
+        )
 
     if info.title_type == T_BOOT2 or info.wad_type == "ib":
-        add("error", "boot2", "This WAD contains boot2, the Wii's lowest-level boot code. "
-            "Installing it is extremely dangerous and ReWii will never do it.")
+        add(
+            "error",
+            "boot2",
+            "This WAD contains boot2, the Wii's lowest-level boot code. "
+            "Installing it is extremely dangerous and ReWii will never do it.",
+        )
         return risks
 
     if not info.ticket_matches:
         # every rule below judges the TMD's title; the ticket is what the Wii installs under
-        add("error", "ticket_mismatch", "This WAD's ticket is for a different title than its contents, "
-            "so it isn't what it claims to be. ReWii won't use it.")
+        add(
+            "error",
+            "ticket_mismatch",
+            "This WAD's ticket is for a different title than its contents, "
+            "so it isn't what it claims to be. ReWii won't use it.",
+        )
         return risks
 
     if info.is_system:
@@ -457,10 +487,11 @@ def classify_risk(info: WadInfo, settings: Settings) -> list[Risk]:
 
 def signature_words(info: WadInfo) -> str:
     """The WAD's signature in plain words (for a details view, not a warning)."""
-    return {"signed": "signed by Nintendo",
-            "fakesigned": "fakesigned (normal for game channels and homebrew)",
-            "partly fakesigned": "partly fakesigned (normal for WiiWare and Virtual Console WADs)",
-            }.get(info.signature_status, "not signed (YAWMME installs it with the d2x cIOS)")
+    return {
+        "signed": "signed by Nintendo",
+        "fakesigned": "fakesigned (normal for game channels and homebrew)",
+        "partly fakesigned": "partly fakesigned (normal for WiiWare and Virtual Console WADs)",
+    }.get(info.signature_status, "not signed (YAWMME installs it with the d2x cIOS)")
 
 
 def _system_risks(info: WadInfo, profile: ConsoleProfile, add: _AddRisk) -> bool:
@@ -468,37 +499,63 @@ def _system_risks(info: WadInfo, profile: ConsoleProfile, add: _AddRisk) -> bool
     console profile isn't set: nothing more can be judged then."""
     t = info.title_type
     what = {"System Menu": "the Wii Menu (System Menu)", "IOS": f"system software ({info.name})"}.get(
-        t, "a core system title")
+        t, "a core system title"
+    )
     if not profile.is_set:
-        add("error", "profile_unset", f"This WAD replaces {what}. Tell ReWii your console type and "
-            "region first (Settings) so it can check it is the right one.")
+        add(
+            "error",
+            "profile_unset",
+            f"This WAD replaces {what}. Tell ReWii your console type and "
+            "region first (Settings) so it can check it is the right one.",
+        )
         return False
     if profile.platform == PLATFORM_MINI and t in (T_SYSTEM_MENU, T_IOS, T_BC, T_MIOS, T_SYSTEM):
-        add("error", "mini_system", f"This WAD replaces {what}. The Wii mini needs its own special "
-            "versions; installing this one will likely brick it.")
+        add(
+            "error",
+            "mini_system",
+            f"This WAD replaces {what}. The Wii mini needs its own special "
+            "versions; installing this one will likely brick it.",
+        )
     elif info.platform == PLATFORM_VWII and profile.wii_like:
-        add("error", "platform_mismatch", f"This WAD is {what} for the Wii U's vWii mode. "
-            f"Installing it on a {profile.label} will brick it.")
+        add(
+            "error",
+            "platform_mismatch",
+            f"This WAD is {what} for the Wii U's vWii mode. Installing it on a {profile.label} will brick it.",
+        )
     elif info.platform == PLATFORM_WII and profile.platform == PLATFORM_VWII:
-        add("error", "platform_mismatch", f"This WAD is {what} for an original Wii. "
-            "Installing it on a Wii U's vWii mode will brick it.")
+        add(
+            "error",
+            "platform_mismatch",
+            f"This WAD is {what} for an original Wii. Installing it on a Wii U's vWii mode will brick it.",
+        )
     if t == T_SYSTEM_MENU:
         _system_menu_risks(info, profile, add)
     if t == T_IOS:
         if is_menu_ios(info.title_id):
             if is_stub_ios_version(info.version):
-                add("error", "stub_menu_ios", f"{info.name} v{info.version} is an empty placeholder "
-                    "(a \"stub\"). If your Wii Menu runs on this IOS, installing it bricks the "
-                    "console.")
+                add(
+                    "error",
+                    "stub_menu_ios",
+                    f"{info.name} v{info.version} is an empty placeholder "
+                    '(a "stub"). If your Wii Menu runs on this IOS, installing it bricks the '
+                    "console.",
+                )
             elif not info.signed:
-                add("error", "modified_menu_ios", f"{info.name} is the IOS your Wii Menu runs on, "
+                add(
+                    "error",
+                    "modified_menu_ios",
+                    f"{info.name} is the IOS your Wii Menu runs on, "
                     "and this copy is modified or not properly signed. Installing it can brick "
-                    "the console.")
-        add("warning", "ios", f"This WAD replaces {info.name}, part of the console's system "
-            "software. Only install IOS from Nintendo's servers or the guide.")
+                    "the console.",
+                )
+        add(
+            "warning",
+            "ios",
+            f"This WAD replaces {info.name}, part of the console's system "
+            "software. Only install IOS from Nintendo's servers or the guide.",
+        )
     if t in (T_BC, T_MIOS, T_SYSTEM):
-        add("warning", "system_title", "This is a core system title. Only install it if a guide "
-            "tells you to.")
+        add("warning", "system_title", "This is a core system title. Only install it if a guide tells you to.")
     return True
 
 
@@ -507,25 +564,38 @@ def _system_menu_risks(info: WadInfo, profile: ConsoleProfile, add: _AddRisk) ->
     reg = profile.region
     sm_reg = system_menu_region(info.version)
     if sm_reg is None:
-        add("error", "region_unknown", "ReWii can't tell which region this Wii Menu is for, "
-            "so it won't install it.")
+        add("error", "region_unknown", "ReWii can't tell which region this Wii Menu is for, so it won't install it.")
     elif sm_reg != reg:
-        add("error", "region_mismatch", f"This Wii Menu is for {sm_reg} consoles but yours is "
-            f"{reg}. Installing it will brick your console.")
+        add(
+            "error",
+            "region_mismatch",
+            f"This Wii Menu is for {sm_reg} consoles but yours is {reg}. Installing it will brick your console.",
+        )
     else:
         # a Wii mini was already refused above; its menu is judged like an original Wii's
         plat = PLATFORM_VWII if profile.platform == PLATFORM_VWII else PLATFORM_WII
         want = SYSTEM_MENU_43.get((plat, reg))
         if want is None or info.version != want:
-            add("error", "menu_version", "ReWii only installs Wii Menu 4.3 for your console "
+            add(
+                "error",
+                "menu_version",
+                "ReWii only installs Wii Menu 4.3 for your console "
                 f"({'v' + str(want) if want else 'not available for this region'}); this "
                 f"WAD is version v{info.version}. Installing an older or different Wii Menu "
-                "can brick the console.")
+                "can brick the console.",
+            )
     if not info.signed:
-        add("error", "modified_menu", "This Wii Menu is modified or not signed by Nintendo. "
-            "Installing a changed Wii Menu can brick the console.")
-    add("warning", "system_menu", "Replacing the Wii Menu is risky. Make sure Priiloader "
-        "(and BootMii, on a Wii) is installed before you continue.")
+        add(
+            "error",
+            "modified_menu",
+            "This Wii Menu is modified or not signed by Nintendo. Installing a changed Wii Menu can brick the console.",
+        )
+    add(
+        "warning",
+        "system_menu",
+        "Replacing the Wii Menu is risky. Make sure Priiloader "
+        "(and BootMii, on a Wii) is installed before you continue.",
+    )
 
 
 def _channel_risks(info: WadInfo, profile: ConsoleProfile, add: _AddRisk) -> None:
@@ -534,26 +604,41 @@ def _channel_risks(info: WadInfo, profile: ConsoleProfile, add: _AddRisk) -> Non
     ct, reg = profile.console_type, profile.region
     on_vwii = profile.platform == PLATFORM_VWII
     if info.common_key_index == 2 and ct and not on_vwii:
-        add("error", "vwii_key", f"This WAD is encrypted for the Wii U's vWii mode and can't be "
-            f"installed on a {profile.label}.")
+        add(
+            "error",
+            "vwii_key",
+            f"This WAD is encrypted for the Wii U's vWii mode and can't be installed on a {profile.label}.",
+        )
     elif info.platform == PLATFORM_VWII and ct and not on_vwii:
-        add("error", "platform_mismatch", f"This is a vWii (Wii U) title. It can't be installed on "
-            f"a {profile.label}.")
+        add("error", "platform_mismatch", f"This is a vWii (Wii U) title. It can't be installed on a {profile.label}.")
     if t == T_SYSTEM_CHANNEL and on_vwii and info.platform == PLATFORM_WII:
-        add("warning", "wii_system_channel_on_vwii", "This is an original-Wii system channel. vWii "
-            "has its own versions; this one may not work or may cause problems.")
+        add(
+            "warning",
+            "wii_system_channel_on_vwii",
+            "This is an original-Wii system channel. vWii "
+            "has its own versions; this one may not work or may cause problems.",
+        )
     if t == T_HIDDEN:
-        add("warning", "hidden", "This is a hidden system title. Only install it if a guide tells "
-            "you to.")
+        add("warning", "hidden", "This is a hidden system title. Only install it if a guide tells you to.")
     if t == T_SYSTEM_CHANNEL and ct and not on_vwii:
-        add("info", "system_channel", "This is a system channel (for example the Shop or Photo "
-            "channel). Make sure it matches your console region.")
+        add(
+            "info",
+            "system_channel",
+            "This is a system channel (for example the Shop or Photo "
+            "channel). Make sure it matches your console region.",
+        )
     if reg and info.region in REGIONS and info.region != reg:
-        add("warning", "region_mismatch", f"This title is for {info.region} consoles and yours is "
-            f"{reg}. It may not appear or may not start.")
+        add(
+            "warning",
+            "region_mismatch",
+            f"This title is for {info.region} consoles and yours is {reg}. It may not appear or may not start.",
+        )
     if info.common_key_index == 1 and reg and reg != "NTSC-K":
-        add("warning", "korean_key", "This WAD uses the Korean encryption key; it may fail to "
-            "install on non-Korean consoles.")
+        add(
+            "warning",
+            "korean_key",
+            "This WAD uses the Korean encryption key; it may fail to install on non-Korean consoles.",
+        )
 
 
 def is_blocked(risks: Iterable[Risk]) -> bool:
@@ -581,9 +666,16 @@ def ensure_allowed(info: WadInfo, settings: Settings) -> tuple[WadInfo, list[Ris
         if full.title_id != info.title_id or full.version != info.version:
             raise Refused("This WAD changed while ReWii was checking it. Try again.")
         info = dataclasses.replace(
-            info, hashes_ok=full.hashes_ok, bad_contents=list(full.bad_contents), signed=full.signed,
-            tmd_fakesigned=full.tmd_fakesigned, ticket_fakesigned=full.ticket_fakesigned,
-            wad_type=full.wad_type, platform=full.platform, ticket_matches=full.ticket_matches)
+            info,
+            hashes_ok=full.hashes_ok,
+            bad_contents=list(full.bad_contents),
+            signed=full.signed,
+            tmd_fakesigned=full.tmd_fakesigned,
+            ticket_fakesigned=full.ticket_fakesigned,
+            wad_type=full.wad_type,
+            platform=full.platform,
+            ticket_matches=full.ticket_matches,
+        )
     risks = classify_risk(info, settings)
     for r in risks:
         if r.blocks:
@@ -598,16 +690,16 @@ class ScanResult:
     errors: list[tuple[Path, str]] = field(default_factory=list)
 
 
-def scan_wads(folder: Path | str, *, recursive: bool = True, verify_hashes: bool = False,
-              cancel: CancelToken | None = None) -> ScanResult:
+def scan_wads(
+    folder: Path | str, *, recursive: bool = True, verify_hashes: bool = False, cancel: CancelToken | None = None
+) -> ScanResult:
     """Find and inspect every ``*.wad`` under ``folder`` (quick mode by default)."""
     folder = Path(folder)
     res = ScanResult()
     if not folder.is_dir():
         return res
     it = folder.rglob("*") if recursive else folder.iterdir()
-    paths = sorted(p for p in it if p.is_file() and p.suffix.lower() == ".wad"
-                   and not p.name.startswith("._"))
+    paths = sorted(p for p in it if p.is_file() and p.suffix.lower() == ".wad" and not p.name.startswith("._"))
     for p in paths:
         if cancel is not None:
             cancel.check()
@@ -623,8 +715,14 @@ def staged_name(path: Path) -> str:
     return safe_name(Path(path).stem, maxlen=80, default="title") + ".wad"
 
 
-def stage_wads(layout: DriveLayout, paths: Iterable[Path | str], progress: ProgressFn | None = None,
-               cancel: CancelToken | None = None, *, settings: Settings) -> list[Path]:
+def stage_wads(
+    layout: DriveLayout,
+    paths: Iterable[Path | str],
+    progress: ProgressFn | None = None,
+    cancel: CancelToken | None = None,
+    *,
+    settings: Settings,
+) -> list[Path]:
     """Copy WADs into the drive's ``wad/`` folder (YAWMME opens it automatically).
 
     Every WAD is checked with :func:`classify_risk` against the console in

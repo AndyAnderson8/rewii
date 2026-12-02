@@ -1,5 +1,6 @@
 """Games: the Wii and GameCube games on the drive, their Wii Menu channels, and other
 channel files (WADs) waiting in the drive's wad/ folder for YAWMME."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -28,32 +29,41 @@ from .. import glyphs
 GAME_EXTS = set(PICKABLE_EXTS)
 
 #: what the Channel column says
-CH_READY = "ready to install"      # its WAD is in wad/, waiting for YAWMME
-CH_MADE = "made before"            # ReWii made one (probably installed on the Wii); no WAD in wad/
-CH_MOVED = "needs rebuild"         # GameCube channel whose game was renamed or moved
+CH_READY = "ready to install"  # its WAD is in wad/, waiting for YAWMME
+CH_MADE = "made before"  # ReWii made one (probably installed on the Wii); no WAD in wad/
+CH_MOVED = "needs rebuild"  # GameCube channel whose game was renamed or moved
 CH_NONE = "none"
 CH_NOT_POSSIBLE = "not possible"
 #: The headings the list is grouped under, in this order. The last four are channel WADs
 #: waiting in the drive's wad/ folder for YAWMME.
-GROUPS = ("Wii games", "GameCube games", "WiiWare", "Virtual Console",
-          "Channels for games not on the drive", "Other channels")
-INSTALL_HINT = ("On the Wii: open YAWMME from the Homebrew Channel, pick the WAD(s) and choose "
-                "Install. See Guides → Install channels and WADs.")
+GROUPS = (
+    "Wii games",
+    "GameCube games",
+    "WiiWare",
+    "Virtual Console",
+    "Channels for games not on the drive",
+    "Other channels",
+)
+INSTALL_HINT = (
+    "On the Wii: open YAWMME from the Homebrew Channel, pick the WAD(s) and choose "
+    "Install. See Guides → Install channels and WADs."
+)
 
 
 class Row:
     """One line of the table: a game on the drive, or a WAD in the drive's wad/ folder
     that isn't the channel of a game on the drive (Virtual Console, WiiWare, ...)."""
 
-    def __init__(self, key: str, game: Optional[G.Game] = None, wad: Optional[W.WadInfo] = None,
-                 duplicate: bool = False) -> None:
+    def __init__(
+        self, key: str, game: Optional[G.Game] = None, wad: Optional[W.WadInfo] = None, duplicate: bool = False
+    ) -> None:
         self.key = key
         self.game = game
         self.wad = wad
         self.duplicate = duplicate
         self.channel = CH_NONE
-        self.channel_wads: list[Path] = []      # this game's channel WAD(s) in wad/
-        self.damaged = ""                       # what the last damage check found ("" = fine/unchecked)
+        self.channel_wads: list[Path] = []  # this game's channel WAD(s) in wad/
+        self.damaged = ""  # what the last damage check found ("" = fine/unchecked)
         self.wad_game_id: Optional[str] = None  # the game a WAD row's channel boots, if any
 
     @property
@@ -70,8 +80,12 @@ class Row:
         return self.wad.name or (self.wad.path.name if self.wad.path else "?")
 
 
-def build_rows(games: list[G.Game], wads: list[W.WadInfo] | None = None,
-               known: dict[str, str] | None = None, moved: set[str] | None = None) -> list[Row]:
+def build_rows(
+    games: list[G.Game],
+    wads: list[W.WadInfo] | None = None,
+    known: dict[str, str] | None = None,
+    moved: set[str] | None = None,
+) -> list[Row]:
     """Game rows (extra copies of one game get rows of their own, flagged ``duplicate``,
     so every action hits exactly the file shown; files whose ID couldn't be read are never
     merged), then a row per WAD that isn't a channel of a game on the drive.
@@ -125,11 +139,12 @@ def _related(layout: DriveLayout, g: G.Game) -> tuple[list[Any], list[str]]:
     Riivolution mods made for it."""
     from ...core import riivolution as RV
     from ...core import saves as SV
+
     ids = {g.game_id, g.game_id[:4]}
-    saves = [s for s in SV.discover_saves(layout)
-             if s.game_id in ids or any(x.game_id in ids for x in s.games)]
-    mods = [m.name for m in RV.list_installed_mods(layout)
-            if any(t != "*" and g.game_id.startswith(t) for t in m.games)]
+    saves = [s for s in SV.discover_saves(layout) if s.game_id in ids or any(x.game_id in ids for x in s.games)]
+    mods = [
+        m.name for m in RV.list_installed_mods(layout) if any(t != "*" and g.game_id.startswith(t) for t in m.games)
+    ]
     return saves, mods
 
 
@@ -154,7 +169,10 @@ class GamesPane(Pane):
 
     def compose(self) -> ComposeResult:
         yield Label("Games", classes="title")
-        yield Static("Games on the USB drive. Check games to delete them or create channels; double-click one for details.", classes="hint")
+        yield Static(
+            "Games on the USB drive. Check games to delete them or create channels; double-click one for details.",
+            classes="hint",
+        )
         with Horizontal(classes="toolbar"):
             yield Button("Add games…", id="add", variant="primary")
             yield Button("Create channels", id="channel", disabled=True)
@@ -245,20 +263,18 @@ class GamesPane(Pane):
 
     def _render_rows(self) -> None:
         out = []
-        rows = sorted(self.rows.values(), key=lambda r: GROUPS.index(self._group(r)))   # headings in this order
+        rows = sorted(self.rows.values(), key=lambda r: GROUPS.index(self._group(r)))  # headings in this order
         for r in rows:
             if r.game is not None:
                 g = r.game
-                cells: list[Any] = [r.title, g.game_id, g.region,
-                                    human_size(g.size), r.channel, self._status(r)]
+                cells: list[Any] = [r.title, g.game_id, g.region, human_size(g.size), r.channel, self._status(r)]
                 if r.damaged:
                     cells = [Text(str(c), style="bold yellow") for c in cells]
                 ident = g.game_id
             else:
                 w = r.wad
                 assert w is not None
-                cells = [r.title, w.title_ascii, w.region, human_size(w.file_size),
-                         r.channel, self._status(r)]
+                cells = [r.title, w.title_ascii, w.region, human_size(w.file_size), r.channel, self._status(r)]
                 ident = w.title_ascii
             if self.filter and self.filter not in f"{r.title} {ident}".lower():
                 continue
@@ -271,7 +287,8 @@ class GamesPane(Pane):
         self.query_one("#summary", Static).update(
             f"{n_games} games on the drive{self._free}"
             + (f" · {ready} channel(s) ready to install with YAWMME" if ready else "")
-            + (f" · {dups} copies of games that are on the drive more than once" if dups else ""))
+            + (f" · {dups} copies of games that are on the drive more than once" if dups else "")
+        )
 
     @on(Input.Changed, "#filter")
     def _filter(self, ev: Input.Changed) -> None:
@@ -279,7 +296,7 @@ class GamesPane(Pane):
         if new == self.filter:
             return
         self.filter = new
-        self._render_rows()           # filling drops the ticks of rows that are no longer shown
+        self._render_rows()  # filling drops the ticks of rows that are no longer shown
 
     def _selected(self) -> list[Row]:
         return [self.rows[k] for k in self.table.selected_keys() if k in self.rows]
@@ -298,8 +315,11 @@ class GamesPane(Pane):
         layout = self.need_drive()
         if layout is None:
             return
-        picked = await self.pick("Add games to the drive (Wii and GameCube games, or channel WADs: "
-                                 "Virtual Console, WiiWare)", exts=GAME_EXTS | {".wad"}, multiple=True)
+        picked = await self.pick(
+            "Add games to the drive (Wii and GameCube games, or channel WADs: Virtual Console, WiiWare)",
+            exts=GAME_EXTS | {".wad"},
+            multiple=True,
+        )
         if not picked:
             return
         wads = [p for p in picked if p.suffix.lower() == ".wad"]
@@ -309,10 +329,11 @@ class GamesPane(Pane):
         if not paths:
             return
         # CleanRip dumps: picking .part0.iso is enough, the other parts are joined automatically
-        paths = [p for p in paths if not (cleanrip_part(p.name) or 0) >= 1]    # only the first part
+        paths = [p for p in paths if not (cleanrip_part(p.name) or 0) >= 1]  # only the first part
         if not paths:
-            self.app.notify("Pick the .part0.iso of a CleanRip dump. The other parts are joined automatically",
-                            severity="warning")
+            self.app.notify(
+                "Pick the .part0.iso of a CleanRip dump. The other parts are joined automatically", severity="warning"
+            )
             return
         s, look = self.settings, self.rapp.title_lookup
 
@@ -320,12 +341,13 @@ class GamesPane(Pane):
             done: dict[str, Any] = {"ok": [], "titles": [], "errs": [], "dups": [], "stopped": "", "left": 0}
             n = len(paths)
             for i, p in enumerate(paths, 1):
-                def step(ev: ProgressEvent, i: int = i) -> None:   # "2 of 5 · Copying …"
+
+                def step(ev: ProgressEvent, i: int = i) -> None:  # "2 of 5 · Copying …"
                     if progress is not None:
                         progress(ProgressEvent(ev.done, ev.total, f"{i} of {n} · {ev.message}", ev.unit))
+
                 try:
-                    g = G.install_game(layout, p, scrub=s.scrub_games, lookup=look, progress=step,
-                                       cancel=cancel)
+                    g = G.install_game(layout, p, scrub=s.scrub_games, lookup=look, progress=step, cancel=cancel)
                 except Cancelled:
                     done["stopped"], done["left"] = p.name, n - i
                     return done
@@ -343,12 +365,14 @@ class GamesPane(Pane):
                     verdict = G.verify_game(g.path, step, cancel)
                 except Cancelled:
                     done["left"] = n - i
-                    done["stopped"] = "-"           # stopped while checking: the game itself is in place
+                    done["stopped"] = "-"  # stopped while checking: the game itself is in place
                     return done
                 G.record_check(layout, g, verdict)
                 if not verdict.ok:
-                    done["errs"].append(f"{g.title} was added, but it looks damaged ({verdict.message}). "
-                                        "Get a fresh copy of the game if it doesn't work.")
+                    done["errs"].append(
+                        f"{g.title} was added, but it looks damaged ({verdict.message}). "
+                        "Get a fresh copy of the game if it doesn't work."
+                    )
             return done
 
         res = await self.job(f"Adding {len(paths)} game(s) to the drive", run, quiet=True)
@@ -365,14 +389,18 @@ class GamesPane(Pane):
                 lines.append(f"{res['left']} more weren't started.")
             await self.message("Cancelled", "\n".join(lines))
         else:
-            self.app.notify(f"Added {len(ok)} game(s)" + (f"; {len(res['dups'])} already on the drive"
-                                                         if res["dups"] else ""))
+            self.app.notify(
+                f"Added {len(ok)} game(s)" + (f"; {len(res['dups'])} already on the drive" if res["dups"] else "")
+            )
         if res["dups"]:
             errs.append("Already on the drive, so skipped (nothing was copied): " + ", ".join(res["dups"]))
         if errs:
             only_dups = len(errs) == 1 and res["dups"]
-            await self.message("Already on the drive" if only_dups else "Some games need a look",
-                               "\n\n".join(errs), error=not only_dups)
+            await self.message(
+                "Already on the drive" if only_dups else "Some games need a look",
+                "\n\n".join(errs),
+                error=not only_dups,
+            )
         if ok:
             await self._fetch_covers(layout, sorted(set(ok)))
 
@@ -385,18 +413,24 @@ class GamesPane(Pane):
         risk = {p: W.classify_risk(i, s) for p, i in infos}
         blocked = [p for p in paths if W.is_blocked(risk[p])]
         if blocked:
-            await self.message("Not added", "These WADs could brick your Wii, so ReWii won't put them on "
-                               "the drive:\n  " + "\n  ".join(f"{p.name}: " + "; ".join(
-                                   r.message for r in risk[p] if r.blocks) for p in blocked), error=True)
+            await self.message(
+                "Not added",
+                "These WADs could brick your Wii, so ReWii won't put them on "
+                "the drive:\n  "
+                + "\n  ".join(f"{p.name}: " + "; ".join(r.message for r in risk[p] if r.blocks) for p in blocked),
+                error=True,
+            )
         todo = [p for p in paths if p not in blocked]
         warn = [p for p in todo if any(r.level == "warning" for r in risk[p])]
         if warn:
             one = len(warn) == 1
             go = await self.confirm(
                 "Check this WAD" if one else "Check these WADs",
-                "\n".join(f"{p.name}: " + "; ".join(r.message for r in risk[p] if r.level == "warning")
-                          for p in warn) + f"\n\nAdd {'it' if one else 'them'} anyway?",
-                yes="Continue", no="Skip")
+                "\n".join(f"{p.name}: " + "; ".join(r.message for r in risk[p] if r.level == "warning") for p in warn)
+                + f"\n\nAdd {'it' if one else 'them'} anyway?",
+                yes="Continue",
+                no="Skip",
+            )
             if not go:
                 todo = [p for p in todo if p not in warn]
         if not todo:
@@ -404,16 +438,19 @@ class GamesPane(Pane):
         res = await self.job("Copying WADs to the drive", lambda p, c: W.stage_wads(layout, todo, p, c, settings=s))
         self._done()
         if res is not FAILED:
-            await self.message("WADs added", f"{len(res)} WAD(s) are in the drive's wad/ folder.\n\n"
-                               + INSTALL_HINT)
+            await self.message("WADs added", f"{len(res)} WAD(s) are in the drive's wad/ folder.\n\n" + INSTALL_HINT)
 
     async def _fetch_covers(self, layout: DriveLayout, ids: list[str]) -> None:
         """Get the cover art USB Loader GX shows, without asking. Offline is fine: the drive
         check offers to download missing covers later."""
         from ...core import covers
+
         s = self.settings
-        res = await self.job(f"Getting cover art for {len(ids)} game(s)",
-                             lambda p, c: covers.fetch_covers(layout, ids, s.cover_types, s, p, c), quiet=True)
+        res = await self.job(
+            f"Getting cover art for {len(ids)} game(s)",
+            lambda p, c: covers.fetch_covers(layout, ids, s.cover_types, s, p, c),
+            quiet=True,
+        )
         if res is FAILED:
             return
         self.reload()
@@ -434,13 +471,14 @@ class GamesPane(Pane):
             return
         their_wads = [p for r in games for p in r.channel_wads]
         lines = [r.title for r in games] + [f"{r.title} (WAD in wad/)" for r in wads]
-        what = " and ".join(x for x in (f"{len(games)} game(s)" if games else "",
-                                         f"{len(wads)} WAD(s)" if wads else "") if x)
+        what = " and ".join(
+            x for x in (f"{len(games)} game(s)" if games else "", f"{len(wads)} WAD(s)" if wads else "") if x
+        )
         body = f"Delete {what} from the Wii's drive?\n\n" + titles(lines)
         if games:
-            body += ("\n\nKeep your own copy of the game files if you want to add them again later."
-                     + (f"\nTheir channel WADs waiting in wad/ ({len(their_wads)}) are removed too."
-                        if their_wads else ""))
+            body += "\n\nKeep your own copy of the game files if you want to add them again later." + (
+                f"\nTheir channel WADs waiting in wad/ ({len(their_wads)}) are removed too." if their_wads else ""
+            )
         if wads or their_wads:
             body += "\n\nChannels already installed on the Wii are not affected."
         if not await self.confirm("Delete from the drive", body, yes="Delete", danger=True):
@@ -502,13 +540,18 @@ class GamesPane(Pane):
         n_gc = len(games) - len(wii)
         cover = s.forwarder_style == "cover"
         need_art = [g for g in wii if CH.cached_channel_cover(g.game_id) is None] if cover else []
-        body = (f"Create {len(games)} channel(s) in the drive's wad/ folder:\n"
-                + titles([g.title for g in games])
-                + (f"\n\nLoading screen: {FORWARDER_STYLE_LABELS.get(s.forwarder_style, s.forwarder_style).lower()}"
-                   if wii else "")
-                + ("\nGameCube games start straight in Nintendont." if n_gc else "")
-                + (f"\n\nCover art for {len(need_art)} game(s) will be downloaded from GameTDB." if need_art else "")
-                + ("\n\nThe Wii Menu holds about 48 channels." if len(games) > 20 else ""))
+        body = (
+            f"Create {len(games)} channel(s) in the drive's wad/ folder:\n"
+            + titles([g.title for g in games])
+            + (
+                f"\n\nLoading screen: {FORWARDER_STYLE_LABELS.get(s.forwarder_style, s.forwarder_style).lower()}"
+                if wii
+                else ""
+            )
+            + ("\nGameCube games start straight in Nintendont." if n_gc else "")
+            + (f"\n\nCover art for {len(need_art)} game(s) will be downloaded from GameTDB." if need_art else "")
+            + ("\n\nThe Wii Menu holds about 48 channels." if len(games) > 20 else "")
+        )
         while True:
             if wii and cover:
                 ch = await self.choose("Create channels", body, a="Create", b="Preview…")
@@ -519,8 +562,7 @@ class GamesPane(Pane):
             if ch == "a":
                 break
             await self._preview_loading_screen(wii[0])
-        res = await self.job("Making channels", lambda p, c: build_channels(
-            games, s, layout, rapp.game_info, p, c))
+        res = await self.job("Making channels", lambda p, c: build_channels(games, s, layout, rapp.game_info, p, c))
         self.reload()
         if res is FAILED:
             return
@@ -528,9 +570,18 @@ class GamesPane(Pane):
         if errs:
             await self.message("Some channels weren't made", "\n".join(errs), error=True)
         if built:
-            await self.message("Channels ready", "\n".join(c.path.name for c in built) + "\n\n" + INSTALL_HINT
-                               + ("\n\nGameCube channels open the game from where it is on the drive now. "
-                                  "If it is moved, the drive check offers to rebuild its channel." if n_gc else ""))
+            await self.message(
+                "Channels ready",
+                "\n".join(c.path.name for c in built)
+                + "\n\n"
+                + INSTALL_HINT
+                + (
+                    "\n\nGameCube channels open the game from where it is on the drive now. "
+                    "If it is moved, the drive check offers to rebuild its channel."
+                    if n_gc
+                    else ""
+                ),
+            )
 
     async def _preview_loading_screen(self, g: G.Game) -> None:
         """Show the loading screen a game's channel would get, in the computer's image viewer."""
@@ -543,10 +594,11 @@ class GamesPane(Pane):
             write_atomic(out, png)
             open_with_default_app(out)
             return out
+
         await self.bg("Drawing the loading screen", make)
 
     # ------------------------------------------------------------------ details
-    @action("games-view")           # alongside a running copy: looking never waits
+    @action("games-view")  # alongside a running copy: looking never waits
     async def action_details(self, key: str) -> None:
         r = self.rows.get(key)
         if r is None:
@@ -557,12 +609,15 @@ class GamesPane(Pane):
         g = r.any
         lay = self.layout_
         rel = g.path.relative_to(lay.root) if lay is not None and g.path.is_relative_to(lay.root) else g.path
-        lines = [f"Game ID:   {g.game_id}",
-                 f"Console:   {'Wii' if g.is_wii else 'GameCube'}" + (f", disc {g.disc_number + 1}" if g.disc_number else ""),
-                 f"Region:    {g.region}",
-                 f"Size:      {human_size(g.size)} ({g.fmt}" + (f", {len(g.files)} parts" if len(g.files) > 1 else "") + ")",
-                 f"On drive:  {rel}",
-                 f"Channel:   {r.channel}" + (f" ({', '.join(p.name for p in r.channel_wads)})" if r.channel_wads else "")]
+        lines = [
+            f"Game ID:   {g.game_id}",
+            f"Console:   {'Wii' if g.is_wii else 'GameCube'}"
+            + (f", disc {g.disc_number + 1}" if g.disc_number else ""),
+            f"Region:    {g.region}",
+            f"Size:      {human_size(g.size)} ({g.fmt}" + (f", {len(g.files)} parts" if len(g.files) > 1 else "") + ")",
+            f"On drive:  {rel}",
+            f"Channel:   {r.channel}" + (f" ({', '.join(p.name for p in r.channel_wads)})" if r.channel_wads else ""),
+        ]
         if r.damaged:
             lines.append(f"Damaged:   {r.damaged}. Get a fresh copy if the game doesn't work.")
         if g.problem:
@@ -579,6 +634,7 @@ class GamesPane(Pane):
         pick = await self.details(r.title, "\n".join(lines), actions)
         if pick == "cheats":
             from .mods import choose_cheats
+
             await choose_cheats(self, g)
         elif pick == "saves":
             self.rapp.action_section("saves")
@@ -606,7 +662,9 @@ class GamesPane(Pane):
         ]
         if r.wad_game_id:
             lines.append(f"Game channel:  boots game {r.wad_game_id} from USB (that game isn't on the drive)")
-        lines.append(f"Contents:      {'all OK' if full.hashes_ok else 'damaged (contents ' + ', '.join(map(str, full.bad_contents)) + ')'}")
+        lines.append(
+            f"Contents:      {'all OK' if full.hashes_ok else 'damaged (contents ' + ', '.join(map(str, full.bad_contents)) + ')'}"
+        )
         if risks:
             lines.append("")
             lines += [f"{x.level.upper()}: {x.message}" for x in risks]

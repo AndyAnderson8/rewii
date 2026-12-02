@@ -1,4 +1,5 @@
 """Tests for rewii.core.riivolution."""
+
 from __future__ import annotations
 
 import json
@@ -60,10 +61,9 @@ def test_install_list_remove(tmp_path: Path) -> None:
     assert (drive / "MyMod" / "Course" / "beginner_course.szs").read_bytes() == b"course"
     assert (drive / "MyModExtra" / "menu.szs").is_file()
     assert not (drive / "README.txt").exists()
-    assert "source" not in R._load_record(drive)["MyMod"]      # no path from the computer on the drive
+    assert "source" not in R._load_record(drive)["MyMod"]  # no path from the computer on the drive
 
-    (drive / "riivolution" / "other.xml").write_text(
-        '<wiidisc version="1"><id game="SMN"/></wiidisc>')
+    (drive / "riivolution" / "other.xml").write_text('<wiidisc version="1"><id game="SMN"/></wiidisc>')
     mods = {m.name: m for m in R.list_installed_mods(drive)}
     assert mods["MyMod"].managed and mods["MyMod"].games == ["RMCE", "RMCP"]
     assert not mods["other"].managed and mods["other"].games == ["SMN"]
@@ -95,10 +95,11 @@ def test_install_from_folder_without_wrapper(tmp_path: Path) -> None:
     (src / "simple" / "files").mkdir(parents=True)
     (src / "simple.xml").write_text(
         '<wiidisc version="1" root="simple"><id game="SMN"/>'
-        '<patch id="p"><folder external="files" disc="/"/></patch></wiidisc>')
+        '<patch id="p"><folder external="files" disc="/"/></patch></wiidisc>'
+    )
     (src / "simple" / "files" / "a.arc").write_bytes(b"a")
     drive = tmp_path / "drive"
-    drive.mkdir(parents=True, exist_ok=True)   # the drive is plugged in
+    drive.mkdir(parents=True, exist_ok=True)  # the drive is plugged in
     res = R.install_mod(src, drive)
     assert (drive / "riivolution" / "simple.xml").is_file()
     assert (drive / "riivolution" / "simple" / "files" / "a.arc").is_file()
@@ -108,18 +109,29 @@ def test_install_from_folder_without_wrapper(tmp_path: Path) -> None:
 # --------------------------------------------------------------------------- regressions
 def test_remove_never_deletes_outside_the_drive(tmp_path: Path) -> None:
     import json
+
     victim = tmp_path / "home" / "important.txt"
     victim.parent.mkdir()
     victim.write_text("precious")
     drive = tmp_path / "drive"
-    drive.mkdir(parents=True, exist_ok=True)   # the drive is plugged in
+    drive.mkdir(parents=True, exist_ok=True)  # the drive is plugged in
     R.install_mod(make_mod_zip(tmp_path / "MyMod.zip"), drive)
     rec_p = drive / "rewii" / R.RECORD
     rec = json.loads(rec_p.read_text())
     (drive / "keep.txt").write_text("k")
-    rec["Cool Mod"] = {"xmls": [], "games": [], "paths": [
-        str(victim), "../home/important.txt", "riivolution/../../home/important.txt",
-        "C:/Windows/x", "keep.txt/../../home/important.txt", 5, None]}
+    rec["Cool Mod"] = {
+        "xmls": [],
+        "games": [],
+        "paths": [
+            str(victim),
+            "../home/important.txt",
+            "riivolution/../../home/important.txt",
+            "C:/Windows/x",
+            "keep.txt/../../home/important.txt",
+            5,
+            None,
+        ],
+    }
     rec["Broken"] = "not a dict"
     rec_p.write_text(json.dumps(rec))
     assert R.remove_mod(drive, "Cool Mod") == []
@@ -130,19 +142,20 @@ def test_remove_never_deletes_outside_the_drive(tmp_path: Path) -> None:
 
 def test_mod_cannot_plant_rewii_records_or_touch_protected_folders(tmp_path: Path) -> None:
     for n, top in enumerate(("rewii", "bootmii", "wad", "ReWii")):
-        mod = tmp_path / f"evil-{n}"                     # not named after `top`: macOS/Windows fold case
+        mod = tmp_path / f"evil-{n}"  # not named after `top`: macOS/Windows fold case
         (mod / "riivolution").mkdir(parents=True)
         (mod / top).mkdir()
         (mod / "riivolution" / "evil.xml").write_text(
             f'<wiidisc version="1"><id game="RMC"/><patch id="p">'
-            f'<file disc="/a" external="/{top}/x.bin"/></patch></wiidisc>')
+            f'<file disc="/a" external="/{top}/x.bin"/></patch></wiidisc>'
+        )
         (mod / top / "x.bin").write_text("x")
         (mod / top / "riivolution.json").write_text('{"Cool Mod": {"paths": ["/etc/passwd"]}}')
         drive = tmp_path / f"drive-{n}"
         drive.mkdir()
         with pytest.raises(R.ModError, match="doesn't allow"):
             R.install_mod(mod, drive)
-        assert not any(drive.iterdir())                 # nothing written at all
+        assert not any(drive.iterdir())  # nothing written at all
 
 
 def test_zip_with_drive_letter_component_is_refused(tmp_path: Path) -> None:
@@ -171,7 +184,8 @@ def _folder_mod(root: Path, files: dict[str, bytes], xml_name: str = "up.xml") -
     """A mod folder ``root`` whose XML refers to the folder /upd."""
     (root / "riivolution").mkdir(parents=True, exist_ok=True)
     (root / "riivolution" / xml_name).write_text(
-        '<wiidisc version="1"><id game="RMC"/><patch id="p"><folder external="/upd" disc="/"/></patch></wiidisc>')
+        '<wiidisc version="1"><id game="RMC"/><patch id="p"><folder external="/upd" disc="/"/></patch></wiidisc>'
+    )
     for rel, data in files.items():
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         (root / rel).write_bytes(data)
@@ -207,8 +221,8 @@ def test_whole_folder_copy_cannot_reach_protected_folders(tmp_path: Path) -> Non
     src = tmp_path / "Sneaky"
     (src / "riivolution").mkdir(parents=True)
     (src / "riivolution" / "s.xml").write_text(
-        '<wiidisc version="1"><id game="RMC"/><patch id="p"><folder external="/private/x" disc="/"/>'
-        '</patch></wiidisc>')
+        '<wiidisc version="1"><id game="RMC"/><patch id="p"><folder external="/private/x" disc="/"/></patch></wiidisc>'
+    )
     for rel in ("private/x/ok.bin", "private/wii/title/RMCE/data.bin"):
         (src / rel).parent.mkdir(parents=True)
         (src / rel).write_bytes(b"d")
@@ -222,7 +236,8 @@ def test_whole_folder_copy_cannot_reach_protected_folders(tmp_path: Path) -> Non
 def test_many_wildcards_and_choices_stay_fast(tmp_path: Path) -> None:
     """Unknown ``{$names}`` in a row, and more choices than can be listed, must not hang."""
     import time
-    params = "".join(f'<param name="p{i}" value="v{j}"/>' for i in range(4) for j in range(8))   # 8**4 spellings
+
+    params = "".join(f'<param name="p{i}" value="v{j}"/>' for i in range(4) for j in range(8))  # 8**4 spellings
     xml = f"""<wiidisc version="1"><id game="RMC"/><options><section name="s"><option name="o">
       <choice name="c"><patch id="p">{params}</patch></choice></option></section></options>
       <patch id="p"><file external="/big/{{$p0}}{{$p1}}{{$p2}}{{$p3}}" disc="/a"/>
@@ -252,6 +267,7 @@ def test_cancelled_install_leaves_nothing(tmp_path: Path) -> None:
         seen.append(ev.message)
         if ev.message.startswith("Copying"):
             token.cancel()
+
     with pytest.raises(Cancelled):
         R.install_mod(make_mod_zip(tmp_path / "m.zip"), drive, progress=progress, cancel=token)
     assert any(m.startswith("Extracting") for m in seen)
@@ -279,6 +295,7 @@ def test_failed_copy_is_rolled_back(tmp_path: Path, monkeypatch) -> None:
         if len(n) == 3:
             raise OSError(28, "No space left on device")
         real(src, dst, *a, **kw)
+
     monkeypatch.setattr(R, "copy_atomic", flaky)
     with pytest.raises(OSError):
         R.install_mod(make_mod_zip(tmp_path / "m.zip"), drive)
@@ -290,14 +307,14 @@ def test_case_insensitive_sources_and_odd_xml(tmp_path: Path) -> None:
     src = tmp_path / "CaseMod"
     (src / "Riivolution").mkdir(parents=True)
     (src / "Riivolution" / "c.xml").write_text(XML)
-    (src / "mymod" / "course").mkdir(parents=True)          # XML says /MyMod/Course
+    (src / "mymod" / "course").mkdir(parents=True)  # XML says /MyMod/Course
     (src / "mymod" / "course" / "a.szs").write_bytes(b"a")
     (src / "MYMODEXTRA").mkdir()
     (src / "MYMODEXTRA" / "MENU.SZS").write_bytes(b"m")
-    (src / "mymod" / "p").mkdir()                             # XML says /MyMod/{$__region}/x.szs
+    (src / "mymod" / "p").mkdir()  # XML says /MyMod/{$__region}/x.szs
     (src / "mymod" / "p" / "x.szs").write_bytes(b"x")
     drive = tmp_path / "drive"
-    drive.mkdir(parents=True, exist_ok=True)   # the drive is plugged in
+    drive.mkdir(parents=True, exist_ok=True)  # the drive is plugged in
     res = R.install_mod(src, drive)
     assert not any("aren't in the mod" in w for w in res.warnings)
     assert (drive / "MyMod" / "course" / "a.szs").read_bytes() == b"a"
@@ -320,9 +337,11 @@ def test_two_different_mods_in_same_named_zips_keep_separate(tmp_path: Path) -> 
         z = tmp_path / folder / "riivolution.zip"
         z.parent.mkdir()
         with zipfile.ZipFile(z, "w") as zf:
-            zf.writestr(f"riivolution/{xml_name}",
-                        f'<wiidisc version="1"><id game="RMC"/><patch id="p"><file disc="/a" '
-                        f'external="/{folder}/x.bin"/></patch></wiidisc>')
+            zf.writestr(
+                f"riivolution/{xml_name}",
+                f'<wiidisc version="1"><id game="RMC"/><patch id="p"><file disc="/a" '
+                f'external="/{folder}/x.bin"/></patch></wiidisc>',
+            )
             zf.writestr(f"{folder}/x.bin", folder)
         return z
 
@@ -354,23 +373,37 @@ def test_param_paths_are_expanded_per_target_game(tmp_path: Path) -> None:
     </wiidisc>"""
     x = R.parse_xml(xml)
     assert x.externals == []
-    assert x.param_externals == [["/Newer/OthersE", "/Newer/OthersP"],
-                                 ["/Newer/SMNE.bin", "/Newer/SMNP.bin"],
-                                 ["/Newer/Lang/EN", "/Newer/Lang/FR"],
-                                 ["/Newer/nand/{$__ngid}.dat"]]
+    assert x.param_externals == [
+        ["/Newer/OthersE", "/Newer/OthersP"],
+        ["/Newer/SMNE.bin", "/Newer/SMNP.bin"],
+        ["/Newer/Lang/EN", "/Newer/Lang/FR"],
+        ["/Newer/nand/{$__ngid}.dat"],
+    ]
     src = tmp_path / "Newer"
     (src / "riivolution").mkdir(parents=True)
     (src / "riivolution" / "newer.xml").write_text(xml)
-    for rel in ("Newer/OthersE/a.arc", "Newer/OthersP/a.arc", "Newer/SMNE.bin",
-                "Newer/lang/EN/t.bmg", "Newer/lang/FR/t.bmg", "Newer/nand/12345678.dat"):
+    for rel in (
+        "Newer/OthersE/a.arc",
+        "Newer/OthersP/a.arc",
+        "Newer/SMNE.bin",
+        "Newer/lang/EN/t.bmg",
+        "Newer/lang/FR/t.bmg",
+        "Newer/nand/12345678.dat",
+    ):
         (src / rel).parent.mkdir(parents=True, exist_ok=True)
         (src / rel).write_bytes(rel.encode())
     drive = tmp_path / "drive"
     drive.mkdir()
     res = R.install_mod(src, drive)
     assert not any("aren't in the mod" in w for w in res.warnings), res.warnings
-    for rel in ("Newer/OthersE/a.arc", "Newer/OthersP/a.arc", "Newer/SMNE.bin",
-                "Newer/lang/EN/t.bmg", "Newer/lang/FR/t.bmg", "Newer/nand/12345678.dat"):
+    for rel in (
+        "Newer/OthersE/a.arc",
+        "Newer/OthersP/a.arc",
+        "Newer/SMNE.bin",
+        "Newer/lang/EN/t.bmg",
+        "Newer/lang/FR/t.bmg",
+        "Newer/nand/12345678.dat",
+    ):
         assert (drive / rel).read_bytes() == rel.encode()
 
 
@@ -390,7 +423,8 @@ def test_param_paths_only_copy_what_the_game_can_reach(tmp_path: Path) -> None:
     res = R.install_mod(src, drive)
     assert (drive / "pack" / "E" / "x").read_bytes() == b"x"
     assert [w for w in res.warnings if "aren't in the mod" in w] == [
-        "1 file(s) the XML refers to aren't in the mod, e.g. /pack/RMC.szs"]
+        "1 file(s) the XML refers to aren't in the mod, e.g. /pack/RMC.szs"
+    ]
 
 
 def test_param_path_cannot_escape_into_protected_folders(tmp_path: Path) -> None:
@@ -415,8 +449,14 @@ def test_a_record_never_removes_games_or_saves(tmp_path: Path) -> None:
     drive = tmp_path / "drive"
     drive.mkdir()
     R.install_mod(make_mod_zip(tmp_path / "MyMod.zip"), drive)
-    keep = ["wbfs/Mario Kart [RMCE01]/RMCE01.wbfs", "games/Melee [GALE01]/game.iso",
-            "private/wii/title/RMCE/data.bin", "saves/card.raw", "savegames/x/data.bin", "rewii/history.log"]
+    keep = [
+        "wbfs/Mario Kart [RMCE01]/RMCE01.wbfs",
+        "games/Melee [GALE01]/game.iso",
+        "private/wii/title/RMCE/data.bin",
+        "saves/card.raw",
+        "savegames/x/data.bin",
+        "rewii/history.log",
+    ]
     for rel in keep:
         (drive / rel).parent.mkdir(parents=True, exist_ok=True)
         (drive / rel).write_bytes(b"keep")
@@ -426,4 +466,4 @@ def test_a_record_never_removes_games_or_saves(tmp_path: Path) -> None:
     rec_p.write_text(json.dumps(rec))
     R.remove_mod(drive, "MyMod")
     assert all((drive / rel).read_bytes() == b"keep" for rel in keep)
-    assert not (drive / "MyMod" / "Course" / "beginner_course.szs").exists()   # the mod's own files go
+    assert not (drive / "MyMod" / "Course" / "beginner_course.szs").exists()  # the mod's own files go

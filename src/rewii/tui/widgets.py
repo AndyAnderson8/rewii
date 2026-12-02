@@ -1,5 +1,6 @@
 """Reusable dialogs and widgets: confirm, either/or choice, pick-one options, checklist, message, the job
 bar (progress with cancel), the file/folder picker, the cheat picker, and the tickable table the lists share."""
+
 from __future__ import annotations
 
 import asyncio
@@ -23,8 +24,7 @@ from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.content import Content
 from textual.message import Message as TMessage
 from textual.screen import ModalScreen
-from textual.widgets import (Button, DataTable, Input, Label, ProgressBar,
-                             Static)
+from textual.widgets import Button, DataTable, Input, Label, ProgressBar, Static
 
 from ..core.fileops import user_path
 from ..core.drives import human_size  # noqa: F401 - the one human_size; panes import it from here
@@ -95,13 +95,13 @@ class MarkTable(DataTable):
         self.open_on_click = open_on_click
         self.marked: set[str] = set()
         self._mark_col: Any = None
-        self.boxless: set[str] = set()      # rows without a checkbox (e.g. folders in a picker)
-        self._sort: tuple[Any, bool] | None = None   # (column key, descending) - header clicks
+        self.boxless: set[str] = set()  # rows without a checkbox (e.g. folders in a picker)
+        self._sort: tuple[Any, bool] | None = None  # (column key, descending) - header clicks
         self._labels: dict[Any, str] = {}
         self._col_index: dict[Any, int] = {}
         self._rows: list[tuple[str, list[Any]]] = []
         self._groups: dict[str, str] = {}
-        self._members: dict[str, list[str]] = {}     # heading key -> the row keys under it
+        self._members: dict[str, list[str]] = {}  # heading key -> the row keys under it
 
     def set_columns(self, *labels: str, checkboxes: bool = True, sort: int | None = None) -> None:
         """The columns (after the checkbox one, unless ``checkboxes`` is False). ``sort`` is
@@ -128,8 +128,12 @@ class MarkTable(DataTable):
     def current_key(self) -> Optional[str]:
         return cursor_key(self)
 
-    def fill(self, rows: Iterable[tuple[str, Sequence[Any]]], boxless: Iterable[str] = (),
-             groups: Optional[dict[str, str]] = None) -> None:
+    def fill(
+        self,
+        rows: Iterable[tuple[str, Sequence[Any]]],
+        boxless: Iterable[str] = (),
+        groups: Optional[dict[str, str]] = None,
+    ) -> None:
         """Replace the rows with ``(key, cells)`` pairs, keeping the highlight on the
         same row where possible. Ticks on rows that are no longer shown are dropped.
         Rows in ``boxless`` get no checkbox and can't be ticked.
@@ -139,7 +143,7 @@ class MarkTable(DataTable):
         self._rows = []
         seen: set[str] = set()
         for key, cells in rows:
-            if key not in seen:               # never crash on a repeated key
+            if key not in seen:  # never crash on a repeated key
                 seen.add(key)
                 self._rows.append((key, list(cells)))
         self._groups = dict(groups or {})
@@ -176,7 +180,7 @@ class MarkTable(DataTable):
         if not self._groups:
             return rows
         order: list[str] = []
-        for key, _cells in self._rows:            # groups in the order they were given
+        for key, _cells in self._rows:  # groups in the order they were given
             g = self._groups.get(key, "")
             if g not in order:
                 order.append(g)
@@ -186,7 +190,7 @@ class MarkTable(DataTable):
             members = [r for r in rows if self._groups.get(r[0], "") == g]
             if g:
                 key = f"{self.GROUP_PREFIX}{n}"
-                if out:                            # a blank row between groups
+                if out:  # a blank row between groups
                     out.append((f"{self.GAP_PREFIX}{n}", [""] * width))
                 self._members[key] = [k for k, _cells in members]
                 out.append((key, [heading_text(g, len(members))] + [""] * (width - 1)))
@@ -208,14 +212,21 @@ class MarkTable(DataTable):
             if self._mark_col is None:
                 self.add_row(*cells, key=key)
             else:
-                box = (self._group_box(key) if heading else "" if key in self.boxless or self.is_gap(key)
-                       else CHECKED if key in self.marked else UNCHECKED)
+                box = (
+                    self._group_box(key)
+                    if heading
+                    else ""
+                    if key in self.boxless or self.is_gap(key)
+                    else CHECKED
+                    if key in self.marked
+                    else UNCHECKED
+                )
                 self.add_row(Text(box), *cells, key=key)
         shown = self.row_keys()
         if shown:
             row = shown.index(keep) if keep in shown else min(keep_row, len(shown) - 1)
             self.move_cursor(row=row)
-            self._off_heading(1)                  # land on an item, not on a heading or gap
+            self._off_heading(1)  # land on an item, not on a heading or gap
         self._marks_changed()
 
     def selected_keys(self) -> list[str]:
@@ -265,8 +276,9 @@ class MarkTable(DataTable):
             self.update_cell(key, self._mark_col, Text(CHECKED if key in self.marked else UNCHECKED))
         self._marks_changed()
 
-    def _render_line_in_row(self, row_key: Any, line_no: int, base_style: Style,
-                            cursor_location: Any, hover_location: Any) -> Any:
+    def _render_line_in_row(
+        self, row_key: Any, line_no: int, base_style: Style, cursor_location: Any, hover_location: Any
+    ) -> Any:
         """A gap between groups is drawn plain: no stripe, no hover or cursor highlight."""
         if not self.is_gap(row_key.value):
             return super()._render_line_in_row(row_key, line_no, base_style, cursor_location, hover_location)
@@ -305,7 +317,7 @@ class MarkTable(DataTable):
 
     def action_scroll_top(self) -> None:
         super().action_scroll_top()
-        self._off_heading(1)                       # the first item, not the first heading
+        self._off_heading(1)  # the first item, not the first heading
 
     def action_scroll_bottom(self) -> None:
         super().action_scroll_bottom()
@@ -363,24 +375,25 @@ class MarkTable(DataTable):
         meta = event.style.meta
         if self._mark_col is not None and meta.get("column") == 0 and not meta.get("out_of_bounds"):
             event.stop()
-            event.prevent_default()           # the stock handler would also run and select the row
+            event.prevent_default()  # the stock handler would also run and select the row
             row = meta.get("row")
-            if row == -1:                       # the header's checkbox
+            if row == -1:  # the header's checkbox
                 self.toggle_all()
             elif isinstance(row, int) and 0 <= row < self.row_count:
                 key = self.row_keys()[row]
                 if self.is_gap(key):
                     return
                 if self.is_heading(key):
-                    self.toggle(key)                # ticks the group; the cursor stays where it is
+                    self.toggle(key)  # ticks the group; the cursor stays where it is
                 else:
                     self.move_cursor(row=row)
                     self.toggle(key)
             return
         row = meta.get("row")
-        if meta.get("gap") or (isinstance(row, int) and 0 <= row < self.row_count
-                               and self._not_item(self.row_keys()[row])):
-            event.stop()                            # a heading's name or a gap: nothing to open
+        if meta.get("gap") or (
+            isinstance(row, int) and 0 <= row < self.row_count and self._not_item(self.row_keys()[row])
+        ):
+            event.stop()  # a heading's name or a gap: nothing to open
             event.prevent_default()
             return
         if self.cursor_type == "row" and isinstance(row, int) and 0 <= row < self.row_count:
@@ -389,9 +402,12 @@ class MarkTable(DataTable):
             event.stop()
             event.prevent_default()
             self.move_cursor(row=row)
-            if self.open_on_click or event.chain >= 2:          # a double-click opens it
-                self.post_message(DataTable.RowSelected(
-                    self, self.cursor_row, self.coordinate_to_cell_key(self.cursor_coordinate).row_key))
+            if self.open_on_click or event.chain >= 2:  # a double-click opens it
+                self.post_message(
+                    DataTable.RowSelected(
+                        self, self.cursor_row, self.coordinate_to_cell_key(self.cursor_coordinate).row_key
+                    )
+                )
             return
         # anything else (a header click): the table's own click handler runs next by itself -
         # calling it here as well handled every header click twice (sorting flipped back)
@@ -432,8 +448,15 @@ class Confirm(Dialog[bool]):
     Confirm Button { margin-left: 1; }
     """
 
-    def __init__(self, title: str, body: str, yes: str = "Continue", no: str = "Cancel",
-                 danger: bool = False, type_to_confirm: str | None = None) -> None:
+    def __init__(
+        self,
+        title: str,
+        body: str,
+        yes: str = "Continue",
+        no: str = "Cancel",
+        danger: bool = False,
+        type_to_confirm: str | None = None,
+    ) -> None:
         super().__init__(classes="danger" if danger else "")
         self.t, self.body, self.yes, self.no = title, body, yes, no
         self.danger = danger
@@ -450,8 +473,7 @@ class Confirm(Dialog[bool]):
                 yield Input(id="ttc")
             with Horizontal():
                 yield Button(self.no, id="no")
-                yield Button(self.yes, id="yes", variant="error" if self.danger else "primary",
-                             disabled=bool(self.ttc))
+                yield Button(self.yes, id="yes", variant="error" if self.danger else "primary", disabled=bool(self.ttc))
 
     @on(Input.Changed, "#ttc")
     def _typed(self, ev: Input.Changed) -> None:
@@ -505,8 +527,7 @@ class Options(Dialog[str]):
     Options Horizontal { height: auto; align-horizontal: right; }
     """
 
-    def __init__(self, title: str, body: str, options: Sequence[tuple[str, str, str]],
-                 cancel: str = "Cancel") -> None:
+    def __init__(self, title: str, body: str, options: Sequence[tuple[str, str, str]], cancel: str = "Cancel") -> None:
         """``options``: ``(key, button text, one-line explanation)`` each."""
         super().__init__()
         self.t, self.body, self.options, self.cancel = title, body, list(options), cancel
@@ -563,8 +584,9 @@ class Details(Dialog[str]):
     Details Horizontal Button { margin-left: 1; }
     """
 
-    def __init__(self, title: str, body: str, actions: Sequence[tuple[str, str, str]] = (),
-                 error: bool = False) -> None:
+    def __init__(
+        self, title: str, body: str, actions: Sequence[tuple[str, str, str]] = (), error: bool = False
+    ) -> None:
         """``actions``: ``(key, button text, tooltip)`` each."""
         super().__init__(classes="error" if error else "")
         self.t, self.body, self.actions = title, body, list(actions)
@@ -603,9 +625,16 @@ class Checklist(Dialog[list[str]]):
     Checklist Horizontal Button { margin-left: 1; }
     """
 
-    def __init__(self, title: str, body: str, items: Sequence[tuple[str, Any, str, bool]],
-                 yes: str = "Continue", columns: Sequence[str] = ("Item",), legend: Any = None,
-                 groups: Optional[dict[str, str]] = None) -> None:
+    def __init__(
+        self,
+        title: str,
+        body: str,
+        items: Sequence[tuple[str, Any, str, bool]],
+        yes: str = "Continue",
+        columns: Sequence[str] = ("Item",),
+        legend: Any = None,
+        groups: Optional[dict[str, str]] = None,
+    ) -> None:
         """``items``: ``(key, label or list of cells, explanation, ticked at the start)`` each."""
         super().__init__()
         self.t, self.body, self.items, self.yes = title, body, list(items), yes
@@ -629,8 +658,10 @@ class Checklist(Dialog[list[str]]):
     def on_mount(self) -> None:
         t = self.query_one("#list", MarkTable)
         t.set_columns(*self.columns)
-        t.fill([(k, list(label) if isinstance(label, (list, tuple)) else [label])
-                for k, label, _w, _on in self.items], groups=self.groups)
+        t.fill(
+            [(k, list(label) if isinstance(label, (list, tuple)) else [label]) for k, label, _w, _on in self.items],
+            groups=self.groups,
+        )
         t.set_marks([k for k, _label, _w, on_ in self.items if on_])
         t.focus()
 
@@ -716,8 +747,9 @@ class JobBar(Horizontal):
         yield ProgressBar(id="jbar", show_eta=True)
         yield Button("Cancel", id="jcancel")
 
-    def run(self, title: str, fn: Callable[[Callable[[ProgressEvent], None], CancelToken], Any],
-            cancellable: bool = True) -> "asyncio.Future[Any]":
+    def run(
+        self, title: str, fn: Callable[[Callable[[ProgressEvent], None], CancelToken], Any], cancellable: bool = True
+    ) -> "asyncio.Future[Any]":
         loop = asyncio.get_running_loop()
         fut: asyncio.Future[Any] = loop.create_future()
         self._future, self.title_text, self.token = fut, title, CancelToken()
@@ -765,7 +797,7 @@ class JobBar(Horizontal):
     def _progress(self, ev: ProgressEvent) -> None:
         try:
             self.app.call_from_thread(self._update, ev)
-        except RuntimeError:       # the app is closing; let the worker finish quietly
+        except RuntimeError:  # the app is closing; let the worker finish quietly
             pass
 
     def _update(self, ev: ProgressEvent) -> None:
@@ -851,9 +883,16 @@ class PickPath(Dialog[list[Path]]):
 
     BINDINGS = [("escape", "cancel", "Cancel"), ("backspace", "up", "Up")]
 
-    def __init__(self, title: str, start: Path | None = None, exts: set[str] | None = None,
-                 folder: bool = False, multiple: bool = False, either: bool = False,
-                 any_path: bool = False) -> None:
+    def __init__(
+        self,
+        title: str,
+        start: Path | None = None,
+        exts: set[str] | None = None,
+        folder: bool = False,
+        multiple: bool = False,
+        either: bool = False,
+        any_path: bool = False,
+    ) -> None:
         super().__init__()
         self.t = title
         try:
@@ -926,6 +965,7 @@ class PickPath(Dialog[list[Path]]):
             except OSError:
                 continue
         import datetime as _dt
+
         rows: list[tuple[str, list[Any]]] = []
         self._entries = {}
         for p in dirs:
@@ -942,7 +982,7 @@ class PickPath(Dialog[list[Path]]):
                 size, when = "?", ""
             rows.append((key, [p.name, size, when]))
         t = self.query_one("#list", MarkTable)
-        t.marked.clear()       # another folder: a file of the same name there is a different file
+        t.marked.clear()  # another folder: a file of the same name there is a different file
         t.fill(rows, boxless=[k for k in self._entries if k.startswith("d:")])
         if t.row_count:
             t.move_cursor(row=0)
@@ -970,7 +1010,7 @@ class PickPath(Dialog[list[Path]]):
             self.dismiss([p])
 
     def action_up(self) -> None:
-        if self.focused is not self.query_one("#path", Input):      # there, Backspace edits the path
+        if self.focused is not self.query_one("#path", Input):  # there, Backspace edits the path
             self._up()
 
     @on(Button.Pressed, "#up")
@@ -1054,24 +1094,27 @@ class CheatPicker(Dialog[tuple[list[int], dict[int, dict[str, str]]]]):
     CheatPicker #btns Button { margin-left: 1; }
     """
 
-    def __init__(self, title: str, cheats: list, preselected: list[int],
-                 values: dict[int, dict[str, str]] | None = None) -> None:
+    def __init__(
+        self, title: str, cheats: list, preselected: list[int], values: dict[int, dict[str, str]] | None = None
+    ) -> None:
         super().__init__()
         self.t = title
         self.cheats = cheats
         self.pre = set(preselected) | set(values or {})
-        self._typed: dict[tuple[int, str], str] = {       # (cheat index, placeholder) -> text
-            (i, letter): v for i, vals in (values or {}).items() for letter, v in vals.items()}
+        self._typed: dict[tuple[int, str], str] = {  # (cheat index, placeholder) -> text
+            (i, letter): v for i, vals in (values or {}).items() for letter, v in vals.items()
+        }
         self._shown: list[tuple[int, str]] = []
 
     @staticmethod
     def _vid(i: int, letter: str) -> str:
-        return f"v{i}_{ord(letter[:1] or '?')}"       # placeholders can be any character
+        return f"v{i}_{ord(letter[:1] or '?')}"  # placeholders can be any character
 
     def compose(self) -> ComposeResult:
         with Vertical():
-            yield Label(title(f"Cheats: {self.t}",
-                              f"Check the cheats you want. Cheats marked {glyphs.EDIT} need a value."))
+            yield Label(
+                title(f"Cheats: {self.t}", f"Check the cheats you want. Cheats marked {glyphs.EDIT} need a value.")
+            )
             yield MarkTable(id="list")
             yield Static("", id="info", markup=False)
             yield VerticalScroll(id="vals")
@@ -1123,8 +1166,15 @@ class CheatPicker(Dialog[tuple[list[int], dict[int, dict[str, str]]]]):
             c = self.cheats[i]
             width = c.placeholders[letter]
             widgets.append(Label(f"{c.name}: value for {letter} ({width} hex digits)", markup=False))
-            widgets.append(Input(self._typed.get((i, letter), ""), placeholder="0" * width,
-                                 id=self._vid(i, letter), restrict=r"[0-9a-fA-F]*", max_length=width))
+            widgets.append(
+                Input(
+                    self._typed.get((i, letter), ""),
+                    placeholder="0" * width,
+                    id=self._vid(i, letter),
+                    restrict=r"[0-9a-fA-F]*",
+                    max_length=width,
+                )
+            )
         if widgets:
             await box.mount(*widgets)
         self._shown = want
@@ -1160,6 +1210,7 @@ class HowTo(Button):
 
     def __init__(self, guide_id: str, **kw: Any) -> None:
         from ..core import guides as GD
+
         super().__init__("How do I…?", id="howto", **kw)
         self.guide_id = guide_id
         self.tooltip = f"Opens the guide “{GD.get(guide_id).title}”"

@@ -3,6 +3,7 @@
 Paths follow what USB Loader GX, WiiFlow Lite, Nintendont, YAWMME and
 SaveGame Manager GX expect, per wii.hacks.guide.
 """
+
 from __future__ import annotations
 
 import json
@@ -45,20 +46,35 @@ def id_from_folder(name: str) -> str | None:
 # Top-level folder names on the drive. Code outside this module uses the DriveLayout
 # properties (or these names, for paths inside archives) - never its own string literals.
 APPS_DIR = "apps"
-WBFS_DIR = "wbfs"                 # Wii games
-GC_GAMES_DIR = "games"            # GameCube games (Nintendont)
+WBFS_DIR = "wbfs"  # Wii games
+GC_GAMES_DIR = "games"  # GameCube games (Nintendont)
 WAD_DIR = "wad"
-REWII_DIR = "rewii"               # ReWii's own records
-HISTORY_NAME = "history.log"      # in REWII_DIR: what ReWii changed on the drive, one line each
+REWII_DIR = "rewii"  # ReWii's own records
+HISTORY_NAME = "history.log"  # in REWII_DIR: what ReWii changed on the drive, one line each
 HISTORY_MAX_BYTES = 256 * 1024
 BOOTMII_DIR = "bootmii"
 RIIVOLUTION_DIR = "riivolution"
 #: The folders that hold games (what "back up without games" leaves out).
 GAME_DIR_NAMES = (WBFS_DIR, GC_GAMES_DIR)
 #: Every top-level folder ReWii (or the apps it sets up) writes to.
-MANAGED_TOPS = frozenset({APPS_DIR, WBFS_DIR, GC_GAMES_DIR, WAD_DIR, "txtcodes", "codes", "savegames",
-                          "saves", "private", RIIVOLUTION_DIR, REWII_DIR, BOOTMII_DIR, "controllers",
-                          "wiiflow"})
+MANAGED_TOPS = frozenset(
+    {
+        APPS_DIR,
+        WBFS_DIR,
+        GC_GAMES_DIR,
+        WAD_DIR,
+        "txtcodes",
+        "codes",
+        "savegames",
+        "saves",
+        "private",
+        RIIVOLUTION_DIR,
+        REWII_DIR,
+        BOOTMII_DIR,
+        "controllers",
+        "wiiflow",
+    }
+)
 
 
 @dataclass
@@ -143,21 +159,20 @@ class DriveLayout:
         return self.wiiflow.is_dir()
 
     @property
-    def wiiflow_codes(self) -> Path:          # cheat lists (<ID>.txt)
+    def wiiflow_codes(self) -> Path:  # cheat lists (<ID>.txt)
         return self.wiiflow / "codes"
 
     @property
-    def wiiflow_gct(self) -> Path:            # compiled cheats (<ID>.gct)
+    def wiiflow_gct(self) -> Path:  # compiled cheats (<ID>.gct)
         return self.wiiflow_codes / "gct"
 
     @property
-    def wiiflow_covers(self) -> Path:         # flat front covers
+    def wiiflow_covers(self) -> Path:  # flat front covers
         return self.wiiflow / "covers"
 
     @property
-    def wiiflow_boxcovers(self) -> Path:      # full covers
+    def wiiflow_boxcovers(self) -> Path:  # full covers
         return self.wiiflow / "boxcovers"
-
 
     # cheats
     @property
@@ -170,7 +185,7 @@ class DriveLayout:
 
     # saves
     @property
-    def savegames(self) -> Path:      # SaveGame Manager GX
+    def savegames(self) -> Path:  # SaveGame Manager GX
         return self.root / "savegames"
 
     @property
@@ -178,7 +193,7 @@ class DriveLayout:
         return self.root / "saves"
 
     @property
-    def gcmm_backups(self) -> Path:   # GCMM
+    def gcmm_backups(self) -> Path:  # GCMM
         return self.root / "MCBACKUP"
 
     @property
@@ -187,7 +202,7 @@ class DriveLayout:
 
     # system
     @property
-    def wad(self) -> Path:            # YAWMME opens this folder automatically
+    def wad(self) -> Path:  # YAWMME opens this folder automatically
         return self.root / WAD_DIR
 
     @property
@@ -234,6 +249,7 @@ class DriveLayout:
         on the drive needs explaining; kept to about 256 KB. Never raises - a history that
         can't be written must not fail the change it describes."""
         from .. import __version__
+
         line = f"{time.strftime('%Y-%m-%d %H:%M:%S')}  ReWii {__version__}  {' '.join(what.split())}\n"
         try:
             if not self.connected():
@@ -242,9 +258,11 @@ class DriveLayout:
             with open(self.history, "a", encoding="utf-8") as f:
                 f.write(line)
             if self.history.stat().st_size > HISTORY_MAX_BYTES:
-                keep = self.history.read_bytes()[-HISTORY_MAX_BYTES // 2:]
-                write_atomic(self.history, keep[keep.find(b"\n") + 1:])
-            self.write_manifest({"last_used_with": f"ReWii {__version__}", "last_used": time.strftime("%Y-%m-%d %H:%M")})
+                keep = self.history.read_bytes()[-HISTORY_MAX_BYTES // 2 :]
+                write_atomic(self.history, keep[keep.find(b"\n") + 1 :])
+            self.write_manifest(
+                {"last_used_with": f"ReWii {__version__}", "last_used": time.strftime("%Y-%m-%d %H:%M")}
+            )
         except OSError:
             pass
 
@@ -257,6 +275,5 @@ class DriveLayout:
 
     def ensure_dirs(self) -> None:
         self.require_root()
-        for p in (self.apps, self.wbfs, self.gc_games, self.wad, self.txtcodes,
-                  self.savegames, self.rewii):
+        for p in (self.apps, self.wbfs, self.gc_games, self.wad, self.txtcodes, self.savegames, self.rewii):
             p.mkdir(parents=True, exist_ok=True)

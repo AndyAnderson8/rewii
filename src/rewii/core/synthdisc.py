@@ -6,6 +6,7 @@ title key, H0 hashes per cluster) containing boot.bin, bi2, an apploader, a DOL,
 an FST and files, so the decryption, scrubbing, WBFS and verify code paths run
 for real. Images are sparse (the logical Wii size is 4.7 GB).
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -13,10 +14,10 @@ import struct
 from pathlib import Path
 
 from .fileops import make_sparse, set_length
-from .disc import (GC_MAGIC, WII_MAGIC, WII_SECTOR, WII_SECTOR_DATA, aes_cbc_encrypt, common_key)
+from .disc import GC_MAGIC, WII_MAGIC, WII_SECTOR, WII_SECTOR_DATA, aes_cbc_encrypt, common_key
 
 PART_OFF = 0x50000
-DATA_REL = 0x20000            # data area offset inside the partition
+DATA_REL = 0x20000  # data area offset inside the partition
 
 
 def _header(game_id: str, title: str, wii: bool, disc: int = 0) -> bytearray:
@@ -28,7 +29,7 @@ def _header(game_id: str, title: str, wii: bool, disc: int = 0) -> bytearray:
     else:
         struct.pack_into(">I", h, 0x1C, GC_MAGIC)
     t = title.encode()[:0x3F]
-    h[0x20:0x20 + len(t)] = t
+    h[0x20 : 0x20 + len(t)] = t
     return h
 
 
@@ -36,7 +37,7 @@ def imet_banner() -> bytes:
     b = bytearray(0x600)
     b[0x40:0x44] = b"IMET"
     name = "Test Game".encode("utf-16-be")
-    b[0x5C:0x5C + len(name)] = name
+    b[0x5C : 0x5C + len(name)] = name
     return bytes(b)
 
 
@@ -48,9 +49,9 @@ def _build_fs(game_id: str, title: str, files: dict[str, bytes], shift: int) -> 
     struct.pack_into(">II", img, 0x2440 + 0x14, 0x100, 0)
     dol_off = 0x3000
     dol = bytearray(0x200)
-    struct.pack_into(">I", dol, 0, 0x100)          # text0 offset
+    struct.pack_into(">I", dol, 0, 0x100)  # text0 offset
     struct.pack_into(">I", dol, 0x48, 0x80003100)  # text0 addr
-    struct.pack_into(">I", dol, 0x90, 0x100)       # text0 size
+    struct.pack_into(">I", dol, 0x90, 0x100)  # text0 size
     names = list(files)
     strtab = b"".join(n.encode() + b"\0" for n in names)
     fst_off = 0x4000
@@ -68,25 +69,31 @@ def _build_fs(game_id: str, title: str, files: dict[str, bytes], shift: int) -> 
     struct.pack_into(">III", img, 0x420, dol_off >> shift, fst_off >> shift, (len(fst) + 3) >> shift)
     total = max(data_off, fst_off + len(fst))
     img += bytes(total - len(img))
-    img[dol_off:dol_off + len(dol)] = dol
-    img[fst_off:fst_off + len(fst)] = fst
+    img[dol_off : dol_off + len(dol)] = dol
+    img[fst_off : fst_off + len(fst)] = fst
     for o, b in blobs:
-        img[o:o + len(b)] = b
+        img[o : o + len(b)] = b
     return bytes(img)
 
 
-GAME_OFF_RETAIL = 0xF800000    # where retail discs put the game partition
+GAME_OFF_RETAIL = 0xF800000  # where retail discs put the game partition
 
 
-def make_wii_iso(path: Path, game_id: str = "RTST01", title: str = "TEST GAME",
-                 files: dict[str, bytes] | None = None, update_partition: bool = False,
-                 retail_layout: bool = False, logical_size: int | None = None) -> Path:
+def make_wii_iso(
+    path: Path,
+    game_id: str = "RTST01",
+    title: str = "TEST GAME",
+    files: dict[str, bytes] | None = None,
+    update_partition: bool = False,
+    retail_layout: bool = False,
+    logical_size: int | None = None,
+) -> Path:
     """``update_partition``: a tiny empty update partition after the game.
     ``logical_size``: how long the (sparse) file is. Default: just past the last
     partition (a trimmed image, a few MB) - pass ``WII_SL_SIZE`` for a full-size disc.
     ``retail_layout``: like a real disc - an update partition WITH files at 0x50000
     (the same 2 MiB WBFS block as the disc header) and the game at 0xF800000."""
-    files = files if files is not None else {"opening.bnr": imet_banner(), "data.bin": b"\x5A" * 70000}
+    files = files if files is not None else {"opening.bnr": imet_banner(), "data.bin": b"\x5a" * 70000}
     ck = common_key(0)
     title_key = bytes(range(16))
     tid = b"\x00\x01\x00\x00" + game_id[:4].encode()
@@ -100,7 +107,7 @@ def make_wii_iso(path: Path, game_id: str = "RTST01", title: str = "TEST GAME",
 
     game_fs, game_n = clusters(_build_fs(game_id, title, files, 2))
     if retail_layout:
-        upd_fs, upd_n = clusters(_build_fs("RUPD01", "UPDATE", {"sys.wad": b"\xA5" * (6 << 20)}, 2))
+        upd_fs, upd_n = clusters(_build_fs("RUPD01", "UPDATE", {"sys.wad": b"\xa5" * (6 << 20)}, 2))
         parts = [(PART_OFF, 1, upd_fs, upd_n), (GAME_OFF_RETAIL, 0, game_fs, game_n)]
     else:
         parts = [(PART_OFF, 0, game_fs, game_n)]
@@ -127,10 +134,10 @@ def make_wii_iso(path: Path, game_id: str = "RTST01", title: str = "TEST GAME",
             f.seek(off)
             f.write(hdr)
             for c in range(n):
-                chunk = fs[c * WII_SECTOR_DATA:(c + 1) * WII_SECTOR_DATA]
-                h0 = b"".join(hashlib.sha1(chunk[i * 0x400:(i + 1) * 0x400]).digest() for i in range(31))
+                chunk = fs[c * WII_SECTOR_DATA : (c + 1) * WII_SECTOR_DATA]
+                h0 = b"".join(hashlib.sha1(chunk[i * 0x400 : (i + 1) * 0x400]).digest() for i in range(31))
                 hashes = bytearray(0x400)
-                hashes[:len(h0)] = h0
+                hashes[: len(h0)] = h0
                 enc_h = aes_cbc_encrypt(title_key, bytes(16), bytes(hashes))
                 iv = enc_h[0x3D0:0x3E0]
                 enc_d = aes_cbc_encrypt(title_key, iv, chunk)
@@ -139,15 +146,16 @@ def make_wii_iso(path: Path, game_id: str = "RTST01", title: str = "TEST GAME",
     return Path(path)
 
 
-def make_gc_iso(path: Path, game_id: str = "GTST01", title: str = "GC TEST", disc: int = 0,
-                size: int = 0x200000) -> Path:
+def make_gc_iso(
+    path: Path, game_id: str = "GTST01", title: str = "GC TEST", disc: int = 0, size: int = 0x200000
+) -> Path:
     bnr = bytearray(0x1960)
     bnr[0:4] = b"BNR1"
-    for i in range(0x20, 0x1820, 2):                     # opaque red RGB5A3 pixels
-        bnr[i:i + 2] = b"\xfc\x00"
-    bnr[0x1820:0x1820 + 7] = b"GC TEST"
-    bnr[0x1840:0x1840 + 7] = b"TESTCO."
-    bnr[0x18E0:0x18E0 + 16] = b"A test GC game.\n"
+    for i in range(0x20, 0x1820, 2):  # opaque red RGB5A3 pixels
+        bnr[i : i + 2] = b"\xfc\x00"
+    bnr[0x1820 : 0x1820 + 7] = b"GC TEST"
+    bnr[0x1840 : 0x1840 + 7] = b"TESTCO."
+    bnr[0x18E0 : 0x18E0 + 16] = b"A test GC game.\n"
     fs = bytearray(_build_fs(game_id, title, {"opening.bnr": bytes(bnr)}, 0))
     fs[0:0x400] = _header(game_id, title, False, disc)[:0x400]
     with open(path, "wb") as f:

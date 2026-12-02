@@ -20,6 +20,7 @@ txtcodes format (as parsed by USB Loader GX's ``GCTCheats::openTxtfile``)::
     Optional comment lines
                                 <- blank line ends the cheat
 """
+
 from __future__ import annotations
 
 import re
@@ -114,8 +115,7 @@ class Cheat:
 
     def to_bytes(self, values: Optional[Mapping[str, str | int]] = None) -> bytes:
         """Big-endian code bytes as they appear inside a ``.gct``."""
-        return b"".join(struct.pack(">II", int(a, 16), int(b, 16))
-                        for a, b in self.filled(values))
+        return b"".join(struct.pack(">II", int(a, 16), int(b, 16)) for a, b in self.filled(values))
 
 
 @dataclass
@@ -211,8 +211,9 @@ def download_txtcodes(game_id: str) -> Optional[bytes]:
     return None
 
 
-def fetch_cheats(layout: DriveLayout, game_id: str, *, wiiflow: Optional[bool] = None,
-                 refresh: bool = False) -> Optional[CheatFile]:
+def fetch_cheats(
+    layout: DriveLayout, game_id: str, *, wiiflow: Optional[bool] = None, refresh: bool = False
+) -> Optional[CheatFile]:
     """Make sure ``txtcodes/<ID>.txt`` exists on the drive and return it parsed.
 
     Uses the drive copy (then the local cache) unless ``refresh``. Returns None if no
@@ -259,6 +260,7 @@ def fetch_cheats(layout: DriveLayout, game_id: str, *, wiiflow: Optional[bool] =
         if data is None or cf is None:
             return None
         write_atomic(cache, data)
+
     def needs_writing(p: Path) -> bool:
         """Missing or unreadable on the drive (a damaged file is replaced, not kept)."""
         return replace or not p.is_file() or parsed(p.read_bytes()) is None
@@ -284,9 +286,14 @@ def gct_bytes(cheats: Sequence[Cheat], values: Optional[ValueMap] = None) -> byt
     return GCT_HEADER + body + GCT_FOOTER
 
 
-def build_gct(layout: DriveLayout, game_id: str, cheats: Sequence[Cheat],
-              values: Optional[ValueMap] = None, *,
-              wiiflow: Optional[bool] = None) -> Path:
+def build_gct(
+    layout: DriveLayout,
+    game_id: str,
+    cheats: Sequence[Cheat],
+    values: Optional[ValueMap] = None,
+    *,
+    wiiflow: Optional[bool] = None,
+) -> Path:
     """Write ``codes/<ID>.gct`` (and WiiFlow's ``wiiflow/codes/gct/<ID>.gct``) from the
     selected cheats. Raises :class:`CheatError` for missing placeholder values.
     An empty selection removes the gct (no cheats applied)."""
@@ -307,9 +314,9 @@ def build_gct(layout: DriveLayout, game_id: str, cheats: Sequence[Cheat],
 
 def _gct_body(gct: bytes) -> bytes:
     """The code lines of a GCT file (8 bytes each), without its header and footer."""
-    body = gct[len(GCT_HEADER):] if gct.startswith(GCT_HEADER) else b""
+    body = gct[len(GCT_HEADER) :] if gct.startswith(GCT_HEADER) else b""
     if body.endswith(GCT_FOOTER) and len(body) % 8 == 0:
-        body = body[:-len(GCT_FOOTER)]
+        body = body[: -len(GCT_FOOTER)]
     return body
 
 
@@ -323,7 +330,7 @@ def selected_in_gct(cf: CheatFile, gct: bytes) -> list[int]:
             continue
         b = c.to_bytes()
         pos = body.find(b)
-        while pos != -1 and pos % 8:        # code lines are 8 bytes; only whole lines count
+        while pos != -1 and pos % 8:  # code lines are 8 bytes; only whole lines count
             pos = body.find(b, pos + 1)
         if b and pos != -1:
             out.append(i)
@@ -355,7 +362,7 @@ def values_in_gct(cf: CheatFile, gct: bytes) -> dict[int, dict[str, str]]:
                     seen[ch] = n
                     pattern += f"(?P<{name}>[0-9A-F]{{{n}}})"
         rx = re.compile(pattern)
-        for pos in range(0, len(text), 16):              # whole code lines only (16 hex digits each)
+        for pos in range(0, len(text), 16):  # whole code lines only (16 hex digits each)
             hit = rx.match(text, pos)
             if hit:
                 out[i] = {ch: hit.group(f"p{ord(ch)}") for ch in seen}

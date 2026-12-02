@@ -1,4 +1,5 @@
 """The console tables are defined once (core/console.py); other modules only hold views."""
+
 from __future__ import annotations
 
 from rewii.core import console, osc, wad
@@ -8,7 +9,11 @@ from rewii.core.config import CONSOLE_TYPES, REGIONS, Settings
 def test_profile_properties():
     p = Settings(console_type="family", console_region="PAL").profile
     assert (p.platform, p.wii_like, p.label, console.osc_platform(p.console_type)) == (
-        "wii", True, "Wii Family Edition", "wii")
+        "wii",
+        True,
+        "Wii Family Edition",
+        "wii",
+    )
     assert p.is_set and console.SYSMENU_43[(p.platform, p.region)].version == 514
     mini = console.ConsoleProfile("mini", "NTSC-U")
     assert (mini.platform, console.osc_platform(mini.console_type)) == ("mini", "wii_mini")

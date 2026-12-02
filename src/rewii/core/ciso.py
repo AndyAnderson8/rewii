@@ -9,6 +9,7 @@ Layout (as Nintendont and USB Loader GX read it): a 0x8000-byte header - ``CISO`
 block size (little endian), then one byte per block (1 = stored) - followed by the
 stored blocks in order.
 """
+
 from __future__ import annotations
 
 import os
@@ -20,9 +21,9 @@ from .disc import DiscError, DiscReader, parse_fst, parse_header
 from .fileops import TEMP_PREFIX, remove_quietly
 from .progress import UNIT_BYTES, CancelToken, ProgressFn, Reporter
 
-BLOCK = 0x200000                    # 2 MiB: the block size USB Loader GX writes
+BLOCK = 0x200000  # 2 MiB: the block size USB Loader GX writes
 HEADER = 0x8000
-MAP_LEN = HEADER - 8                # one byte per block
+MAP_LEN = HEADER - 8  # one byte per block
 
 
 def used_blocks(d: DiscReader, block: int = BLOCK) -> list[bool]:
@@ -39,8 +40,8 @@ def used_blocks(d: DiscReader, block: int = BLOCK) -> list[bool]:
             for i in range(off // block, min(n, (off + size - 1) // block + 1)):
                 used[i] = True
 
-    mark(0, 0x2440)                                     # disc header, bi2
-    for off, size in layout.values():                   # apploader, main program, file table
+    mark(0, 0x2440)  # disc header, bi2
+    for off, size in layout.values():  # apploader, main program, file table
         mark(off, size)
     for f in files:
         mark(f.offset, f.size)
@@ -54,13 +55,19 @@ def shrunk_size(d: DiscReader, block: int = BLOCK) -> int:
     return HEADER + sum(used_blocks(d, block)) * block
 
 
-def write_ciso(d: DiscReader, dest: Path, progress: Optional[ProgressFn] = None,
-               cancel: Optional[CancelToken] = None, block: int = BLOCK, what: str = "") -> Path:
+def write_ciso(
+    d: DiscReader,
+    dest: Path,
+    progress: Optional[ProgressFn] = None,
+    cancel: Optional[CancelToken] = None,
+    block: int = BLOCK,
+    what: str = "",
+) -> Path:
     """Write ``d`` (a GameCube image) as a CISO to ``dest`` through a temp file next to it.
     ``what`` names it in the progress (the file name by default)."""
     used = used_blocks(d, block)
     last = max(i for i, u in enumerate(used) if u)
-    used = used[:last + 1]
+    used = used[: last + 1]
     rep = Reporter(progress, cancel)
     rep.set_total(sum(used) * block, f"Writing {what or dest.name}", unit=UNIT_BYTES)
     tmp = dest.with_name(f"{TEMP_PREFIX}{dest.name}")
@@ -75,7 +82,7 @@ def write_ciso(d: DiscReader, dest: Path, progress: Optional[ProgressFn] = None,
                 f.write(data)
                 rep.advance(len(data))
             f.flush()
-            os.fsync(f.fileno())       # removable media: on the drive before it counts
+            os.fsync(f.fileno())  # removable media: on the drive before it counts
         tmp.replace(dest)
     except BaseException:
         remove_quietly([tmp])

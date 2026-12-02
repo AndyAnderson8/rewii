@@ -1,5 +1,6 @@
 """Choosing which apps to put on the drive (Drive → Use drive / the drive check's
 "Install apps…")."""
+
 from __future__ import annotations
 
 from typing import Optional
@@ -14,8 +15,10 @@ from ..base import Pane
 #: The heading over the apps a ReWii drive is set up with (Homebrew uses it too)
 CORE_GROUP = "Core apps"
 
-CONSOLE_WHY = ("ReWii needs to know which console you have to install only apps that run on it "
-               "(and to check that WADs are safe for it).")
+CONSOLE_WHY = (
+    "ReWii needs to know which console you have to install only apps that run on it "
+    "(and to check that WADs are safe for it)."
+)
 
 
 def _on_drive(layout: DriveLayout) -> dict[str, str]:
@@ -39,22 +42,39 @@ async def choose_apps(pane: Pane, layout: DriveLayout, title: str, intro: str, y
     items = []
     for x in kit:
         on = x.folder.lower() in have
-        status = (Text(f"on the drive {have[x.folder.lower()]}".strip(), style="green") if on
-                  else Text("missing", style="yellow") if x.essential else Text("-", style="dim"))
-        why = (x.why + ". " + ("The drive can't play games without it." if x.required else
-                               "Part of the ReWii setup." if x.essential else "Optional."))
+        status = (
+            Text(f"on the drive {have[x.folder.lower()]}".strip(), style="green")
+            if on
+            else Text("missing", style="yellow")
+            if x.essential
+            else Text("-", style="dim")
+        )
+        why = (
+            x.why
+            + ". "
+            + (
+                "The drive can't play games without it."
+                if x.required
+                else "Part of the ReWii setup."
+                if x.essential
+                else "Optional."
+            )
+        )
         # tick what's missing from the core set; what's there already is updated only if ticked
         items.append((x.slug, [x.title, Text(x.why), status], why, x.essential and not on))
     body = f"{intro}\nFor: {console_label(ct)} (change in Settings)."
     groups = {x.slug: CORE_GROUP if x.essential else "Optional apps" for x in kit}
     while True:
-        picked = await pane.checklist(title, body, items, yes=yes, columns=("App", "What it's for", "Status"),
-                                      groups=groups)
+        picked = await pane.checklist(
+            title, body, items, yes=yes, columns=("App", "What it's for", "Status"), groups=groups
+        )
         if picked is None:
             return None
         left_out = [x.title for x in kit if x.required and x.slug not in picked and x.folder.lower() not in have]
         if not left_out or await pane.confirm(
-                "Leave out a core app?",
-                f"Without {', '.join(left_out)} the drive can't play games. Leave it out anyway?",
-                yes="Leave it out", no="Go back"):
+            "Leave out a core app?",
+            f"Without {', '.join(left_out)} the drive can't play games. Leave it out anyway?",
+            yes="Leave it out",
+            no="Go back",
+        ):
             return picked

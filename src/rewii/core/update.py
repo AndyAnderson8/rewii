@@ -10,6 +10,7 @@ new file is downloaded next to it, checked against ``SHA256SUMS.txt``, and swapp
 in. On Windows a running .exe can't be overwritten but can be renamed, so the old one
 is set aside as ``*.old`` and removed at the next start. ReWii then needs a restart.
 """
+
 from __future__ import annotations
 
 import os
@@ -38,10 +39,10 @@ class UpdateError(ReWiiError):
 class UpdateInfo:
     current: str
     latest: str
-    url: str                                   # the release page
+    url: str  # the release page
     notes: str = ""
     urgent: bool = False
-    assets: dict[str, str] = field(default_factory=dict)   # file name -> download URL
+    assets: dict[str, str] = field(default_factory=dict)  # file name -> download URL
 
     @property
     def newer(self) -> bool:
@@ -75,11 +76,19 @@ def check_for_update(current: str, repo: str = "") -> Optional[UpdateInfo]:
     if best is None:
         return None
     text = f"{best.get('name') or ''}\n{best.get('body') or ''}"
-    assets = {str(a.get("name")): str(a.get("browser_download_url"))
-              for a in best.get("assets") or [] if isinstance(a, dict) and a.get("name")}
-    return UpdateInfo(current, str(best["tag_name"]).lstrip("v"), str(best.get("html_url") or ""),
-                      notes=str(best.get("body") or ""), urgent=bool(re.search(r"\burgent\b", text, re.I)),
-                      assets=assets)
+    assets = {
+        str(a.get("name")): str(a.get("browser_download_url"))
+        for a in best.get("assets") or []
+        if isinstance(a, dict) and a.get("name")
+    }
+    return UpdateInfo(
+        current,
+        str(best["tag_name"]).lstrip("v"),
+        str(best.get("html_url") or ""),
+        notes=str(best.get("body") or ""),
+        urgent=bool(re.search(r"\burgent\b", text, re.I)),
+        assets=assets,
+    )
 
 
 def asset_name() -> str:
@@ -111,21 +120,28 @@ def remove_leftovers() -> None:
         fileops.remove_quietly([app.with_name(app.name + ".old"), new, fileops.part_path(new)])
 
 
-def install_update(info: UpdateInfo, progress: ProgressFn | None = None,
-                   cancel: CancelToken | None = None) -> Path:
+def install_update(info: UpdateInfo, progress: ProgressFn | None = None, cancel: CancelToken | None = None) -> Path:
     """Download the new app for this computer, check it, and put it in place of the running
     one. Returns its path; ReWii must be restarted to use it."""
     app = running_app()
     if app is None:
-        raise UpdateError("ReWii isn't running as the downloadable app, so it can't replace itself. "
-                          "Update it the way you installed it.")
+        raise UpdateError(
+            "ReWii isn't running as the downloadable app, so it can't replace itself. "
+            "Update it the way you installed it."
+        )
     name = asset_name()
     url, sums_url = info.assets.get(name), info.assets.get(SUMS)
     if not url or not sums_url:
         raise UpdateError(f"The {info.latest} release has no {name} to download.")
     sums = net.get_bytes(sums_url) or b""
-    want = next((ln.split()[0] for ln in sums.decode("utf-8", "replace").splitlines()
-                 if ln.split()[1:] and ln.split()[-1].lstrip("*") == name), None)
+    want = next(
+        (
+            ln.split()[0]
+            for ln in sums.decode("utf-8", "replace").splitlines()
+            if ln.split()[1:] and ln.split()[-1].lstrip("*") == name
+        ),
+        None,
+    )
     if not want or not re.fullmatch(r"[0-9a-fA-F]{64}", want):
         raise UpdateError("The release's checksum list doesn't cover this download; not installing it.")
     new = app.with_name(app.name + ".new")
@@ -135,16 +151,17 @@ def install_update(info: UpdateInfo, progress: ProgressFn | None = None,
         if sys.platform == "win32":
             old = app.with_name(app.name + ".old")
             old.unlink(missing_ok=True)
-            os.replace(app, old)               # a running .exe can be renamed, not overwritten
+            os.replace(app, old)  # a running .exe can be renamed, not overwritten
             try:
                 os.replace(new, app)
             except OSError:
-                os.replace(old, app)           # put the working one back
+                os.replace(old, app)  # put the working one back
                 raise
         else:
             os.replace(new, app)
     except OSError as e:
         new.unlink(missing_ok=True)
-        raise UpdateError(f"Couldn't replace {app.name}: {e.strerror or e}. Download it from the release "
-                          "page instead.") from e
+        raise UpdateError(
+            f"Couldn't replace {app.name}: {e.strerror or e}. Download it from the release page instead."
+        ) from e
     return app

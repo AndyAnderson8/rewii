@@ -1,5 +1,6 @@
 """Guides: step-by-step walkthroughs for the things done on the Wii itself.
 A guide's "Install" banner puts what that guide needs on the drive."""
+
 from __future__ import annotations
 
 from typing import Any
@@ -33,11 +34,15 @@ class GuidesPane(Pane):
 
     def compose(self) -> ComposeResult:
         yield Label("Guides", classes="title")
-        yield Static("Step-by-step help for the things you do on the Wii itself.",
-                     classes="hint")
+        yield Static("Step-by-step help for the things you do on the Wii itself.", classes="hint")
         with Horizontal(id="main"):
-            yield ListView(*[ListItem(Label((f"{glyphs.STAR} " if g.essential else "  ") + g.title), id=f"g-{g.id}")
-                             for g in GD.GUIDES], id="glist")
+            yield ListView(
+                *[
+                    ListItem(Label((f"{glyphs.STAR} " if g.essential else "  ") + g.title), id=f"g-{g.id}")
+                    for g in GD.GUIDES
+                ],
+                id="glist",
+            )
             with Vertical(id="gright"):
                 with Vertical(id="prepbar"):
                     yield Static("", id="preptext")
@@ -55,6 +60,7 @@ class GuidesPane(Pane):
             body += f"\n\nMore detail: {g.link}"
         self.query_one("#md", Markdown).update(body)
         from ._prepare import PREPARE_APPS
+
         apps = " and ".join(PREPARE_APPS.get(g.prepare, []))
         self.query_one("#prepbar").display = bool(apps)
         self.query_one("#prepare", Button).disabled = not apps
@@ -85,4 +91,5 @@ class GuidesPane(Pane):
         if not g.prepare or self.need_drive() is None:
             return
         from ._prepare import prepare_for_guide
+
         await prepare_for_guide(self, g)

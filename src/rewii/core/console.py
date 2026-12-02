@@ -14,6 +14,7 @@ Terms:
 * *region* - ``NTSC-U`` / ``PAL`` / ``NTSC-J`` / ``NTSC-K``; its *letter* is the
   suffix of the Wii Menu version (4.3**U**, 4.3**E**, 4.3**J**, 4.3**K**).
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -33,11 +34,19 @@ CONSOLE_LABELS = {"wii": "Wii", "vwii": "Wii U (vWii)", "mini": "Wii mini", "fam
 #: console type -> name shown in the Settings choice (the plain Wii says "original" there)
 CONSOLE_CHOICE_LABELS = {**CONSOLE_LABELS, "wii": "Wii (original)"}
 #: How to tell the consoles apart, shown next to their names wherever the user picks one
-CONSOLE_HINTS = {"wii": "the usual one, white or black", "family": "stands sideways, no GameCube ports",
-                 "mini": "small and red, no SD card slot", "vwii": "the Wii mode of a Wii U"}
+CONSOLE_HINTS = {
+    "wii": "the usual one, white or black",
+    "family": "stands sideways, no GameCube ports",
+    "mini": "small and red, no SD card slot",
+    "vwii": "the Wii mode of a Wii U",
+}
 #: A region as Wii Settings shows it: the letter after the version in its top-right corner (4.3U)
-REGION_CHOICE_LABELS = {"NTSC-U": "Americas (U)", "PAL": "Europe, Australia (E)", "NTSC-J": "Japan (J)",
-                        "NTSC-K": "Korea (K)"}
+REGION_CHOICE_LABELS = {
+    "NTSC-U": "Americas (U)",
+    "PAL": "Europe, Australia (E)",
+    "NTSC-J": "Japan (J)",
+    "NTSC-K": "Korea (K)",
+}
 
 #: region -> Wii Menu version letter, and back
 REGION_LETTER = {"NTSC-U": "U", "PAL": "E", "NTSC-J": "J", "NTSC-K": "K"}
@@ -48,16 +57,17 @@ SYSMENU_LETTER_BY_BITS = {0: "J", 1: "U", 2: "E", 6: "K"}
 TMD_REGIONS = {0: "NTSC-J", 1: "NTSC-U", 2: "PAL", 3: "Region free", 4: "NTSC-K"}
 
 WII_SYSMENU_TITLE = "0000000100000002"
-VWII_SYSMENU_TITLE = "0000000700000002"       # where NUS keeps the vWii Wii Menu
+VWII_SYSMENU_TITLE = "0000000700000002"  # where NUS keeps the vWii Wii Menu
 
 
 @dataclass(frozen=True)
 class SystemMenu43:
     """Wii Menu 4.3 for one platform and region."""
+
     platform: str
     region: str
-    version: int            # title version (v513 = 4.3U ...)
-    nus_title_id: str       # where NUS serves it
+    version: int  # title version (v513 = 4.3U ...)
+    nus_title_id: str  # where NUS serves it
 
     @property
     def letter(self) -> str:
@@ -67,7 +77,8 @@ class SystemMenu43:
 #: The only Wii Menus ReWii knows: 4.3 per (platform, region). Versions from NUSGet's
 #: database. There is no Korean vWii and no downloadable Wii mini menu.
 SYSMENU_43: dict[tuple[str, str], SystemMenu43] = {
-    (m.platform, m.region): m for m in (
+    (m.platform, m.region): m
+    for m in (
         SystemMenu43(PLATFORM_WII, "NTSC-J", 512, WII_SYSMENU_TITLE),
         SystemMenu43(PLATFORM_WII, "NTSC-U", 513, WII_SYSMENU_TITLE),
         SystemMenu43(PLATFORM_WII, "PAL", 514, WII_SYSMENU_TITLE),
@@ -105,8 +116,9 @@ def sysmenu_region(version: int) -> Optional[str]:
 @dataclass(frozen=True)
 class ConsoleProfile:
     """The user's console (see ``Settings.profile``)."""
-    console_type: str = ""              # one of CONSOLE_TYPES, "" = not set
-    region: str = ""                    # one of REGIONS, "" = not set
+
+    console_type: str = ""  # one of CONSOLE_TYPES, "" = not set
+    region: str = ""  # one of REGIONS, "" = not set
 
     @property
     def is_set(self) -> bool:

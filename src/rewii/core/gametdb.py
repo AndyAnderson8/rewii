@@ -6,6 +6,7 @@ parsed once with a streaming parser and turned into a compact JSON index in the
 cache directory. Everything works offline once a cache exists; without one,
 :meth:`TitleDB.load` returns an empty database whose lookups return ``None``.
 """
+
 from __future__ import annotations
 
 import json
@@ -20,13 +21,12 @@ from .config import Settings
 from .errors import ReWiiError
 from .fileops import write_atomic
 
-GAMETDB_URL = ("https://www.gametdb.com/wiitdb.zip?LANG={lang}"
-               "&FALLBACK=TRUE&WIIWARE=TRUE&GAMECUBE=TRUE")
+GAMETDB_URL = "https://www.gametdb.com/wiitdb.zip?LANG={lang}&FALLBACK=TRUE&WIIWARE=TRUE&GAMECUBE=TRUE"
 """Full database (Wii + GameCube + WiiWare/VC/channels) with English fallback titles."""
 
 MAX_AGE = 7 * 86400
-MAX_ZIP_BYTES = 128 * 1024 ** 2        # download cap (the real file is ~10 MB)
-MAX_XML_BYTES = 1024 ** 3              # cap on the unpacked wiitdb.xml
+MAX_ZIP_BYTES = 128 * 1024**2  # download cap (the real file is ~10 MB)
+MAX_XML_BYTES = 1024**3  # cap on the unpacked wiitdb.xml
 INDEX_VERSION = 1
 SYNOPSIS_LEN = 400
 
@@ -69,8 +69,11 @@ class GameInfo:
     def to_dict(self) -> dict:
         d = asdict(self)
         # drop empty values to keep the index small
-        return {k: (list(v) if isinstance(v, tuple) else v) for k, v in d.items()
-                if v not in ("", (), None, 0) or k in ("id", "title")}
+        return {
+            k: (list(v) if isinstance(v, tuple) else v)
+            for k, v in d.items()
+            if v not in ("", (), None, 0) or k in ("id", "title")
+        }
 
 
 # --------------------------------------------------------------------------- parsing
@@ -100,7 +103,9 @@ def _parse_game(el: ET.Element, lang: str) -> Optional[GameInfo]:
     titles: dict[str, tuple[str, str]] = {}
     for loc in el.findall("locale"):
         titles[(loc.get("lang") or "").upper()] = (
-            (loc.findtext("title") or "").strip(), (loc.findtext("synopsis") or "").strip())
+            (loc.findtext("title") or "").strip(),
+            (loc.findtext("synopsis") or "").strip(),
+        )
     title, synopsis = "", ""
     for cand in (lang, "EN", *titles.keys()):
         t, s = titles.get(cand, ("", ""))
@@ -208,8 +213,7 @@ class TitleDB:
         return f"gametdb/wiitdb-{lang.upper()}.zip"
 
     @classmethod
-    def load(cls, settings: Optional[Settings] = None, refresh: bool = False,
-             lang: Optional[str] = None) -> TitleDB:
+    def load(cls, settings: Optional[Settings] = None, refresh: bool = False, lang: Optional[str] = None) -> TitleDB:
         """Load the database, downloading/rebuilding as needed.
 
         Never raises for network or parse problems: falls back to the existing
@@ -218,9 +222,14 @@ class TitleDB:
         lang = (lang or (settings.cover_lang if settings else "") or "EN").upper()
         idx = cls.index_path(lang)
         try:
-            zpath: Optional[Path] = net.cached(GAMETDB_URL.format(lang=lang),
-                                               cls.zip_cache_name(lang), MAX_AGE, refresh,
-                                               validate=_zip_ok, max_bytes=MAX_ZIP_BYTES)
+            zpath: Optional[Path] = net.cached(
+                GAMETDB_URL.format(lang=lang),
+                cls.zip_cache_name(lang),
+                MAX_AGE,
+                refresh,
+                validate=_zip_ok,
+                max_bytes=MAX_ZIP_BYTES,
+            )
         except (net.NetError, OSError):
             zpath = None
         stamp = ""
@@ -259,8 +268,12 @@ class TitleDB:
 
     def _write_index(self, path: Path) -> None:
         try:
-            data = {"format": INDEX_VERSION, "version": self.version, "lang": self.lang,
-                    "games": {k: g.to_dict() for k, g in self.games.items()}}
+            data = {
+                "format": INDEX_VERSION,
+                "version": self.version,
+                "lang": self.lang,
+                "games": {k: g.to_dict() for k, g in self.games.items()},
+            }
             write_atomic(path, json.dumps(data, ensure_ascii=False, separators=(",", ":")))
         except OSError:
             pass

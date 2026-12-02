@@ -1,4 +1,5 @@
 """Tests for rewii.core.online (GXGlobal.cfg editing)."""
+
 from __future__ import annotations
 
 import pytest
@@ -47,7 +48,7 @@ def test_write_add_remove_and_old_header(tmp_path):
     layout.gx_config.write_text("# USB Loader GX R900\nfoo = bar\n")
     cfg = O.write_gx_config(layout, {"BannerAnimStart": 1, "foo": None})
     assert cfg == {"BannerAnimStart": "1"}
-    assert layout.gx_config.read_text().splitlines()[0] == O.GX_HEADER   # old rev would be ignored
+    assert layout.gx_config.read_text().splitlines()[0] == O.GX_HEADER  # old rev would be ignored
 
 
 def test_rejects_bad_input(tmp_path):
@@ -62,9 +63,11 @@ def test_rejects_bad_input(tmp_path):
 def test_rewrite_keeps_non_utf8_bytes_in_other_lines(tmp_path):
     layout = DriveLayout(tmp_path)
     layout.gx_config.parent.mkdir(parents=True)
-    raw = (b"# USB Loader GX R1283 - Main settings file\r\n"
-           b"titlestxt_path = usb1:/jeux pr\xe9f\xe9r\xe9s/\r\n"      # latin-1, not UTF-8
-           b"PrivateServer = 0\r\n")
+    raw = (
+        b"# USB Loader GX R1283 - Main settings file\r\n"
+        b"titlestxt_path = usb1:/jeux pr\xe9f\xe9r\xe9s/\r\n"  # latin-1, not UTF-8
+        b"PrivateServer = 0\r\n"
+    )
     layout.gx_config.write_bytes(raw)
     O.set_loader_private_server(layout, "wiimmfi")
     out = layout.gx_config.read_bytes()

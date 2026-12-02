@@ -1,5 +1,6 @@
 """Validation of game / title identifiers that come from untrusted places
 (disc headers, save files, file names) before they are used in URLs or paths."""
+
 from __future__ import annotations
 
 import re

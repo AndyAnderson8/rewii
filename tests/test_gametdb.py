@@ -1,4 +1,5 @@
 """Tests for rewii.core.gametdb (network mocked)."""
+
 from __future__ import annotations
 
 import io
@@ -126,7 +127,7 @@ def test_bad_zip_degrades(cache):
 def test_get_id4_fallback():
     db = TitleDB(parse_wiitdb(io.BytesIO(XML.encode())))
     assert db.get("faae").title == "Donkey Kong"
-    assert db.get("FAAE01").title == "Donkey Kong"   # ID6 -> ID4
+    assert db.get("FAAE01").title == "Donkey Kong"  # ID6 -> ID4
     assert db.get("RMCE01").title == "Mario Kart Wii"
 
 
@@ -145,11 +146,12 @@ def test_captive_portal_page_is_not_cached(cache):
     def portal(req):
         calls.append(1)
         return httpx.Response(200, content=b"<html>Please log in</html>")
+
     mock(portal)
     assert not TitleDB.load(Settings()).available
-    assert not list((cache / "gametdb").glob("*.zip"))          # nothing kept for a week
+    assert not list((cache / "gametdb").glob("*.zip"))  # nothing kept for a week
     mock(lambda req: httpx.Response(200, content=make_zip()))
-    assert TitleDB.load(Settings()).available                   # works as soon as the network does
+    assert TitleDB.load(Settings()).available  # works as soon as the network does
     # ...and a later bad refresh keeps the good database
     mock(portal)
     db = TitleDB.load(Settings(), refresh=True)
@@ -170,4 +172,4 @@ def test_index_that_is_not_an_object_is_ignored(cache):
     idx.parent.mkdir(parents=True)
     idx.write_text("[1, 2, 3]")
     mock(lambda req: httpx.Response(500))
-    assert not TitleDB.load(Settings()).available               # "never raises"
+    assert not TitleDB.load(Settings()).available  # "never raises"

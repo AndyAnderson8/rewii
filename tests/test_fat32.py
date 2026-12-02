@@ -1,4 +1,5 @@
 """Tests for the pure-Python FAT32 formatter (image files only, never real devices)."""
+
 from __future__ import annotations
 
 import os
@@ -10,18 +11,28 @@ from pathlib import Path
 
 import pytest
 
-from rewii.core.fat32 import (MAX_SIZE, MIN_CLUSTERS, PART_START_LBA, SECTOR, Fat32Error,
-                              format_fat32, normalize_label, parse_boot_sector, parse_mbr,
-                              plan_fat32)
+from rewii.core.fat32 import (
+    MAX_SIZE,
+    MIN_CLUSTERS,
+    PART_START_LBA,
+    SECTOR,
+    Fat32Error,
+    format_fat32,
+    normalize_label,
+    parse_boot_sector,
+    parse_mbr,
+    plan_fat32,
+)
 from rewii.core.progress import Cancelled, CancelToken
 from rewii.core.fileops import make_sparse, set_length
 
-MiB = 1024 ** 2
-GiB = 1024 ** 3
-TiB = 1024 ** 4
+MiB = 1024**2
+GiB = 1024**3
+TiB = 1024**4
 
 FSCK = shutil.which("fsck.fat") or next(
-    (p for p in ("/usr/sbin/fsck.fat", "/sbin/fsck.fat") if os.path.exists(p)), None)
+    (p for p in ("/usr/sbin/fsck.fat", "/sbin/fsck.fat") if os.path.exists(p)), None
+)
 
 
 def extract_partition(img: Path, out: Path) -> tuple[int, int]:
@@ -104,12 +115,12 @@ def test_small_volume_shrinks_cluster_size():
 
 def test_size_limits():
     geo = plan_fat32(2 * TiB, 32768)
-    assert geo.partition_start + geo.partition_sectors <= 2 ** 32
+    assert geo.partition_start + geo.partition_sectors <= 2**32
     assert geo.partition_sectors <= 0xFFFFFFFF
     with pytest.raises(Fat32Error):
         plan_fat32(2 * TiB + SECTOR)
     with pytest.raises(Fat32Error):
-        plan_fat32(2 * TiB, partition=False)     # 2^32 sectors don't fit TotSec32
+        plan_fat32(2 * TiB, partition=False)  # 2^32 sectors don't fit TotSec32
     with pytest.raises(Fat32Error):
         plan_fat32(GiB, cluster_size=3000)
 
@@ -128,11 +139,12 @@ def test_label_rules():
 def test_format_image_parses_back(tmp_path, size):
     img = tmp_path / "disk.img"
     events = []
-    res = format_fat32(img, size, label="ReWii", progress=events.append,
-                       volume_id=0x12345678, disk_signature=0xCAFEBABE)
+    res = format_fat32(
+        img, size, label="ReWii", progress=events.append, volume_id=0x12345678, disk_signature=0xCAFEBABE
+    )
     assert img.stat().st_size == size
     if hasattr(img.stat(), "st_blocks"):
-        assert img.stat().st_blocks * 512 < 64 * MiB      # stayed sparse
+        assert img.stat().st_blocks * 512 < 64 * MiB  # stayed sparse
     parts, info, fat, rest = read_back(img)
     assert parts == [(0x0C, PART_START_LBA, res.geometry.partition_sectors)]
     assert info.filesystem == "FAT32"
@@ -162,7 +174,7 @@ def test_fsck_clean(tmp_path, size):
     extract_partition(img, part)
     r = fsck(part)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "1/" in r.stdout.splitlines()[-1]          # one cluster used (the root dir)
+    assert "1/" in r.stdout.splitlines()[-1]  # one cluster used (the root dir)
 
 
 @pytest.mark.skipif(FSCK is None, reason="fsck.fat (dosfstools) not installed")
@@ -183,12 +195,12 @@ def test_reformat_overwrites_old_data(tmp_path):
         make_sparse(f)
         set_length(f, 256 * MiB)
         f.seek(512)
-        f.write(b"EFI PART" + b"\xff" * 504)          # fake primary GPT header
+        f.write(b"EFI PART" + b"\xff" * 504)  # fake primary GPT header
         f.seek(256 * MiB - 512)
-        f.write(b"EFI PART" + b"\xff" * 504)          # fake backup GPT header
+        f.write(b"EFI PART" + b"\xff" * 504)  # fake backup GPT header
         f.seek(3 * MiB)
-        f.write(b"\xee" * MiB)                        # junk where the FATs will go
-    res = format_fat32(img, label="REWII")            # size taken from the file
+        f.write(b"\xee" * MiB)  # junk where the FATs will go
+    res = format_fat32(img, label="REWII")  # size taken from the file
     assert res.geometry.total_sectors == 256 * MiB // 512
     with open(img, "rb") as f:
         f.seek(512)

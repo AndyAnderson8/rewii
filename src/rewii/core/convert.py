@@ -14,6 +14,7 @@ disc image. NKit data inside RVZ/WIA/WBFS/CISO written by nod is restored by nod
 Wii results are then written as WBFS (:func:`rewii.core.wbfs.write_wbfs`) and
 GameCube results as CISO (:mod:`rewii.core.ciso`).
 """
+
 from __future__ import annotations
 
 import os
@@ -40,22 +41,20 @@ from .errors import ReWiiError
 NOD_VERSION = "v2.0.0-alpha.12"
 NOD_RELEASE_URL = "https://github.com/encounter/nod/releases/download/{tag}/{asset}"
 NOD_ASSETS: dict[tuple[str, str], tuple[str, str]] = {
-    ("windows", "x86_64"): ("nodtool-windows-x86_64.exe",
-                            "f65de62c44f0ad5d179eff85bd1e92099713ffacbf717f651fb761129a25c7bc"),
-    ("windows", "arm64"): ("nodtool-windows-arm64.exe",
-                           "463d5f7fd7d753fde05c6772f8114ec6f8ab6eaf054790ed9b95a89ef8c63526"),
-    ("windows", "x86"): ("nodtool-windows-x86.exe",
-                         "293ad6cb4eed336c65e154878106a8edcc920905cb667e5d04a7baa4c3d65621"),
-    ("macos", "arm64"): ("nodtool-macos-arm64",
-                         "524c0b27c0c4289e435df4474d288ea7e63d6a34814cc7c650231688dd1e53b4"),
-    ("macos", "x86_64"): ("nodtool-macos-x86_64",
-                          "d1e7ba904c2e557fafbd3bf2d9b75a7901a2bf1568c0fb3a505fca0f30b0a833"),
-    ("linux", "x86_64"): ("nodtool-linux-x86_64",
-                          "ee8345c004248eb82a86dd0c6068e0fcf3dc75baf68d18fe949bf4589822f5a5"),
-    ("linux", "arm64"): ("nodtool-linux-aarch64",
-                         "33e801c0e4aee7e714ad84e89521f50e2f79005571b9d4779b695e44ea21ff99"),
-    ("linux", "x86"): ("nodtool-linux-i686",
-                       "efaa034f4d32a14856d5150c7eee45876ec38c07f75572cb6b4c33423c5850ce"),
+    ("windows", "x86_64"): (
+        "nodtool-windows-x86_64.exe",
+        "f65de62c44f0ad5d179eff85bd1e92099713ffacbf717f651fb761129a25c7bc",
+    ),
+    ("windows", "arm64"): (
+        "nodtool-windows-arm64.exe",
+        "463d5f7fd7d753fde05c6772f8114ec6f8ab6eaf054790ed9b95a89ef8c63526",
+    ),
+    ("windows", "x86"): ("nodtool-windows-x86.exe", "293ad6cb4eed336c65e154878106a8edcc920905cb667e5d04a7baa4c3d65621"),
+    ("macos", "arm64"): ("nodtool-macos-arm64", "524c0b27c0c4289e435df4474d288ea7e63d6a34814cc7c650231688dd1e53b4"),
+    ("macos", "x86_64"): ("nodtool-macos-x86_64", "d1e7ba904c2e557fafbd3bf2d9b75a7901a2bf1568c0fb3a505fca0f30b0a833"),
+    ("linux", "x86_64"): ("nodtool-linux-x86_64", "ee8345c004248eb82a86dd0c6068e0fcf3dc75baf68d18fe949bf4589822f5a5"),
+    ("linux", "arm64"): ("nodtool-linux-aarch64", "33e801c0e4aee7e714ad84e89521f50e2f79005571b9d4779b695e44ea21ff99"),
+    ("linux", "x86"): ("nodtool-linux-i686", "efaa034f4d32a14856d5150c7eee45876ec38c07f75572cb6b4c33423c5850ce"),
 }
 
 #: Formats :func:`to_iso` converts, with an external tool (everything consoles can't
@@ -63,7 +62,7 @@ NOD_ASSETS: dict[tuple[str, str], tuple[str, str]] = {
 TOOL_FORMATS = NEEDS_CONVERSION - {"NKIT"}
 
 POLL = 0.25
-MAX_TOOL_BYTES = 200 * 1024 * 1024      # nodtool is about 10 MB
+MAX_TOOL_BYTES = 200 * 1024 * 1024  # nodtool is about 10 MB
 
 
 class ConvertError(ReWiiError):
@@ -72,7 +71,7 @@ class ConvertError(ReWiiError):
 
 @dataclass(frozen=True)
 class Tool:
-    kind: str   # "nodtool" | "dolphintool" | "wit"
+    kind: str  # "nodtool" | "dolphintool" | "wit"
     path: Path
 
 
@@ -175,16 +174,24 @@ def ensure_tool(progress: ProgressFn | None = None, cancel: CancelToken | None =
         return t.path
     key = host_platform()
     if key not in NOD_ASSETS:
-        raise ConvertError(f"There is no converter download for this computer ({key[0]} {key[1]}). "
-                           "Install nodtool or DolphinTool yourself and try again.")
+        raise ConvertError(
+            f"There is no converter download for this computer ({key[0]} {key[1]}). "
+            "Install nodtool or DolphinTool yourself and try again."
+        )
     asset, digest = NOD_ASSETS[key]
     dest = cached_tool_path()
     tmp_dir = Path(tempfile.mkdtemp(prefix="nodtool-", dir=tools_dir()))
     tmp = tmp_dir / dest.name
     try:
         try:
-            net.download(NOD_RELEASE_URL.format(tag=NOD_VERSION, asset=asset), tmp, sha256=digest,
-                         progress=progress, cancel=cancel, max_bytes=MAX_TOOL_BYTES)
+            net.download(
+                NOD_RELEASE_URL.format(tag=NOD_VERSION, asset=asset),
+                tmp,
+                sha256=digest,
+                progress=progress,
+                cancel=cancel,
+                max_bytes=MAX_TOOL_BYTES,
+            )
         except net.ChecksumMismatch:
             raise ConvertError("The downloaded converter failed its checksum and was deleted.") from None
         except net.NetError as e:
@@ -205,9 +212,9 @@ def expected_iso_size(src: Path, fmt: str | None = None) -> int:
         with open(src, "rb") as f:
             head = f.read(0x40)
         if fmt in ("RVZ", "WIA") and len(head) >= 0x2C:
-            return struct.unpack(">Q", head[0x24:0x2C])[0]      # WIAFileHeader.iso_file_size
+            return struct.unpack(">Q", head[0x24:0x2C])[0]  # WIAFileHeader.iso_file_size
         if fmt == "GCZ" and len(head) >= 0x18:
-            return struct.unpack("<Q", head[0x10:0x18])[0]      # GCZ header data_size (LE)
+            return struct.unpack("<Q", head[0x10:0x18])[0]  # GCZ header data_size (LE)
     except (OSError, struct.error):
         return 0
     return 0
@@ -230,8 +237,9 @@ def _run(cmd: list[str], out: Path, expected: int, rep: Reporter) -> None:
     env = dict(os.environ, NO_COLOR="1")
     with tempfile.TemporaryFile() as log:
         try:
-            proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                                    creationflags=flags, env=env)
+            proc = subprocess.Popen(
+                cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, creationflags=flags, env=env
+            )
         except OSError as e:
             raise ConvertError(f"Could not start the converter: {e}") from e
         try:
@@ -270,13 +278,16 @@ def _is_nkit_iso(path: Path) -> bool:
         return False
 
 
-NKIT_MESSAGE = ("This is an NKit image. NKit removes parts of the disc that a real console needs, and "
-                "ReWii can't put them back. Restore it to a full ISO with the NKit tool (\"Recover to "
-                "ISO\"), or use a full ISO, WBFS or RVZ copy instead.")
+NKIT_MESSAGE = (
+    "This is an NKit image. NKit removes parts of the disc that a real console needs, and "
+    "ReWii can't put them back. Restore it to a full ISO with the NKit tool (\"Recover to "
+    'ISO"), or use a full ISO, WBFS or RVZ copy instead.'
+)
 
 
-def to_iso(src: Path | str, dest: Path | str, progress: ProgressFn | None = None,
-           cancel: CancelToken | None = None) -> Path:
+def to_iso(
+    src: Path | str, dest: Path | str, progress: ProgressFn | None = None, cancel: CancelToken | None = None
+) -> Path:
     """Convert an RVZ/WIA/GCZ/WDF image to a plain ``.iso`` at ``dest``.
 
     Downloads nodtool if needed (RVZ/WIA/GCZ). The image is built under a
@@ -310,8 +321,10 @@ def to_iso(src: Path | str, dest: Path | str, progress: ProgressFn | None = None
     try:
         tool = find_tool(fmt)
         if tool is None and fmt == "WDF":
-            raise ConvertError("WDF images need Wiimms ISO Tools (wit). Install wit, or convert the "
-                               "file to ISO or WBFS with Wii Backup Manager first.")
+            raise ConvertError(
+                "WDF images need Wiimms ISO Tools (wit). Install wit, or convert the "
+                "file to ISO or WBFS with Wii Backup Manager first."
+            )
         if tool is None:
             rep.note("Downloading the disc converter")
             tool = Tool("nodtool", ensure_tool(progress, cancel))

@@ -5,6 +5,7 @@
 apps the user picked from the starter kit (:data:`rewii.core.osc.STARTER_KIT`;
 the essential ones by default), and point USB Loader GX at ReWii's layout.
 """
+
 from __future__ import annotations
 
 import time
@@ -23,8 +24,9 @@ NEXT_STEPS = "Next: add your games (Games → Add games)."
 @dataclass
 class SetupReport:
     """What :func:`setup_drive` did."""
+
     kit: osc.StarterKitReport
-    online_note: str = ""         # why the loader's online server wasn't set ("" = it was, or n/a)
+    online_note: str = ""  # why the loader's online server wasn't set ("" = it was, or n/a)
 
     def lines(self) -> tuple[list[str], bool]:
         """Plain-language lines for the user and whether anything went wrong."""
@@ -35,19 +37,26 @@ class SetupReport:
         return lines, bad
 
 
-def setup_drive(layout: DriveLayout, settings: Settings, progress: ProgressFn | None = None,
-                cancel: CancelToken | None = None,
-                which: str | Iterable[str] = "essential") -> SetupReport:
+def setup_drive(
+    layout: DriveLayout,
+    settings: Settings,
+    progress: ProgressFn | None = None,
+    cancel: CancelToken | None = None,
+    which: str | Iterable[str] = "essential",
+) -> SetupReport:
     """Set the drive up (see the module docstring). Raises ``DriveNotConnected`` if the
     drive isn't there; a failing app or loader setting is reported, not raised."""
     layout.ensure_dirs()
     from .. import __version__
-    layout.write_manifest({"created_by": "ReWii", "set_up_with": f"ReWii {__version__}",
-                           "updated": time.strftime("%Y-%m-%d %H:%M")})
+
+    layout.write_manifest(
+        {"created_by": "ReWii", "set_up_with": f"ReWii {__version__}", "updated": time.strftime("%Y-%m-%d %H:%M")}
+    )
     kit = osc.install_starter_kit(layout, settings.console_type, which, progress, cancel)
     note = ""
     try:
         from .online import apply_loader_defaults
+
         if layout.gx_config.parent.exists():
             apply_loader_defaults(layout, settings.online_server or "wiimmfi")
     except Cancelled:

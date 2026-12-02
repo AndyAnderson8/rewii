@@ -4,6 +4,7 @@ The drive health check (``health``) and the WAD risk check (``wad.Risk``) both r
 machine-readable code and a plain-language message; health findings
 may also name a fix (:class:`Fix`). The UI has one severity -> icon mapping.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -21,6 +22,7 @@ class Severity(StrEnum):
     * INFO - everything works; good to know or could be better (a slow flash stick, missing
       cover art, games that could take less space).
     """
+
     INFO = "info"
     WARNING = "warning"
     ERROR = "error"
@@ -38,6 +40,7 @@ class Severity(StrEnum):
 
 class Fix(StrEnum):
     """Every fix a finding can name. Members equal their text (``Fix.SPLIT_FILE == "split_file"``)."""
+
     # drive health - repaired by health.fix() itself (see SAFE_FIXES)
     FLATTEN_NESTED_APPS = "flatten_nested_apps"
     FLATTEN_APP_FOLDER = "flatten_app_folder"
@@ -47,18 +50,27 @@ class Fix(StrEnum):
     DELETE_MAC_JUNK = "delete_mac_junk"
     DELETE_TEMP_FILES = "delete_temp_files"
     # drive health - an action the UI offers elsewhere
-    FORMAT_DRIVE = "format_drive"                   # erase and format FAT32 (formatting)
-    INSTALL_STARTER_APPS = "install_starter_apps"   # Drive -> Set up (osc starter kit)
-    CONVERT_GAME = "convert_game"                   # convert or re-add the game (games)
-    REBUILD_GC_CHANNELS = "rebuild_gc_channels"     # GameCube channels whose game moved (channels)
-    DOWNLOAD_COVERS = "download_covers"             # games without cover art (covers; needs internet)
-    SHRINK_GAMES = "shrink_games"                   # full-size GameCube images -> CISO (games)
+    FORMAT_DRIVE = "format_drive"  # erase and format FAT32 (formatting)
+    INSTALL_STARTER_APPS = "install_starter_apps"  # Drive -> Set up (osc starter kit)
+    CONVERT_GAME = "convert_game"  # convert or re-add the game (games)
+    REBUILD_GC_CHANNELS = "rebuild_gc_channels"  # GameCube channels whose game moved (channels)
+    DOWNLOAD_COVERS = "download_covers"  # games without cover art (covers; needs internet)
+    SHRINK_GAMES = "shrink_games"  # full-size GameCube images -> CISO (games)
 
 
 #: Fixes ``health.fix`` applies by itself: renames/moves on the same drive, deleting
 #: macOS junk and ReWii's own unfinished files, splitting oversized files.
-SAFE_FIXES = frozenset({Fix.FLATTEN_NESTED_APPS, Fix.FLATTEN_APP_FOLDER, Fix.MOVE_WII_GAME,
-                        Fix.MOVE_GC_GAME, Fix.SPLIT_FILE, Fix.DELETE_MAC_JUNK, Fix.DELETE_TEMP_FILES})
+SAFE_FIXES = frozenset(
+    {
+        Fix.FLATTEN_NESTED_APPS,
+        Fix.FLATTEN_APP_FOLDER,
+        Fix.MOVE_WII_GAME,
+        Fix.MOVE_GC_GAME,
+        Fix.SPLIT_FILE,
+        Fix.DELETE_MAC_JUNK,
+        Fix.DELETE_TEMP_FILES,
+    }
+)
 
 
 #: What each fix does, in a few plain words (shown under the finding).
@@ -83,11 +95,11 @@ FIX_SUMMARY: dict[str, str] = {
 class Finding:
     """One problem (or note), in plain language."""
 
-    id: str                       # machine-readable kind, e.g. "nested_apps"
-    severity: Severity            # compares equal to "info" / "warning" / "error"
-    message: str                  # plain language for the user
+    id: str  # machine-readable kind, e.g. "nested_apps"
+    severity: Severity  # compares equal to "info" / "warning" / "error"
+    message: str  # plain language for the user
     fix_id: Optional[str] = None  # a Fix member (or None)
-    path: Optional[Path] = None   # the file/folder concerned, if any
+    path: Optional[Path] = None  # the file/folder concerned, if any
     data: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:

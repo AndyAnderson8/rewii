@@ -1,4 +1,5 @@
 """Health check + fixes on a synthetic drive folder."""
+
 from __future__ import annotations
 
 import os
@@ -9,14 +10,13 @@ import pytest
 
 from rewii.core.disc import GC_MAGIC, WII_DL_SECTORS, WII_MAGIC, WII_SECTOR
 from rewii.core.drives import Drive, Volume
-from rewii.core.health import (ERROR, INFO, WARN, Finding, FixError, check_drive, fix,
-                               split_file)
+from rewii.core.health import ERROR, INFO, WARN, Finding, FixError, check_drive, fix, split_file
 from rewii.core import health as H
 from rewii.core.layout import DriveLayout
 from rewii.core.progress import Cancelled, CancelToken
 from rewii.core.fileops import make_sparse, set_length
 
-GiB = 1024 ** 3
+GiB = 1024**3
 
 
 def check(*a, **k) -> list[Finding]:
@@ -30,7 +30,7 @@ def disc_header(gid: str, title: str, wii: bool, disc: int = 0) -> bytes:
     h[0:6] = gid.encode()
     h[6] = disc
     struct.pack_into(">II", h, 0x18, WII_MAGIC if wii else 0, 0 if wii else GC_MAGIC)
-    h[0x20:0x20 + len(title)] = title.encode()
+    h[0x20 : 0x20 + len(title)] = title.encode()
     return bytes(h)
 
 
@@ -67,10 +67,11 @@ def app(layout: DriveLayout, *parts: str, boot: bool = True) -> Path:
 @pytest.fixture
 def layout(tmp_path) -> DriveLayout:
     lay = DriveLayout(tmp_path / "usb")
-    lay.root.mkdir(parents=True, exist_ok=True)   # the drive is plugged in
+    lay.root.mkdir(parents=True, exist_ok=True)  # the drive is plugged in
     lay.ensure_dirs()
     from rewii.core import osc
-    for item in osc.starter_kit("essential"):      # what "Set up" installs
+
+    for item in osc.starter_kit("essential"):  # what "Set up" installs
         app(lay, item.folder.lower())
     return lay
 
@@ -80,10 +81,17 @@ def ids(findings: list[Finding]) -> list[str]:
 
 
 def good_drive(**kw) -> Drive:
-    base = dict(id="x", device="/dev/sdb", size=500_000_000_000, model="WD Elements", bus="USB",
-                removable=True, is_usb=True, partition_style="MBR",
-                volumes=[Volume("/dev/sdb1", 500_000_000_000, "FAT32", "REWII", ["/m"],
-                                free=200 * GiB, cluster_size=32768)])
+    base = dict(
+        id="x",
+        device="/dev/sdb",
+        size=500_000_000_000,
+        model="WD Elements",
+        bus="USB",
+        removable=True,
+        is_usb=True,
+        partition_style="MBR",
+        volumes=[Volume("/dev/sdb1", 500_000_000_000, "FAT32", "REWII", ["/m"], free=200 * GiB, cluster_size=32768)],
+    )
     base.update(kw)
     return Drive(**base)
 
@@ -109,14 +117,14 @@ def test_drive_level_checks():
     assert ids(check_drive(good_drive(size=4_000_000_000_000))) == ["too_big"]
     flash = check_drive(good_drive(model="SanDisk Cruzer Blade"))
     assert ids(flash) == ["flash_stick"] and flash[0].severity == INFO
-    low = check_drive(good_drive(volumes=vol("FAT32", free=100 * 1024 ** 2)))
+    low = check_drive(good_drive(volumes=vol("FAT32", free=100 * 1024**2)))
     assert ids(low) == ["low_space"] and low[0].severity == WARN
 
 
 # --------------------------------------------------------------------------- apps
 def test_nested_apps_and_fix(layout):
     app(layout, "apps", "wiimc")
-    app(layout, "apps", "usbloader_gx")          # conflicts with existing one: kept
+    app(layout, "apps", "usbloader_gx")  # conflicts with existing one: kept
     found = [f for f in check(layout) if f.id == "nested_apps"]
     assert len(found) == 1 and found[0].fix_id == "flatten_nested_apps"
     log = fix(layout, found[0])
@@ -158,13 +166,16 @@ def test_missing_starter_apps(tmp_path):
     f = next(f for f in check(lay) if f.id == "missing_apps")
     assert f.severity == WARN and "nintendont" in f.data["missing"]
     assert f.fix_id == "install_starter_apps" and not f.auto_fixable
-    app(lay, "Nintendont")                        # case-insensitive
+    app(lay, "Nintendont")  # case-insensitive
     f = next(f for f in check(lay) if f.id == "missing_apps")
-    assert f.severity == INFO                     # can play games; the rest of the kit is advice
+    assert f.severity == INFO  # can play games; the rest of the kit is advice
     # the check looks for exactly what "Set up" installs (one list: osc.STARTER_KIT)
     from rewii.core import osc
+
     assert set(f.data["missing"]) == {i.slug.lower() for i in osc.starter_kit("essential")} - {
-        "usbloader_gx", "nintendont"}
+        "usbloader_gx",
+        "nintendont",
+    }
     for item in osc.starter_kit("essential"):
         app(lay, item.folder)
     assert not [f for f in check(lay) if f.id == "missing_apps"]
@@ -193,7 +204,7 @@ def test_wii_wrong_folder_and_file_names(layout):
         fix(layout, f)
     assert (layout.wbfs / "Twilight Princess [RZDE01]" / "RZDE01.iso").exists()
     assert not (layout.wbfs / "Zelda").exists()
-    assert (keep / "SB4E01.wbfs").exists()        # user's folder title kept
+    assert (keep / "SB4E01.wbfs").exists()  # user's folder title kept
     assert check(layout) == []
 
 
@@ -225,9 +236,9 @@ def test_big_file_on_fat32_target(layout):
     p = make_wbfs(layout.wii_game_file("Brawl", "RSBE01"), "RSBE01", "BRAWL")
     with open(p, "r+b") as big:
         make_sparse(big)
-        set_length(big, 5 * GiB)                     # sparse
+        set_length(big, 5 * GiB)  # sparse
     f = next(f for f in check(layout) if f.id == "file_too_big")
-    assert f.fix_id == "split_file" and f.severity == WARN   # one game won't load: a warning, not a drive error
+    assert f.fix_id == "split_file" and f.severity == WARN  # one game won't load: a warning, not a drive error
     # on an NTFS drive big files are fine
     ntfs = good_drive(volumes=[Volume("/dev/sdb1", 1, "NTFS", free=100 * GiB)])
     assert "file_too_big" not in ids(check(layout, ntfs))
@@ -287,7 +298,7 @@ def test_mac_junk(layout):
     fix(layout, f, progress=events.append)
     assert events[-1].done == 5
     assert not (layout.root / ".Spotlight-V100").exists()
-    assert (layout.root / ".Trashes").exists()          # the Mac trash is the user's data
+    assert (layout.root / ".Trashes").exists()  # the Mac trash is the user's data
     assert (layout.apps / "usbloader_gx" / "boot.dol").exists()
     assert check(layout) == []
 
@@ -314,7 +325,7 @@ def test_split_file_cancel_rolls_back(tmp_path):
 
     def progress(ev):
         seen.append(ev.done)
-        if len(seen) == 3:                        # cancel during the second part
+        if len(seen) == 3:  # cancel during the second part
             tok.cancel()
 
     with pytest.raises(Cancelled):
@@ -325,6 +336,7 @@ def test_split_file_cancel_rolls_back(tmp_path):
 
 def test_split_fix_via_finding(layout, monkeypatch):
     import rewii.core.health as h
+
     p = make_wbfs(layout.wii_game_file("G", "RMCE01"), "RMCE01", "G")
     f = Finding("file_too_big", ERROR, "", "split_file", p)
     orig = h.split_file
