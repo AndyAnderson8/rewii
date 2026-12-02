@@ -85,6 +85,13 @@ to be simpler. Everything below is compared with 0.1.0.
   games, WiiWare, Virtual Console and other channels waiting in wad/) instead of a Type
   column, and Homebrew lists the core apps first under their own heading. Sorting sorts
   within each group, and the keyboard cursor steps over the headings.
+- Changes made to the drive outside ReWii (e.g., files copied, renamed or deleted in
+  Explorer or Finder) show up by themselves: the section on screen is read again a moment
+  after the drive changes. ReWii looks every few seconds without keeping anything on the
+  drive open, so it can still be ejected safely.
+- After a drive is chosen, Games, Saves, Cheats, Mods and Homebrew are read in the
+  background, so switching to them shows them at once; they're only read again when the
+  drive has changed since.
 - The drive list shows the drive in use first (marked "in use"), then drives that already
   have Wii folders, then the rest.
 - Uninstalling a core app (USB Loader GX, Nintendont, YAWMME, SaveGame Manager GX) asks
