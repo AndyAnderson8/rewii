@@ -454,7 +454,10 @@ async def test_first_start_asks_the_console_and_the_drive(tmp_path, monkeypatch)
         await until(pilot, lambda: not dlg.query_one("#ok", Button).disabled, "Continue to be enabled")
         dlg.query_one("#ok", Button).press()
         await until(pilot, lambda: app.drive_layout is not None, "the drive to be used")
-        await until(pilot, lambda: len(app.screen_stack) == 1 or not isinstance(app.screen, Welcome), "the dialog")
+        setup = await dialog(pilot, Wd.Confirm)                         # an empty drive: offered set-up
+        assert "Set up" in setup.t
+        setup.query_one("#no", Button).press()
+        await until(pilot, lambda: not any(w.group == "drv" and w.is_running for w in app.workers), "the use flow")
     s = Settings.load()
     assert (s.console_type, s.first_run_done) == ("vwii", True)
     assert app.drive_layout.root == tmp_path / "drive"
