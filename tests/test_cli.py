@@ -199,7 +199,9 @@ def test_setup_command_uses_the_core_setup(drive, capsys, monkeypatch, _isolated
     assert _isolated.console_type == "vwii"  # remembered
     assert entry.main(["setup", "--drive", str(drive), "-y"]) == 0
     out = capsys.readouterr().out
-    assert calls == [(drive, "vwii", "essential")] and "Installed: usbloader_gx" in out and "Next, add your games" in out
+    assert (
+        calls == [(drive, "vwii", "essential")] and "Installed: usbloader_gx" in out and "Next, add your games" in out
+    )
     assert entry.main(["setup", "--drive", str(drive), "-y", "--apps", "CleanRip,sntp"]) == 0
     assert calls[-1] == (drive, "vwii", ["CleanRip", "sntp"])
     assert (drive / "rewii" / "drive.json").is_file() and (drive / "apps").is_dir() and (drive / "wad").is_dir()
