@@ -15,12 +15,14 @@ while the version is 0.x, releases are marked as pre-releases.
   Homebrew Channel, Sync offers to add that channel to the Wii Menu, and to update it
   later. The channel has an animated tile and banner in ReWii's colours and a short music
   loop. The drive check notices when Sync is missing or older than ReWii's copy, or its
-  channel on the drive is out of date.
+  channel on the drive is out of date. Homebrew lists Sync with the core apps, to
+  install, update or uninstall like the others.
 - When Sync has run, Games marks channels it saw on the Wii as "on the Wii" and counts
   the WADs that are safe to delete (the Wii has exactly what's in them), and Drive shows the Wii's menu version, cIOS and
   free space.
 
 ### Fixed
+- Homebrew's "Core apps" filter was missing when the Open Shop Channel couldn't be reached.
 - Wii channels with the "Cover art and title" loading screen showed black and white
   stripes on a real Wii. The loader inside a channel can't read palette PNGs, which is
   what ReWii put in it. The style is no longer offered until it works (a full-colour cover

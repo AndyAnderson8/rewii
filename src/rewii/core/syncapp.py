@@ -159,6 +159,39 @@ def channel_current(layout: DriveLayout, app: SyncApp) -> bool:
     )
 
 
+@dataclass(frozen=True)
+class DriveState:
+    """This ReWii's Sync and the one on a drive."""
+
+    app: SyncApp  # this ReWii's
+    on_drive: Optional[str]  # the drive's version, "" if it has none, None if Sync isn't there
+    channel_ok: bool  # the drive's channel.wad is the one for the drive's Sync
+
+    @property
+    def needs_update(self) -> bool:
+        """Sync is on the drive, but older than this ReWii's, or without its channel.
+        (A newer Sync from a newer ReWii stays as it is.)"""
+        if self.on_drive is None:
+            return False
+        return not self.on_drive or older(self.on_drive, self.app.version) or not self.channel_ok
+
+    @property
+    def size(self) -> int:
+        return sum(len(b) for b in self.app.files.values())
+
+
+def drive_state(layout: Optional[DriveLayout]) -> Optional[DriveState]:
+    """How Sync on ``layout`` compares with this ReWii's (no drive: as if not on it), or
+    None if this copy of ReWii has no Sync."""
+    app = bundled()
+    if app is None:
+        return None
+    if layout is None:
+        return DriveState(app, None, False)
+    on_drive = drive_version(layout)
+    return DriveState(app, on_drive, bool(on_drive) and channel_current(layout, read_app(app_dir(layout)) or app))
+
+
 def put_on_drive(
     layout: DriveLayout, app: Optional[SyncApp] = None, cert_chain: Optional[bytes] = None
 ) -> tuple[bool, str]:

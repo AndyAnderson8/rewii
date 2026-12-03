@@ -9,7 +9,7 @@
 - **WADs**: add Virtual Console, WiiWare and other channel WADs to the drive for YAWMME; ReWii inspects each one and blocks dangerous ones (another console's system files).
 - **Saves**: back up Wii and GameCube saves into a folder you choose (every version kept) and restore them.
 - **Cheats** and **Mods**: pick Ocarina/Gecko cheat codes per game, and add Riivolution mods.
-- **Homebrew**: browse, install and update the Open Shop Channel's apps.
+- **Homebrew**: browse, install and update the Open Shop Channel's apps, and ReWii Sync.
 - **Drive**: format the USB drive as FAT32 at any size (Windows can't format drives over 32 GB as FAT32), set up the apps the Wii needs, and find and fix problems.
 - **Backup/Restore**: copy the whole drive to a folder you choose, and restore it.
 - **Guides**: step-by-step help for what's done on the Wii itself: installing channels, playing games and online, saves, ripping discs.

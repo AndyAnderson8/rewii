@@ -318,17 +318,17 @@ def check_apps(layout: DriveLayout) -> list[Finding]:
 def check_sync(layout: DriveLayout) -> list[Finding]:
     """ReWii Sync is on the drive, not older than the one this ReWii carries, and its
     channel on the drive is the one for it."""
-    app = syncapp.bundled()
-    if app is None:
+    st = syncapp.drive_state(layout)
+    if st is None:
         return []
-    on_drive = syncapp.drive_version(layout)
+    on_drive, version = st.on_drive, st.app.version
     if on_drive is None:
         msg = "ReWii Sync isn't on the drive. On the Wii, it installs your channels and backs up your saves."
     elif not on_drive:
-        msg = f"ReWii Sync on the drive has no version in its meta.xml. This ReWii has {app.version}."
-    elif syncapp.older(on_drive, app.version):
-        msg = f"ReWii Sync on the drive ({on_drive}) is older than this ReWii's ({app.version})."
-    elif not syncapp.channel_current(layout, syncapp.read_app(syncapp.app_dir(layout)) or app):
+        msg = f"ReWii Sync on the drive has no version in its meta.xml. This ReWii has {version}."
+    elif syncapp.older(on_drive, version):
+        msg = f"ReWii Sync on the drive ({on_drive}) is older than this ReWii's ({version})."
+    elif not st.channel_ok:
         msg = "ReWii Sync's channel on the drive is missing or out of date, so Sync can't add or update itself."
     else:
         return []
