@@ -32,6 +32,9 @@ to be simpler. Everything below is compared with 0.1.0.
 - ReWii has an icon, and names its window "ReWii".
 
 ### Changed
+- Channels use Configurable USB Loader v55, oggzee's own release build, and every release
+  includes its source code (and its DIP plugin's). NOTICE.md names the exact versions ReWii
+  ships and what is still unverified.
 - New tagline: "ReWii: all-in-one terminal toolkit for softmodded Wiis" (README, `rewii --help`).
 - Games and channels go straight onto the drive: "Add games…" takes Wii and GameCube
   games and channel WADs together, converts what needs converting and copies them there.
