@@ -674,6 +674,9 @@ def normalize_drive(
 
 # --------------------------------------------------------------------------- damage checks
 CHECKS_NAME = "game-checks.json"  # in the drive's rewii/ folder
+#: Bumped when the check itself changes, so verdicts an older check recorded are forgotten
+#: (2: clusters the game never reads no longer count, which wrongly failed Wii Sports Resort)
+CHECK_VERSION = 2
 
 
 def _check_key(layout: DriveLayout, game: Game) -> str:
@@ -691,6 +694,7 @@ def record_check(layout: DriveLayout, game: Game, result: "VerifyResult") -> Non
         data = {}
     st = game.path.stat()
     data[_check_key(layout, game)] = {
+        "v": CHECK_VERSION,
         "size": st.st_size,
         "mtime": int(st.st_mtime),
         "ok": result.ok,
@@ -702,7 +706,7 @@ def record_check(layout: DriveLayout, game: Game, result: "VerifyResult") -> Non
 
 def damaged_games(layout: DriveLayout, games: list[Game]) -> dict[str, str]:
     """Game path -> what's wrong, for drive games whose last damage check failed (and
-    whose file hasn't changed since)."""
+    whose file hasn't changed since, by the current version of the check)."""
     try:
         data = json.loads((layout.rewii / CHECKS_NAME).read_text("utf-8"))
     except (OSError, ValueError):
@@ -716,6 +720,7 @@ def damaged_games(layout: DriveLayout, games: list[Game]) -> dict[str, str]:
             continue
         if (
             isinstance(rec, dict)
+            and rec.get("v") == CHECK_VERSION
             and not rec.get("ok", True)
             and rec.get("size") == st.st_size
             and rec.get("mtime") == int(st.st_mtime)
