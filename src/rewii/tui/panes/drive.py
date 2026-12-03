@@ -567,7 +567,7 @@ class DrivePane(Pane):
             body += "\n".join("• " + w for w in plan.warnings) + "\n\n"
         body += (
             "EVERYTHING ON THIS DRIVE WILL BE ERASED. Copy anything you want to keep first "
-            "(Backup & restore → Back up drive…)."
+            "(Backup/Restore → Back up drive…)."
         )
         if plan.requires_admin and not FM.is_admin():
             body += "\n\nYour computer will ask for an administrator password."

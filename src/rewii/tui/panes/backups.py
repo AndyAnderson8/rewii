@@ -1,4 +1,4 @@
-"""Backup & restore: copy the Wii's USB drive into a folder you choose, and put a backup back."""
+"""Backup/Restore: copy the Wii's USB drive into a folder you choose, and put a backup back."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ class BackupsPane(Pane):
     """
 
     def compose(self) -> ComposeResult:
-        yield Label("Backup & restore", classes="title")
+        yield Label("Backup/Restore", classes="title")
         yield Static(
             "Keep a copy of the Wii's drive on another disk, so nothing is lost if the drive fails.", classes="hint"
         )
