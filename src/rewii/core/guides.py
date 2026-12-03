@@ -171,11 +171,12 @@ A Wii mini, Family Edition or Wii U can't rip GameCube discs.
 ([third-party notices](https://github.com/AndyAnderson8/rewii/blob/main/NOTICE.md)).
 
 **In the channels ReWii makes**
-- **Configurable USB Loader** (cfg-loader) by oggzee and contributors. The loader each Wii
-  game channel starts its game with. [github.com/jayfen7/cfg-loader](https://github.com/jayfen7/cfg-loader)
-- **CRAP** (later WiiGSC) by WiiCrazy. ReWii's channel layout, its loader builds and the
+- **Configurable USB Loader** (cfg-loader) by oggzee and contributors, version 55. The
+  loader each Wii game channel starts its game with. Its source code comes with every ReWii
+  release. [github.com/jayfen7/cfg-loader](https://github.com/jayfen7/cfg-loader)
+- **CRAP** (later WiiGSC) by WiiCrazy. ReWii's channel layout, its NAND loader and the
   ticket and TMD templates come from it. [gamebrew.org/wiki/WiiGSC](https://gamebrew.org/wiki/WiiGSC)
-- **NAND loader**, as included with CRAP. The small program that starts a channel.
+- **NAND loader** by marcan, as included with CRAP. The small program that starts a channel.
   [wiibrew.org/wiki/NANDLoader](https://wiibrew.org/wiki/NANDLoader)
 - **USB Loader GX** by Dimok, blackb0x and contributors. The banner template for GameCube
   channels, and the loader ReWii sets the drive up for. [github.com/wiidev/usbloadergx](https://github.com/wiidev/usbloadergx)

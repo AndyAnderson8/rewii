@@ -70,9 +70,23 @@ jobs:
           name: ${{ matrix.asset }}
           path: dist/${{ matrix.asset }}
 
+  # The GPL programs ReWii ships (cfg-loader, see NOTICE.md) must come with their source.
+  # This fetches it, checks the pinned hashes and hands it to the release. It runs on every
+  # push so a dead download link shows up long before a release needs it.
+  third-party-sources:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - run: bash tools/third_party_sources.sh dist
+      - run: cp NOTICE.md dist/NOTICE.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: third-party-sources
+          path: dist/*
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, third-party-sources]
     runs-on: ubuntu-latest
     permissions:
       contents: write
