@@ -485,7 +485,7 @@ def cmd_format_drive(a: Any) -> int:
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="rewii",
-        description="ReWii: all-in-one terminal toolkit for softmodded Wiis. "
+        description="ReWii, the all-in-one terminal toolkit for softmodded Wiis. "
         "Run without arguments (or with just --drive PATH) for the full app.",
         epilog="Exit codes: 0 done, 1 failed or problems found, 2 wrong usage.",
     )
@@ -569,7 +569,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--style", choices=list(FORWARDER_STYLES))
     p.add_argument("--out")
     p.add_argument("--wbfs-partition", action="store_true", help="for old WBFS-formatted drives instead of FAT32")
-    p.add_argument("--drive", help="the Wii drive: channels go into its wad/ folder (GameCube games must be on it)")
+    p.add_argument("--drive", help="the Wii's drive (channels go into its wad/ folder; GameCube games must be on it)")
     p.set_defaults(fn=cmd_channel)
     return ap
 

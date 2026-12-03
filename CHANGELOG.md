@@ -106,6 +106,11 @@ to be simpler. Everything below is compared with 0.1.0.
   offered when setting up a drive (the softmod guide installs it).
 - Text says "USB drive" where it first mentions the Wii's drive, and "check" and "select"
   in lists.
+- The guides are rewritten to read more naturally: steps only for what you do, extra
+  notes after them, and fewer colons throughout the app's text. The flash-stick note
+  ("a hard drive or SSD is faster") is gone; the Wii's USB 2.0 port is the limit either way.
+- List group headings are drawn as their own band and the stripes start again under each
+  one. Games' Channel column says "ready" for a channel waiting to be installed.
 - A guide that needs an app on the drive (CleanRip) shows it in a banner at the top, with an
   "Install CleanRip" button.
 - The channel setting is "Channel loading screen": "Cover art and title", "Black" or

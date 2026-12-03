@@ -74,7 +74,7 @@ class InsufficientSpace(BackupError):
 
     def __init__(self, needed: int, free: int):
         super().__init__(
-            f"Not enough free space on the target: this needs {human_size(needed)} but only {human_size(free)} is free."
+            f"Not enough free space on the target. This needs {human_size(needed)}, but only {human_size(free)} is free."
         )
         self.needed = needed
         self.free = free

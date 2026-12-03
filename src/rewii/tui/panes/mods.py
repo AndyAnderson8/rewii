@@ -199,7 +199,7 @@ class ModsPane(Pane):
         body = f"{res.name}: {len(res.placed)} file(s)/folder(s) put on the drive."
         if res.warnings:
             body += "\n\nCheck these:\n" + "\n".join(f"• {w}" for w in res.warnings)
-        body += "\n\nOn the Wii: insert the game disc, start Riivolution from the Homebrew Channel and turn the mod on."
+        body += "\n\nOn the Wii, insert the game disc, start Riivolution from the Homebrew Channel and turn the mod on."
         await self.message("Mod added", body, error=bool(res.warnings))
 
     @action("mods")

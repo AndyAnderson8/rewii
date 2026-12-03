@@ -177,7 +177,7 @@ def check_drive(drive: Drive) -> list[Finding]:
                 Finding(
                     "low_space",
                     INFO,
-                    f"Only {human_size(free)} free: not enough for most Wii games (up to 8 GB each).",
+                    f"Only {human_size(free)} free, which isn't enough for most Wii games (up to 8 GB each).",
                     data={"free": free},
                 )
             )

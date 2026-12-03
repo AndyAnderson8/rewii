@@ -55,7 +55,8 @@ class SettingsPane(Pane):
                 yield Label("Shrink games")
                 yield Switch(s.scrub_games, id="scrub")
                 yield Static(
-                    "Leaves out unused space (Wii: WBFS, GameCube: CISO). Games play the same.", classes="note"
+                    "Leaves out unused space (Wii games as WBFS, GameCube games as CISO). Games play the same.",
+                    classes="note",
                 )
             yield Label("Your Wii", classes="group")
             with Horizontal(classes="row"):

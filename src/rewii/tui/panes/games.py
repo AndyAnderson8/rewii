@@ -45,7 +45,7 @@ GROUPS = (
     "Other channels",
 )
 INSTALL_HINT = (
-    "On the Wii: open YAWMME from the Homebrew Channel, pick the WAD(s) and choose "
+    "On the Wii, open YAWMME from the Homebrew Channel, pick the WADs and choose "
     "Install. See Guides → Install channels and WADs."
 )
 
@@ -316,7 +316,7 @@ class GamesPane(Pane):
         if layout is None:
             return
         picked = await self.pick(
-            "Add games to the drive (Wii and GameCube games, or channel WADs: Virtual Console, WiiWare)",
+            "Add games to the drive (Wii and GameCube games, or Virtual Console and WiiWare WADs)",
             exts=GAME_EXTS | {".wad"},
             multiple=True,
         )
@@ -623,7 +623,7 @@ class GamesPane(Pane):
         if g.problem:
             lines.append(f"Problem:   {g.problem}")
         if brick_risk(g.game_id):
-            lines.append("\nThis game can't have a channel: its banner is known to crash the Wii Menu.")
+            lines.append("\nThis game can't have a channel, because its banner is known to crash the Wii Menu.")
         found = await self.bg("Looking at the drive", lambda: _related(lay, g)) if lay is not None else ([], [])
         saves, mods = found if found is not FAILED else ([], [])
         if mods:
