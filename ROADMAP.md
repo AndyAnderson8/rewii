@@ -4,15 +4,42 @@ Ideas for ReWii's future. Nothing here is promised or scheduled.
 
 ## ReWii Sync
 
-A small app you open from the Homebrew Channel that keeps the Wii's channels in step with
-the USB drive. ReWii writes a list of the channels it made, and Sync shows a plan
-("Install 3, update 1, remove 2") and does it after one press of A. No more YAWMME for
-ReWii's channels.
+A Wii app for the parts of ReWii that need the Wii itself. ReWii on the PC manages the
+drive; Sync manages what's inside the Wii, which a PC can't reach. Cheats, mods, homebrew
+and GameCube saves already work from the drive, so Sync leaves them to ReWii.
 
-- Only touches the kinds of channels ReWii makes and your own Virtual Console and WiiWare
-  games. Anything else, especially system titles, is refused.
-- Written in C for the Wii (devkitPPC and libogc) and needs d2x cIOS.
-- Tested in Dolphin first, then on a real Wii before any release.
+It looks like a small ReWii (sections down the side, a table with checkboxes, buttons and
+hints along the bottom) and works with the Wii Remote's pointer as well as the D-pad.
+
+1. **Channels** (replaces YAWMME). Every channel on the drive and on the Wii, grouped like
+   ReWii's tables, with Install / Update and Remove from Wii. Removing is only for
+   ordinary channels, after a confirmation, and never the Homebrew Channel or Sync. The
+   status line shows the Wii's free blocks and warns before an install that won't fit.
+2. **Wii.** Region, Wii Menu version, whether d2x cIOS is there, and free space. Sync also
+   writes this to the drive, so ReWii can show which channels are on the Wii (and which
+   WADs are safe to delete, if someone wants the space back).
+3. **Saves** (replaces SaveGame Manager GX). Back up Wii saves to the drive in the format
+   ReWii reads, and put them back.
+4. **A channel of its own**, with an animated tile and banner and a short music loop,
+   tested on Dolphin's Wii Menu first. ReWii puts it on the drive during setup.
+
+Out of scope: launching games or mods (that's a loader's job), and managing files on the
+drive (ReWii on the PC does that). Written in C (devkitPPC and libogc), needs d2x cIOS to
+install, tested in Dolphin and then on a real Wii before any release.
+
+## Cheats turned on for you
+
+ReWii writes the cheat file, but you still turn cheats on yourself in USB Loader GX. ReWii
+could set that in USB Loader GX's per-game settings on the drive when you pick cheats, and
+start a game's channel with cheats on (the loader takes settings when the channel starts,
+as it does `ios=249`; to be checked in its source first).
+
+## Mods without the game disc
+
+Riivolution plays mods from the game disc only. ReWii could instead build a modded copy of
+a game on the PC that any USB loader shows as its own game. Mods that swap files would
+work; mods that patch code the game loads later might not, so ReWii would check each mod
+and say when it can't. Needs a look at popular mods before it's planned.
 
 ## Cover art loading screen for Wii channels
 
