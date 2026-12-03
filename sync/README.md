@@ -38,3 +38,9 @@ d2x cIOS is what lets a real Wii install them.
 Tested in Dolphin: the plan (install, update, already installed, system title refused),
 leaving without changes, and the refused install. Installing still has to be tested on a
 real Wii. Don't use it until it has been.
+
+## Pictures and fonts
+
+`source/assets.c` and `apps/ReWiiSync/icon.png` are made by `tools/mkassets.py` from
+ReWii's logo (`packaging/icon.png`) and DejaVu Sans, whose Bitstream Vera license allows
+embedding it. Run it again after changing either, and commit what it writes.

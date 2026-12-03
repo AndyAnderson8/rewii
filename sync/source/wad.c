@@ -167,19 +167,19 @@ int wad_install(const wad_info *info, void (*progress)(u64 done, u64 total), cha
     if (w.h.crl_len) crl = read_at(w.f, w.crl_off, w.h.crl_len);
     buf = memalign(32, CHUNK);
     if (!certs || !tik || !buf || (w.h.crl_len && !crl)) {
-        snprintf(err, errlen, "can't read the WAD (or out of memory)");
+        snprintf(err, errlen, "can't read the WAD");
         goto out;
     }
     ret = ES_AddTicket((signed_blob *)tik, w.h.tik_len, (signed_blob *)certs, w.h.certs_len,
                        (signed_blob *)crl, w.h.crl_len);
     if (ret < 0) {
-        snprintf(err, errlen, "the Wii refused the ticket (error %d)", ret);
+        snprintf(err, errlen, "ticket refused (%d)", ret);
         goto out;
     }
     ret = ES_AddTitleStart((signed_blob *)w.tmd, w.h.tmd_len, (signed_blob *)certs, w.h.certs_len,
                            (signed_blob *)crl, w.h.crl_len);
     if (ret < 0) {
-        snprintf(err, errlen, "the Wii refused the title (error %d)", ret);
+        snprintf(err, errlen, "title refused (%d)", ret);
         goto out;
     }
     started = 1;
@@ -192,7 +192,7 @@ int wad_install(const wad_info *info, void (*progress)(u64 done, u64 total), cha
         s32 cfd = ES_AddContentStart(t->title_id, c->cid);
         if (cfd < 0) {
             ret = cfd;
-            snprintf(err, errlen, "the Wii refused content %u (error %d)", (unsigned)i, ret);
+            snprintf(err, errlen, "content %u refused (%d)", (unsigned)i, ret);
             goto out;
         }
         if (fseek(w.f, off, SEEK_SET) != 0) {
@@ -209,7 +209,7 @@ int wad_install(const wad_info *info, void (*progress)(u64 done, u64 total), cha
             }
             ret = ES_AddContentData(cfd, buf, n);
             if (ret < 0) {
-                snprintf(err, errlen, "writing content %u failed (error %d)", (unsigned)i, ret);
+                snprintf(err, errlen, "writing content %u failed (%d)", (unsigned)i, ret);
                 goto out;
             }
             left -= n;
@@ -218,14 +218,14 @@ int wad_install(const wad_info *info, void (*progress)(u64 done, u64 total), cha
         }
         ret = ES_AddContentFinish(cfd);
         if (ret < 0) {
-            snprintf(err, errlen, "content %u didn't check out (error %d)", (unsigned)i, ret);
+            snprintf(err, errlen, "content %u is damaged (%d)", (unsigned)i, ret);
             goto out;
         }
         off += round_up(round_up((u32)c->size, 16), 64);
     }
     ret = ES_AddTitleFinish();
     if (ret < 0) {
-        snprintf(err, errlen, "finishing the install failed (error %d)", ret);
+        snprintf(err, errlen, "couldn't finish (%d)", ret);
         goto out;
     }
     started = 0;
