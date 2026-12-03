@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<app version="1">
+  <name>ReWii Sync</name>
+  <coder>ReWii</coder>
+  <version>0.1</version>
+  <short_description>Install ReWii's channels</short_description>
+  <long_description>Installs the channel WADs ReWii put in the USB drive's wad folder. It shows what it will do first, and only installs ordinary channels. Needs d2x cIOS in slot 249.</long_description>
+  <ahb_access/>
+</app>
