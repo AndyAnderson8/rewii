@@ -9,6 +9,7 @@ Skipped but harmless (listed in ``Extracted.skipped``): entries whose names
 can't exist on FAT32/Windows - control or ``*?"<>|`` characters, reserved
 device names (``CON``, ``NUL``, ``COM1`` ...), names ending in a dot or space.
 """
+
 from __future__ import annotations
 
 import re
@@ -22,7 +23,7 @@ from .fileops import is_reserved_name, part_path
 from .progress import CancelToken, ProgressFn, Reporter
 from .errors import ReWiiError
 
-MAX_UNCOMPRESSED = 4 * 1024 ** 3      # zip-bomb guard
+MAX_UNCOMPRESSED = 4 * 1024**3  # zip-bomb guard
 CHUNK = 256 * 1024
 
 _BAD_CHARS = set(':*?"<>|')
@@ -49,7 +50,7 @@ def safe_parts(name: str) -> Optional[list[str]]:
     is_dir = n.endswith("/")
     parts = [p for p in n.split("/") if p not in ("", ".")]
     for p in parts:
-        if p == ".." or ":" in p:           # traversal / drive letters / alternate streams
+        if p == ".." or ":" in p:  # traversal / drive letters / alternate streams
             raise ArchiveError(f"unsafe path in archive: {name!r}")
     for p in parts:
         if any(c in _BAD_CHARS for c in p) or any(ord(c) < 32 for c in p):
@@ -66,8 +67,9 @@ def safe_parts(name: str) -> Optional[list[str]]:
 @dataclass
 class Extracted:
     """What :func:`extract_zip` did."""
+
     written: list[Path] = field(default_factory=list)
-    skipped: list[str] = field(default_factory=list)    # entries ``allow`` turned down
+    skipped: list[str] = field(default_factory=list)  # entries ``allow`` turned down
 
 
 Mapping = Callable[[Sequence[str]], dict[str, str]]
@@ -82,19 +84,22 @@ def _identity(names: Sequence[str]) -> dict[str, str]:
     return out
 
 
-def plan_zip(z: zipfile.ZipFile, mapping: Optional[Mapping] = None,
-             max_total: int = MAX_UNCOMPRESSED,
-             skipped: Optional[list[str]] = None) -> list[tuple[zipfile.ZipInfo, str]]:
+def plan_zip(
+    z: zipfile.ZipFile,
+    mapping: Optional[Mapping] = None,
+    max_total: int = MAX_UNCOMPRESSED,
+    skipped: Optional[list[str]] = None,
+) -> list[tuple[zipfile.ZipInfo, str]]:
     """Validate every entry of ``z`` and return ``(info, destination)`` pairs
     (POSIX paths relative to the extraction root) for its files.
 
     ``mapping`` turns the entry names into destinations (default: unchanged);
     entries it leaves out are dropped. Destinations are validated again.
     """
-    usable: dict[str, zipfile.ZipInfo] = {}          # an exact repeat of a name: the last one wins
+    usable: dict[str, zipfile.ZipInfo] = {}  # an exact repeat of a name: the last one wins
     for i in z.infolist():
         try:
-            safe_parts(i.filename)                   # directories are checked too
+            safe_parts(i.filename)  # directories are checked too
         except UnusableName:
             if skipped is not None and not i.is_dir():
                 skipped.append(i.filename)
@@ -116,8 +121,7 @@ def plan_zip(z: zipfile.ZipFile, mapping: Optional[Mapping] = None,
         rel = "/".join(parts)
         key = rel.casefold()
         if key in seen:
-            raise ArchiveError(f"archive has the same file twice: {seen[key]!r} and "
-                               f"{info.filename!r}")
+            raise ArchiveError(f"archive has the same file twice: {seen[key]!r} and {info.filename!r}")
         seen[key] = info.filename
         out.append((info, rel))
     # a file may not also be used as a folder ("a" and "a/b")
@@ -130,12 +134,16 @@ def plan_zip(z: zipfile.ZipFile, mapping: Optional[Mapping] = None,
     return out
 
 
-def extract_zip(zip_path: Path | str, dest_root: Path | str, *,
-                mapping: Optional[Mapping] = None,
-                allow: Optional[Callable[[str], bool]] = None,
-                max_total: int = MAX_UNCOMPRESSED,
-                progress: Optional[ProgressFn] = None,
-                cancel: Optional[CancelToken] = None) -> Extracted:
+def extract_zip(
+    zip_path: Path | str,
+    dest_root: Path | str,
+    *,
+    mapping: Optional[Mapping] = None,
+    allow: Optional[Callable[[str], bool]] = None,
+    max_total: int = MAX_UNCOMPRESSED,
+    progress: Optional[ProgressFn] = None,
+    cancel: Optional[CancelToken] = None,
+) -> Extracted:
     """Safely extract ``zip_path`` under ``dest_root``.
 
     ``allow(destination)`` may turn individual files down (they are listed in

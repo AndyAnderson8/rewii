@@ -10,6 +10,12 @@ on:
     branches: [main, dev]
   workflow_dispatch:
 
+# Jobs can only read the repository unless they say otherwise (only "release" may write).
+# Actions are pinned to exact commits (the tag is in the comment): a tag can be moved to
+# other code later, and these run in the job that builds the released apps.
+permissions:
+  contents: read
+
 jobs:
   build:
     strategy:
@@ -28,14 +34,15 @@ jobs:
             asset: rewii-macos-x86_64
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
         with:
           python-version: "3.12"
       - run: uv sync --all-groups
       # ruff and mypy are dev dependencies (pinned by uv.lock) and run inside the project
       # environment, so mypy sees the real types of textual, httpx, Pillow...
       - run: uv run ruff check src tests
+      - run: uv run ruff format --check src tests
       - run: uv run mypy src/rewii
       - run: uv run pytest -q
       - name: A release tag must match the version in pyproject.toml
@@ -58,19 +65,33 @@ jobs:
           # executable: builds and verifies a Wii and a GameCube channel from synthetic discs
           "$exe" selftest
           mv "$exe" "dist/${{ matrix.asset }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
           name: ${{ matrix.asset }}
           path: dist/${{ matrix.asset }}
 
+  # The GPL programs ReWii ships (cfg-loader, see NOTICE.md) must come with their source.
+  # This fetches it, checks the pinned hashes and hands it to the release. It runs on every
+  # push so a dead download link shows up long before a release needs it.
+  third-party-sources:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - run: bash tools/third_party_sources.sh dist
+      - run: cp NOTICE.md dist/NOTICE.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: third-party-sources
+          path: dist/*
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, third-party-sources]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
       - name: The tag must be on main
         run: |
           git fetch --no-tags origin main
@@ -78,7 +99,7 @@ jobs:
             echo "::error::$GITHUB_REF_NAME is not on main - release by merging dev into main first"
             exit 1
           fi
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
         with:
           path: dist
           merge-multiple: true
@@ -97,7 +118,7 @@ jobs:
             exit 1
           fi
           cat notes.md
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60  # v3
         with:
           files: dist/*
           body_path: notes.md

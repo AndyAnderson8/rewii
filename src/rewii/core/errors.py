@@ -11,6 +11,7 @@ A few also keep a built-in second base (``ValueError``, ``KeyError``,
 ``OSError``) so ``except ValueError`` style callers keep working.
 :class:`rewii.core.progress.Cancelled` is deliberately *not* an error.
 """
+
 from __future__ import annotations
 
 

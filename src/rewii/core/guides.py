@@ -1,9 +1,10 @@
-"""Step-by-step guides for the parts that happen on the Wii itself.
-
-ReWii prepares the files on the drive ("prepare" action), then the guide tells
-the user exactly what to press. Content condensed from wii.hacks.guide.
-Exploiting/installing the Homebrew Channel is out of scope.
+"""Step-by-step guides for the parts that happen on the Wii itself, after it has been
+softmodded. ReWii prepares the files on the drive ("prepare" action), then the guide tells
+the user exactly what to press. Content condensed from wii.hacks.guide, which also covers
+the softmod itself (installing the Homebrew Channel, BootMii and the NAND backup) and the
+d2x cIOS: those are prerequisites, out of ReWii's scope.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -23,200 +24,186 @@ class Guide:
     id: str
     title: str
     summary: str
-    body: str                       # markdown
-    prepare: str = ""               # action id the UI can run before the steps
-    consoles: tuple[str, ...] = ("wii", "vwii", "mini", "family")
+    body: str  # markdown
+    prepare: str = ""  # action id the UI can run before the steps
     essential: bool = False
     link: str = ""
 
 
 GUIDES: list[Guide] = [
     Guide(
-        "start", "Start here: the ReWii setup",
-        "The order to do things in on a freshly softmodded Wii.",
+        "start",
+        "Start here",
+        "What to do once your Wii has the Homebrew Channel and cIOS.",
         """\
-Your Wii already has the **Homebrew Channel**. With ReWii everything lives on **one USB drive**.
+ReWii picks up after the softmod. If your Wii doesn't have the Homebrew Channel yet, follow
+https://wii.hacks.guide first. That guide also has you back up the Wii's memory (NAND) with
+BootMii. Keep nand.bin and keys.bin somewhere besides the SD card, because they're what gets
+a bricked Wii working again. To play games from USB you also need the d2x cIOS, which the
+same guide installs (https://wii.hacks.guide/cios).
 
-1. **Drive → Prepare** – formats the drive FAT32 (erases it!). Skip if it's already FAT32.
-2. **Drive → Set up** – installs the starter apps (USB Loader GX, Nintendont, YAWMME,
-   SaveGame Manager GX, WiiXplorer, nanddumper, Priiloader, d2x cIOS installer, SysCheck).
-3. On the Wii: **Back up your NAND** (guide below). Do this before anything else.
-4. On the Wii: **Install Priiloader** (brick protection).
-5. On the Wii: **Install the d2x cIOS** (needed to play games from USB).
-6. **Games → Add games**, then **Put on drive**, then **Covers**.
-7. Optional: **Make channels** so games (Wii and GameCube) show up on the Wii Menu.
+1. Plug the USB drive into your computer, then go to **Drive** and press **Use drive**. If
+   the Wii can't read the drive, ReWii asks to format it first, which erases it. Then it
+   installs USB Loader GX, Nintendont, YAWMME and SaveGame Manager GX.
+2. **Games → Add games** to put your games on the drive. Their cover art comes along.
+3. To get games on the Wii Menu too, select them and press **Create channels**.
 
-Plug the drive into the **back USB port closest to the edge of the Wii** (port 0).
-Hard drives and SSDs are more reliable than flash sticks. 3.5" drives need their own power.
-""", essential=True),
+On the Wii, use the back USB port closest to the edge (port 0).
+""",
+        essential=True,
+        link="https://wii.hacks.guide",
+    ),
     Guide(
-        "nand-backup", "Back up your Wii's NAND",
-        "A full copy of the Wii's internal memory - your undo button if anything goes wrong.",
-        """\
-**Do this first.** A NAND backup can save a bricked Wii.
-
-**Prepare:** ReWii puts *nanddumper@ios* on the drive (Drive → Set up includes it).
-
-On the Wii:
-1. Open the **Homebrew Channel** and start **nanddumper@ios**.
-2. Choose to dump to **USB** and wait (5–10 minutes). Don't turn the Wii off.
-3. When it's done, return to the Homebrew Channel and turn the Wii off.
-
-Back on the computer, plug the drive in and use **Backups → NAND → Collect from drive**.
-ReWii checks the dump, names it by console and keeps it in your library.
-Keep a second copy somewhere safe (cloud, another disk).
-
-*BootMii* can also back up the NAND, but it needs an SD card.
-""", prepare="nanddumper", essential=True, link="https://wii.hacks.guide/nand-backup"),
-    Guide(
-        "priiloader", "Install Priiloader (brick protection)",
-        "Lets you recover from most bricks and blocks Nintendo updates.",
-        """\
-**Prepare:** ReWii puts *Priiloader* in apps/ on the drive.
-
-On the Wii:
-1. Open the **Homebrew Channel** → **Priiloader**.
-2. Press **+** to install. Wait for "Done", then exit.
-3. Turn the Wii off. Turn it on **while holding RESET** – Priiloader's menu appears.
-4. **System Menu Hacks**: turn on *Block Disc Updates* and *Block Online Updates*
-   (Wii mini: *Block Disc Updates*). Optional: *Remove Deflicker*. Save.
-5. Choose **System Menu** to continue.
-
-To enter Priiloader later: hold RESET while turning the Wii on.
-""", prepare="priiloader", consoles=("wii", "vwii", "mini", "family"), essential=True,
-        link="https://wii.hacks.guide/priiloader"),
-    Guide(
-        "cios", "Install the d2x cIOS (play games from USB)",
-        "USB Loader GX and game channels need it.",
-        """\
-**Prepare:** ReWii downloads the four base IOS files from Nintendo's servers for your console
-and puts them on the drive together with the d2x cIOS installer. Set your console type in
-Settings first.
-
-On the Wii (original Wii / Family Edition / vWii):
-1. Homebrew Channel → **d2x cIOS Installer**. Press A to continue.
-2. Set: **cIOS d2x v11-beta3**, **base 56**, **slot 249**, revision 65535. Press A, then A to install.
-3. Repeat with **base 57 → slot 250**, then **base 38 → slot 248**, then **base 58 → slot 251**.
-4. Press B to exit when all four are done.
-
-Wii mini uses the special *d2xl* installer: only **base 57 → slot 249**.
-""", prepare="cios", essential=True, link="https://wii.hacks.guide/cios"),
-    Guide(
-        "install-wads", "Install channels and WADs (YAWMME)",
+        "install-wads",
+        "Install channels and WADs (YAWMME)",
         "Put game channels, Virtual Console or WiiWare titles on the Wii Menu.",
         """\
-**Prepare:** Games → *Make channel*, or Channels & WADs → *Put on drive*. Files go to the
-drive's **wad/** folder. GameCube channels start the game in Nintendont; make them after the
-game is on the drive, and make them again if you rename or move the game.
+In ReWii, **Games → Create channels** makes channels for your games, and **Games → Add
+games** also takes Virtual Console and WiiWare WADs. Both land in the drive's wad/ folder.
 
 On the Wii:
-1. Homebrew Channel → **YAWM ModMii Edition**. Choose **USB** as the source if asked.
-2. It opens the **wad/** folder. Highlight a WAD, press **+** to mark it (mark several if you like).
-3. Press **A** and choose **Install**. Wait until each one says *Success*.
-4. Press HOME to exit. The new channels are on the Wii Menu.
+1. Open **YAWM ModMii Edition** from the Homebrew Channel. Choose USB if it asks.
+2. Highlight each WAD you want and press **+** to mark it.
+3. Press **A**, choose **Install** and wait for *Success*.
+4. Press HOME to exit.
 
-Never install WADs meant for another region or for the Wii U (vWii) – ReWii warns you.
-To remove a channel, use the Wii's own Data Management, or YAWMME's *Uninstall*.
-""", link="https://wii.hacks.guide/yawmme"),
+The new channels show up on the Wii Menu. Stick to WADs for your own region, and never
+install ones made for the Wii U (vWii). ReWii warns you about both. To remove a channel,
+use the Wii's Data Management or YAWMME's *Uninstall*.
+
+If you move a GameCube game later, its channel stops finding it. The drive check spots
+this and has a button that rebuilds the channel.
+""",
+        link="https://wii.hacks.guide/yawmme",
+    ),
     Guide(
-        "usbloadergx", "Play games with USB Loader GX",
-        "The game launcher for Wii and GameCube games on your drive.",
+        "usbloadergx",
+        "Play games with USB Loader GX",
+        "The game launcher for the Wii and GameCube games on your drive.",
         """\
-1. Homebrew Channel → **USB Loader GX** (or its channel, if you installed one).
-2. Your games appear with covers. Pick one and press **A** to start.
-3. GameCube games run through **Nintendont** automatically; use a GameCube controller,
-   or a Classic Controller / supported USB pad.
-4. Cheats: in a game's settings turn on **Ocarina** and pick codes (download them in Games → Cheats).
+1. Open **USB Loader GX** from the Homebrew Channel, or from its channel if you made one.
+2. Pick a game and press **A**.
 
-If games don't show up: make sure the drive is in the right USB port and the cIOS is installed.
-""", link="https://wii.hacks.guide/wii-loaders"),
+ReWii sets it to its Channel grid, which shows your games as channels with their banner
+animations, like the Wii Menu. You can pick another layout in its settings.
+
+GameCube games start through Nintendont on their own. Play them with a GameCube controller,
+a Classic Controller or a supported USB gamepad.
+
+Cheats are optional. Choose them in ReWii's **Cheats** section, then turn on **Ocarina** in
+the game's settings in USB Loader GX.
+
+If your games don't show up, check that the drive is in the right USB port and that the
+cIOS is installed.
+""",
+        link="https://wii.hacks.guide/wii-loaders",
+    ),
     Guide(
-        "saves", "Back up and restore game saves",
+        "saves",
+        "Back up and restore game saves",
         "Copy saves between the Wii and your computer.",
         """\
-**Wii saves** – use *SaveGame Manager GX* (installed by Drive → Set up):
-1. Homebrew Channel → **SaveGame Manager GX**.
-2. **Backup**: pick saves → *Extract*. They go to the drive's **savegames/** folder.
-3. On the computer: Saves → **Back up all** (or *Back up selected*).
-4. **Restore**: Saves → *Restore to drive*, then in SaveGame Manager GX use *Install*.
+Wii saves go through SaveGame Manager GX, which ReWii puts on the drive.
 
-**GameCube saves** (Nintendont): kept on the drive in **saves/** as memory card files.
-ReWii backs these up directly – nothing to do on the Wii.
-""", link="https://wiki.hacks.guide/wiki/Wii:Transferring_Game_Saves"),
+To back them up:
+1. On the Wii, open **SaveGame Manager GX**, pick your saves and choose *Extract*. They
+   go to the drive's savegames/ folder.
+2. In ReWii, go to **Saves**, check them and press *Back up*.
+
+To put one back, press *Restore…* in **Saves**, then *Install* it in SaveGame Manager GX.
+
+GameCube saves are Nintendont's memory card files in the drive's saves/ folder. ReWii backs
+those up directly, so there's nothing to do on the Wii.
+""",
+        link="https://wiki.hacks.guide/wiki/Wii:Transferring_Game_Saves",
+    ),
     Guide(
-        "online", "Play online again (WiiLink WFC / Wiimmfi)",
-        "Nintendo's online service closed in 2014; these replacements bring it back.",
+        "online",
+        "Play online again (Wiimmfi / WiiLink WFC)",
+        "Nintendo's online service closed in 2014. These bring it back.",
         """\
-**Wiimmfi:** ReWii sets USB Loader GX's **private server** option for you
-(Settings → Online play server). Start the game from USB Loader GX and use its online mode.
+ReWii turns on Wiimmfi in USB Loader GX when it sets up the drive, so just start the game
+from USB Loader GX and use its online mode.
 
-**WiiLink WFC:** install the **WiiLink WFC Patcher** app (Homebrew section) and run it from the
-Homebrew Channel; it patches your installed games and channels.
+For WiiLink WFC, install the WiiLink WFC Patcher app from **Homebrew** and run it from the
+Homebrew Channel. It patches the games and channels you've installed.
 
-For discs and game channels, Priiloader's *Wiimmfi patch* hack also works. For WiiConnect24 channels (Forecast, News, Check Mii Out…) see
+WiiConnect24 channels like Forecast, News and Check Mii Out are covered at
 https://wiilink.ca.
-""", link="https://wii.hacks.guide/nintendowfc"),
+""",
+        link="https://wii.hacks.guide/nintendowfc",
+    ),
     Guide(
-        "syscheck", "Check your Wii's setup (SysCheck)",
-        "Generates a report ReWii can read to tell you what's missing.",
-        """\
-1. Homebrew Channel → **SysCheck ME** → press A to run the check, then *Save*.
-2. It saves **syscheck.csv** to the drive.
-3. On the computer: System → **Read SysCheck report**.
-""", prepare="syscheck", link="https://wii.hacks.guide/syscheck"),
-    Guide(
-        "dump", "Rip your own discs (CleanRip)",
+        "dump",
+        "Rip your own discs (CleanRip)",
         "Make backups of Wii and GameCube discs you own.",
         """\
-1. Homebrew Channel → **CleanRip**. Choose **USB**, FAT32, and *chunk size: max*.
-2. Insert the disc, choose *new device* answers as asked, and let it dump (can take ~1 hour).
-3. On the computer: Games → **Add games**, pick the *.part0.iso* – ReWii joins the parts and
+1. Open **CleanRip** from the Homebrew Channel. Choose USB, FAT32 and the largest chunk
+   size.
+2. Insert the disc and answer its questions. A dump can take about an hour.
+3. In ReWii, **Games → Add games** and pick the *.part0.iso*. ReWii joins the parts and
    checks the dump.
 
-GameCube discs can't be ripped on a Wii mini, Family Edition or Wii U.
-""", prepare="cleanrip", link="https://wii.hacks.guide/dump-games"),
+A Wii mini, Family Edition or Wii U can't rip GameCube discs.
+""",
+        prepare="cleanrip",
+        link="https://wii.hacks.guide/dump-games",
+    ),
     Guide(
-        "update-hbc", "Update the Homebrew Channel / BootMii",
-        "Reinstall or update the Homebrew Channel, or install BootMii.",
-        """\
-The Homebrew Channel and BootMii are installed by the **HackMii installer**.
-
-**Prepare:** ReWii downloads the official HackMii installer (from bootmii.org) to
-apps/hackmii_installer on the drive.
-
-On the Wii:
-1. Homebrew Channel → **HackMii Installer**. Wait for the scam warning, then press 1.
-2. Choose **Install the Homebrew Channel** to update it (it keeps your apps), then Yes.
-3. Optional: **BootMii** → *Install BootMii as IOS* (as boot2 if offered). BootMii itself runs
-   from an **SD card** - copy the `bootmii` folder from your NAND backup's rescue kit to one.
-4. Choose **Exit**.
-""", prepare="hackmii", link="https://wii.hacks.guide/hackmii"),
-    Guide(
-        "priiloader-hacks", "Priiloader hacks (patches)",
-        "Keep Priiloader's hack list current, or add a patch such as the Wii U clock fix.",
-        """\
-Priiloader's *System Menu Hacks* come from **hacks_hash.ini** in apps/priiloader on the drive.
-
-- **Update hack list:** System → *Priiloader hacks…* → *Update list* downloads the newest official list
-  (patches you added are kept).
-- **Add a patch:** paste the text from a patch generator - for example the Wii U (vWii) clock fix
-  from https://garyodernichts.github.io/priiloader-patch-gen - and ReWii checks and adds it.
-
-Then on the Wii: hold RESET while turning it on → Priiloader → **System Menu Hacks** → turn the
-hack on → **Save settings**.
-""", prepare="priiloader-hacks", link="https://wii.hacks.guide/priiloader"),
-    Guide(
-        "recovery", "If something goes wrong",
+        "recovery",
+        "If something goes wrong",
         "What to do if the Wii won't start normally.",
         """\
-- **Hold RESET while turning on** → Priiloader. From there you can start the Homebrew
-  Channel and fix things (e.g. reinstall a WAD or remove a bad theme).
-- **BootMii restore** (needs an SD card): Backups → NAND → *Make SD rescue kit* puts your NAND
-  backup and BootMii on an SD card. Never restore another Wii's backup.
-- Black screen after installing a channel: hold RESET → Priiloader → Homebrew Channel →
-  YAWMME → uninstall that WAD.
-- More help: https://wii.hacks.guide/bricks and the r/WiiHacks community.
-""", link="https://wii.hacks.guide/bricks"),
+- **Black screen after installing a channel.** If you have Priiloader, hold RESET while
+  turning the Wii on, then go Homebrew Channel → YAWMME and uninstall that WAD.
+- **A game won't start.** Check that it isn't marked damaged in **Games** and that the d2x
+  cIOS is installed (https://wii.hacks.guide/cios).
+- **A real brick.** Restore the NAND backup you made while softmodding, using BootMii from
+  the SD card (https://wii.hacks.guide/bricks). Never restore another Wii's backup.
+""",
+        link="https://wii.hacks.guide/bricks",
+    ),
+    Guide(
+        "credits",
+        "Credits",
+        "The projects ReWii is built on. Thank you!",
+        """ReWii uses these people's work. Each project is theirs, under its own license
+([third-party notices](https://github.com/AndyAnderson8/rewii/blob/main/NOTICE.md)).
+
+**In the channels ReWii makes**
+- **Configurable USB Loader** (cfg-loader) by oggzee and contributors, version 55. The
+  loader each Wii game channel starts its game with. Its source code comes with every ReWii
+  release. [github.com/jayfen7/cfg-loader](https://github.com/jayfen7/cfg-loader)
+- **CRAP** (later WiiGSC) by WiiCrazy. ReWii's channel layout, its NAND loader and the
+  ticket and TMD templates come from it. [gamebrew.org/wiki/WiiGSC](https://gamebrew.org/wiki/WiiGSC)
+- **NAND loader** by marcan, as included with CRAP. The small program that starts a channel.
+  [wiibrew.org/wiki/NANDLoader](https://wiibrew.org/wiki/NANDLoader)
+- **USB Loader GX** by Dimok, blackb0x and contributors. The banner template for GameCube
+  channels, and the loader ReWii sets the drive up for. [github.com/wiidev/usbloadergx](https://github.com/wiidev/usbloadergx)
+- **Nintendont** by FIX94 and contributors. Plays GameCube games, and starts every
+  GameCube channel. [github.com/FIX94/Nintendont](https://github.com/FIX94/Nintendont)
+
+**Tools ReWii runs**
+- **nod** by Luke Street (encounter). Converts RVZ, WIA and other disc images.
+  [github.com/encounter/nod](https://github.com/encounter/nod)
+- **libWiiPy** by NinjaCheetah. Reads and writes WADs, tickets and TMDs.
+  [github.com/NinjaCheetah/libWiiPy](https://github.com/NinjaCheetah/libWiiPy)
+
+**Where ReWii gets things from**
+- **Open Shop Channel**. Every homebrew app and the app list.
+  [github.com/OpenShopChannel](https://github.com/OpenShopChannel)
+- **GameTDB**. Cover art, game titles and details. [gametdb.com](https://www.gametdb.com)
+- **RiiConnect24**. The cheat code database. [github.com/RiiConnect24](https://github.com/RiiConnect24)
+- **Wii Hacks Guide**. The softmod guide everything here starts from.
+  [github.com/hacks-guide/Guide_Wii](https://github.com/hacks-guide/Guide_Wii)
+
+**What ReWii's formats are based on**
+- **Riivolution** by AerialX. The mod format ReWii installs. [github.com/AerialX/rawksd](https://github.com/AerialX/rawksd)
+- **Dolphin** by the Dolphin team. Save formats (data.bin, GameCube memory cards) and disc
+  details. [github.com/dolphin-emu/dolphin](https://github.com/dolphin-emu/dolphin)
+- **WiiBrew**. The Wii's file formats and title IDs. [wiibrew.org](https://wiibrew.org)
+""",
+    ),
 ]
 
 

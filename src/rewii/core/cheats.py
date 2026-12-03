@@ -1,9 +1,9 @@
 """Gecko cheat codes: fetch ``txtcodes`` files, parse them, build ``.gct`` files.
 
-Sources: ``codes.rc24.xyz`` (the GeckoCodes.org successor used by WiiFlow Lite's
-default ``cheats_url``). There is no maintained per-game GitHub mirror (the old
-``wiidev/cheats`` repo does not exist), so extra sources can be appended to
-:data:`CHEAT_SOURCES`.
+Sources, tried in order (:data:`CHEAT_SOURCES`): ``codes.rc24.xyz``, the GeckoCodes.org
+successor WiiFlow Lite uses, then the Internet Archive's 2020 copy of GeckoCodes.org, which
+is what USB Loader GX itself downloads from. The archive never changes, so it only helps
+when RiiConnect24's site is down; it doesn't have codes added since.
 
 On the drive:
 
@@ -20,13 +20,14 @@ txtcodes format (as parsed by USB Loader GX's ``GCTCheats::openTxtfile``)::
     Optional comment lines
                                 <- blank line ends the cheat
 """
+
 from __future__ import annotations
 
 import re
 import struct
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 from collections.abc import Mapping, Sequence
 
 from . import config, net
@@ -37,6 +38,7 @@ from .errors import ReWiiError
 
 CHEAT_SOURCES: list[str] = [
     "https://codes.rc24.xyz/txt.php?txt={game_id}",
+    "https://web.archive.org/web/202009if_/geckocodes.org/txt.php?txt={game_id}",
 ]
 
 GCT_HEADER = bytes.fromhex("00D0C0DE00D0C0DE")
@@ -114,8 +116,7 @@ class Cheat:
 
     def to_bytes(self, values: Optional[Mapping[str, str | int]] = None) -> bytes:
         """Big-endian code bytes as they appear inside a ``.gct``."""
-        return b"".join(struct.pack(">II", int(a, 16), int(b, 16))
-                        for a, b in self.filled(values))
+        return b"".join(struct.pack(">II", int(a, 16), int(b, 16)) for a, b in self.filled(values))
 
 
 @dataclass
@@ -180,10 +181,6 @@ def wiiflow_gct_path(layout: DriveLayout, game_id: str) -> Path:
     return layout.wiiflow_gct / f"{id_for_filename(game_id)}.gct"
 
 
-def _write(path: Path, data: bytes) -> None:
-    write_atomic(path, data)
-
-
 def _looks_valid(data: Optional[bytes], game_id: str) -> bool:
     if not data:
         return False
@@ -215,14 +212,14 @@ def download_txtcodes(game_id: str) -> Optional[bytes]:
     return None
 
 
-def fetch_cheats(layout: DriveLayout, game_id: str, *, wiiflow: Optional[bool] = None,
-                 refresh: bool = False) -> Optional[CheatFile]:
+def fetch_cheats(
+    layout: DriveLayout, game_id: str, *, wiiflow: Optional[bool] = None, refresh: bool = False
+) -> Optional[CheatFile]:
     """Make sure ``txtcodes/<ID>.txt`` exists on the drive and return it parsed.
 
     Uses the drive copy (then the local cache) unless ``refresh``. Returns None if no
-    cheats exist for this game or ``game_id`` isn't a valid ID. Like
-    :func:`load_cheats` it never raises :class:`CheatError`: an unreadable copy on
-    the drive is replaced by a fresh download. ``wiiflow=None`` also writes WiiFlow's copy if a
+    cheats exist for this game or ``game_id`` isn't a valid ID. It never raises
+    :class:`CheatError`: an unreadable copy on the drive is replaced by a fresh download. ``wiiflow=None`` also writes WiiFlow's copy if a
     ``wiiflow/`` folder exists. Raises :class:`net.NetError` if offline with no copy.
     """
     gid = game_id.strip().upper()
@@ -263,36 +260,41 @@ def fetch_cheats(layout: DriveLayout, game_id: str, *, wiiflow: Optional[bool] =
         cf = parsed(data)
         if data is None or cf is None:
             return None
-        _write(cache, data)
-    if replace or not dest.is_file():
-        _write(dest, data)
+        write_atomic(cache, data)
+
+    def needs_writing(p: Path) -> bool:
+        """Missing or unreadable on the drive (a damaged file is replaced, not kept)."""
+        return replace or not p.is_file() or parsed(p.read_bytes()) is None
+
+    if needs_writing(dest):
+        write_atomic(dest, data)
     if wiiflow:
         wf = wiiflow_txt_path(layout, gid)
-        if replace or not wf.is_file():
-            _write(wf, data)
+        if needs_writing(wf):
+            write_atomic(wf, data)
     return cf
 
 
-def load_cheats(layout: DriveLayout, game_id: str) -> Optional[CheatFile]:
-    """Parse the drive's ``txtcodes/<ID>.txt`` without touching the network."""
-    p = txt_path(layout, game_id)
-    try:
-        return parse_txtcodes(p.read_bytes())
-    except (OSError, CheatError):
-        return None
+# position in the list of cheats -> {placeholder letter: value}
+ValueMap = Mapping[int, Mapping[str, Any]]
 
 
-def gct_bytes(cheats: Sequence[Cheat],
-              values: Optional[Mapping[str, Mapping[str, str | int]]] = None) -> bytes:
-    """GCT image for ``cheats``. ``values`` maps cheat name -> placeholder values."""
+def gct_bytes(cheats: Sequence[Cheat], values: Optional[ValueMap] = None) -> bytes:
+    """GCT image for ``cheats``. ``values`` gives each cheat's placeholder values, keyed
+    by its position in ``cheats`` (two cheats can share a name)."""
     values = values or {}
-    body = b"".join(c.to_bytes(values.get(c.name)) for c in cheats)
+    body = b"".join(c.to_bytes(values.get(pos)) for pos, c in enumerate(cheats))
     return GCT_HEADER + body + GCT_FOOTER
 
 
-def build_gct(layout: DriveLayout, game_id: str, cheats: Sequence[Cheat],
-              values: Optional[Mapping[str, Mapping[str, str | int]]] = None, *,
-              wiiflow: Optional[bool] = None) -> Path:
+def build_gct(
+    layout: DriveLayout,
+    game_id: str,
+    cheats: Sequence[Cheat],
+    values: Optional[ValueMap] = None,
+    *,
+    wiiflow: Optional[bool] = None,
+) -> Path:
     """Write ``codes/<ID>.gct`` (and WiiFlow's ``wiiflow/codes/gct/<ID>.gct``) from the
     selected cheats. Raises :class:`CheatError` for missing placeholder values.
     An empty selection removes the gct (no cheats applied)."""
@@ -307,25 +309,63 @@ def build_gct(layout: DriveLayout, game_id: str, cheats: Sequence[Cheat],
         return targets[0]
     data = gct_bytes(cheats, values)
     for t in targets:
-        _write(t, data)
+        write_atomic(t, data)
     return targets[0]
+
+
+def _gct_body(gct: bytes) -> bytes:
+    """The code lines of a GCT file (8 bytes each), without its header and footer."""
+    body = gct[len(GCT_HEADER) :] if gct.startswith(GCT_HEADER) else b""
+    if body.endswith(GCT_FOOTER) and len(body) % 8 == 0:
+        body = body[: -len(GCT_FOOTER)]
+    return body
 
 
 def selected_in_gct(cf: CheatFile, gct: bytes) -> list[int]:
     """Indexes of cheats whose (placeholder-free) code bytes appear in ``gct``,
     mirroring USB Loader GX's ``IsCheatIncluded``."""
-    body = gct[len(GCT_HEADER):] if gct.startswith(GCT_HEADER) else b""
-    if body.endswith(GCT_FOOTER) and len(body) % 8 == 0:
-        body = body[:-len(GCT_FOOTER)]
+    body = _gct_body(gct)
     out = []
     for i, c in enumerate(cf.cheats):
         if c.needs_values:
             continue
         b = c.to_bytes()
         pos = body.find(b)
-        while pos != -1 and pos % 8:        # code lines are 8 bytes; only whole lines count
+        while pos != -1 and pos % 8:  # code lines are 8 bytes; only whole lines count
             pos = body.find(b, pos + 1)
         if b and pos != -1:
             out.append(i)
     return out
 
+
+def values_in_gct(cf: CheatFile, gct: bytes) -> dict[int, dict[str, str]]:
+    """The cheats that need typed-in values (``✎``) that are in ``gct``, with the values
+    they were saved with: cheat index -> {placeholder letter: hex digits}. So reopening
+    the cheat list shows them ticked and filled in, instead of dropping them on save."""
+    text = _gct_body(gct).hex().upper()
+    out: dict[int, dict[str, str]] = {}
+    for i, c in enumerate(cf.cheats):
+        if not c.needs_values:
+            continue
+        pattern, seen = "", dict[str, int]()
+        for a, b in c.codes:
+            for m in re.finditer(r"([0-9A-Fa-f]+)|(.)\2*", (a + b).replace(" ", "")):
+                if m.group(1):
+                    pattern += m.group(1).upper()
+                    continue
+                ch, n = m.group(2), len(m.group(0))
+                name = f"p{ord(ch)}"
+                if ch in seen and seen[ch] == n:
+                    pattern += f"(?P={name})"
+                elif ch in seen:
+                    pattern += f"[0-9A-F]{{{n}}}"
+                else:
+                    seen[ch] = n
+                    pattern += f"(?P<{name}>[0-9A-F]{{{n}}})"
+        rx = re.compile(pattern)
+        for pos in range(0, len(text), 16):  # whole code lines only (16 hex digits each)
+            hit = rx.match(text, pos)
+            if hit:
+                out[i] = {ch: hit.group(f"p{ord(ch)}") for ch in seen}
+                break
+    return out

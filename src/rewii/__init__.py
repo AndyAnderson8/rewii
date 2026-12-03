@@ -1,4 +1,5 @@
-"""ReWii - all-in-one toolkit for softmodded Wiis."""
+"""ReWii, the all-in-one terminal toolkit for softmodded Wiis."""
+
 from __future__ import annotations
 
 
@@ -8,11 +9,11 @@ def _version() -> str:
     see packaging/rewii.spec)."""
     try:
         from importlib.metadata import PackageNotFoundError, version
-    except ImportError:              # pragma: no cover - always there on supported Pythons
+    except ImportError:  # pragma: no cover - always there on supported Pythons
         return "0+unknown"
     try:
         return version("rewii")
-    except PackageNotFoundError:     # running from a source tree that was never installed
+    except PackageNotFoundError:  # running from a source tree that was never installed
         return "0+unknown"
 
 

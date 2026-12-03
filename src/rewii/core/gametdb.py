@@ -6,15 +6,14 @@ parsed once with a streaming parser and turned into a compact JSON index in the
 cache directory. Everything works offline once a cache exists; without one,
 :meth:`TitleDB.load` returns an empty database whose lookups return ``None``.
 """
+
 from __future__ import annotations
 
 import json
-import unicodedata
 import zipfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import IO, Optional
-from collections.abc import Iterable
 from xml.etree import ElementTree as ET
 
 from . import config, net
@@ -22,13 +21,12 @@ from .config import Settings
 from .errors import ReWiiError
 from .fileops import write_atomic
 
-GAMETDB_URL = ("https://www.gametdb.com/wiitdb.zip?LANG={lang}"
-               "&FALLBACK=TRUE&WIIWARE=TRUE&GAMECUBE=TRUE")
+GAMETDB_URL = "https://www.gametdb.com/wiitdb.zip?LANG={lang}&FALLBACK=TRUE&WIIWARE=TRUE&GAMECUBE=TRUE"
 """Full database (Wii + GameCube + WiiWare/VC/channels) with English fallback titles."""
 
 MAX_AGE = 7 * 86400
-MAX_ZIP_BYTES = 128 * 1024 ** 2        # download cap (the real file is ~10 MB)
-MAX_XML_BYTES = 1024 ** 3              # cap on the unpacked wiitdb.xml
+MAX_ZIP_BYTES = 128 * 1024**2  # download cap (the real file is ~10 MB)
+MAX_XML_BYTES = 1024**3  # cap on the unpacked wiitdb.xml
 INDEX_VERSION = 1
 SYNOPSIS_LEN = 400
 
@@ -60,15 +58,6 @@ class GameInfo:
     rating: str = ""
     synopsis: str = ""
 
-    @property
-    def is_gamecube(self) -> bool:
-        return self.type == "GameCube"
-
-
-    @property
-    def is_virtual_console(self) -> bool:
-        return self.type.startswith("VC")
-
     @classmethod
     def from_dict(cls, d: dict) -> GameInfo:
         kw = dict(d)
@@ -80,8 +69,11 @@ class GameInfo:
     def to_dict(self) -> dict:
         d = asdict(self)
         # drop empty values to keep the index small
-        return {k: (list(v) if isinstance(v, tuple) else v) for k, v in d.items()
-                if v not in ("", (), None, 0) or k in ("id", "title")}
+        return {
+            k: (list(v) if isinstance(v, tuple) else v)
+            for k, v in d.items()
+            if v not in ("", (), None, 0) or k in ("id", "title")
+        }
 
 
 # --------------------------------------------------------------------------- parsing
@@ -111,7 +103,9 @@ def _parse_game(el: ET.Element, lang: str) -> Optional[GameInfo]:
     titles: dict[str, tuple[str, str]] = {}
     for loc in el.findall("locale"):
         titles[(loc.get("lang") or "").upper()] = (
-            (loc.findtext("title") or "").strip(), (loc.findtext("synopsis") or "").strip())
+            (loc.findtext("title") or "").strip(),
+            (loc.findtext("synopsis") or "").strip(),
+        )
     title, synopsis = "", ""
     for cand in (lang, "EN", *titles.keys()):
         t, s = titles.get(cand, ("", ""))
@@ -201,11 +195,6 @@ def parse_wiitdb_zip(path: Path, lang: str = "EN") -> dict[str, GameInfo]:
 
 
 # --------------------------------------------------------------------------- database
-def _fold(s: str) -> str:
-    s = unicodedata.normalize("NFKD", s)
-    return "".join(c for c in s if not unicodedata.combining(c)).casefold()
-
-
 @dataclass
 class TitleDB:
     """In-memory title database. Build with :meth:`load`."""
@@ -224,8 +213,7 @@ class TitleDB:
         return f"gametdb/wiitdb-{lang.upper()}.zip"
 
     @classmethod
-    def load(cls, settings: Optional[Settings] = None, refresh: bool = False,
-             lang: Optional[str] = None) -> TitleDB:
+    def load(cls, settings: Optional[Settings] = None, refresh: bool = False, lang: Optional[str] = None) -> TitleDB:
         """Load the database, downloading/rebuilding as needed.
 
         Never raises for network or parse problems: falls back to the existing
@@ -234,9 +222,14 @@ class TitleDB:
         lang = (lang or (settings.cover_lang if settings else "") or "EN").upper()
         idx = cls.index_path(lang)
         try:
-            zpath: Optional[Path] = net.cached(GAMETDB_URL.format(lang=lang),
-                                               cls.zip_cache_name(lang), MAX_AGE, refresh,
-                                               validate=_zip_ok, max_bytes=MAX_ZIP_BYTES)
+            zpath: Optional[Path] = net.cached(
+                GAMETDB_URL.format(lang=lang),
+                cls.zip_cache_name(lang),
+                MAX_AGE,
+                refresh,
+                validate=_zip_ok,
+                max_bytes=MAX_ZIP_BYTES,
+            )
         except (net.NetError, OSError):
             zpath = None
         stamp = ""
@@ -262,7 +255,6 @@ class TitleDB:
                 pass
         return db if db is not None else cls(lang=lang)
 
-
     @classmethod
     def _read_index(cls, path: Path, lang: str) -> Optional[TitleDB]:
         try:
@@ -276,8 +268,12 @@ class TitleDB:
 
     def _write_index(self, path: Path) -> None:
         try:
-            data = {"format": INDEX_VERSION, "version": self.version, "lang": self.lang,
-                    "games": {k: g.to_dict() for k, g in self.games.items()}}
+            data = {
+                "format": INDEX_VERSION,
+                "version": self.version,
+                "lang": self.lang,
+                "games": {k: g.to_dict() for k, g in self.games.items()},
+            }
             write_atomic(path, json.dumps(data, ensure_ascii=False, separators=(",", ":")))
         except OSError:
             pass
@@ -290,9 +286,6 @@ class TitleDB:
     def __len__(self) -> int:
         return len(self.games)
 
-    def __contains__(self, game_id: object) -> bool:
-        return isinstance(game_id, str) and self.get(game_id) is not None
-
     def get(self, game_id: str) -> Optional[GameInfo]:
         """Look up an ID6 (disc) or ID4 (channel/WiiWare); falls back from ID6 to ID4."""
         gid = (game_id or "").strip().upper()
@@ -300,39 +293,3 @@ class TitleDB:
         if g is None and len(gid) > 4:
             g = self.games.get(gid[:4])
         return g
-
-    def title(self, game_id: str, fallback: str = "") -> str:
-        """Title for ``game_id`` or ``fallback`` (default: the ID itself) when unknown."""
-        g = self.get(game_id)
-        if g is not None:
-            return g.title
-        return fallback or game_id
-
-    def search(self, text: str, limit: int = 50, types: Optional[Iterable[str]] = None
-               ) -> list[GameInfo]:
-        """Case/accent-insensitive search on ID and title; every word must match.
-
-        Results: exact ID, then title prefix, then other matches, alphabetically.
-        """
-        q = _fold(text.strip())
-        if not q:
-            return []
-        words = q.split()
-        want = set(types) if types else None
-        ranked: list[tuple[int, str, GameInfo]] = []
-        qid = q.upper()
-        for gid, g in self.games.items():
-            if want is not None and g.type not in want:
-                continue
-            ft = _fold(g.title)
-            if gid == qid:
-                rank = 0
-            elif gid.startswith(qid) and len(words) == 1:
-                rank = 1
-            elif all(w in ft for w in words):
-                rank = 2 if ft.startswith(q) else 3
-            else:
-                continue
-            ranked.append((rank, ft, g))
-        ranked.sort(key=lambda t: (t[0], t[1], t[2].id))
-        return [g for _, _, g in ranked[:limit]]

@@ -8,15 +8,16 @@ from rewii.core import forwarder as F
 from rewii.core import games as G
 from rewii.core.config import Settings
 from rewii.core.layout import DriveLayout, game_folder_name, safe_name
-from rewii.core.wbfs import SplitWriter, WbfsPartition, write_iso, write_wbfs
+from rewii.core.wbfs import WbfsPartition, write_wbfs
 
-CERTS = bytes(2560)       # a stand-in certificate chain (the builders only embed it)
+CERTS = bytes(2560)  # a stand-in certificate chain (the builders only embed it)
 
 
 @pytest.fixture(autouse=True)
 def private_cache(tmp_path, monkeypatch):
     """Keep the work folder for joins/conversions out of the real user cache."""
     from rewii.core import config
+
     monkeypatch.setattr(config, "cache_dir", lambda: tmp_path / "cache")
     (tmp_path / "cache").mkdir()
 
@@ -29,15 +30,14 @@ def wii(tmp_path):
 @pytest.fixture
 def lay(tmp_path):
     l = DriveLayout(tmp_path / "drive")
-    l.root.mkdir(parents=True, exist_ok=True)   # the drive is plugged in
+    l.root.mkdir(parents=True, exist_ok=True)  # the drive is plugged in
     l.ensure_dirs()
     return l
 
 
 @pytest.fixture
 def settings(tmp_path):
-    s = Settings(library_dir=str(tmp_path / "lib"))
-    s.ensure_library()
+    s = Settings()
     return s
 
 
@@ -55,7 +55,7 @@ def test_sniff_and_info(wii, tmp_path):
 def test_partition_decrypt_and_fst(wii):
     with D.open_disc(wii) as d:
         assert D.read_wii_file(d, "opening.bnr") == imet_banner()
-        assert D.read_wii_file(d, "data.bin") == b"\x5A" * 70000
+        assert D.read_wii_file(d, "data.bin") == b"\x5a" * 70000
         used = D.used_sectors(d)
         assert 3 < sum(used) < 20
 
@@ -69,9 +69,7 @@ def test_wbfs_roundtrip(wii, tmp_path):
             for s, u in enumerate(used):
                 if u:
                     assert w.read(s * D.WII_SECTOR, D.WII_SECTOR) == d.read(s * D.WII_SECTOR, D.WII_SECTOR)
-            iso = write_iso(w, tmp_path / "back.iso")[0]
-    with D.open_disc(iso) as d2:
-        assert D.read_wii_file(d2, "data.bin") == b"\x5A" * 70000
+            assert D.read_wii_file(w, "data.bin") == b"\x5a" * 70000
 
 
 def test_wbfs_split(wii, tmp_path):
@@ -80,22 +78,14 @@ def test_wbfs_split(wii, tmp_path):
     assert len(paths) >= 2 and paths[1].suffix == ".wbf1"
     assert all(p.stat().st_size <= 3 * 1024 * 1024 for p in paths)
     with D.open_disc(paths[0]) as w:
-        assert D.read_wii_file(w, "data.bin") == b"\x5A" * 70000
+        assert D.read_wii_file(w, "data.bin") == b"\x5a" * 70000
 
 
 def test_ciso_reader(wii, tmp_path):
     c = make_ciso(wii, tmp_path / "g.ciso")
     with D.open_disc(c) as r:
         assert r.format == "CISO"
-        assert D.read_wii_file(r, "data.bin") == b"\x5A" * 70000
-
-
-def test_split_writer_part_naming(tmp_path):
-    w = SplitWriter(tmp_path / "a.iso", 10, naming="part")
-    w.write_at(0, b"x" * 25)
-    w.truncate(25)
-    w.close()
-    assert [p.name for p in w.paths] == ["a.iso", "a.part1.iso", "a.part2.iso"]
+        assert D.read_wii_file(r, "data.bin") == b"\x5a" * 70000
 
 
 def test_verify(wii, tmp_path):
@@ -113,14 +103,14 @@ def test_verify(wii, tmp_path):
 def test_install_scan_remove(wii, lay, tmp_path):
     g = G.install_game(lay, wii, title="Test: Game?")
     assert g.path == lay.wbfs / "Test Game [RTST01]" / "RTST01.wbfs"
-    gc = G.install_game(lay, make_gc_iso(tmp_path / "gc.iso"))
-    assert gc.path == lay.gc_games / "GC TEST [GTST01]" / "game.iso"
-    d2 = G.install_game(lay, make_gc_iso(tmp_path / "gc2.iso", title="Other", disc=1))
+    gc = G.install_game(lay, make_gc_iso(tmp_path / "gc.iso"))  # shrunk: stored as CISO
+    assert gc.path == lay.gc_games / "GC TEST [GTST01]" / "game.ciso" and gc.fmt == "CISO"
+    d2 = G.install_game(lay, make_gc_iso(tmp_path / "gc2.iso", title="Other", disc=1), scrub=False)
     assert d2.path == lay.gc_games / "GC TEST [GTST01]" / "disc2.iso"
     games = G.scan_drive(lay)
     assert {x.key for x in games} == {"RTST01:0", "GTST01:0", "GTST01:1"}
     assert all(not x.problem for x in games)
-    assert games[0].title == "Test Game"          # folder title preferred over disc title
+    assert games[0].title == "Test Game"  # folder title preferred over disc title
     with pytest.raises(G.GameError):
         G.install_game(lay, wii)
     G.remove_game(lay, g)
@@ -136,16 +126,6 @@ def test_normalize(wii, lay):
     assert not G.scan_drive(lay)[0].problem
 
 
-def test_library(wii, settings, lay):
-    g = G.add_to_library(settings, wii)
-    assert g.path == settings.wii_games_dir / "TEST GAME [RTST01].wbfs"
-    assert [x.game_id for x in G.scan_library(settings)] == ["RTST01"]
-    d = G.install_game(lay, g.path)
-    G.delete_from_library(settings, g)
-    back = G.copy_to_library(settings, d)
-    assert back.path.exists()
-
-
 def test_wbfs_partition_migration(wii, lay, settings, tmp_path):
     # build a tiny raw WBFS partition with one disc in slot 0
     with D.open_disc(wii) as d:
@@ -157,9 +137,12 @@ def test_wbfs_partition_migration(wii, lay, settings, tmp_path):
     p = WbfsPartition(img)
     assert [g.game_id for g in p.games()] == ["RTST01"]
     p.close()
-    msgs = G.migrate_wbfs_partition(img, lay, settings)
+    out = tmp_path / "out"
+    out.mkdir()
+    msgs = G.migrate_wbfs_partition(img, lay, out)
     assert len(msgs) == 2
     assert G.scan_drive(lay)[0].game_id == "RTST01"
+    assert [p.name for p in out.iterdir()] == ["TEST GAME [RTST01].wbfs"]
 
 
 def test_layout_names():
@@ -203,6 +186,7 @@ def test_channel_rejects_gamecube(tmp_path, certs):
 def test_splash_fits():
     from PIL import Image
     import io
+
     img = Image.effect_noise((300, 420), 80).convert("RGB")
     buf = io.BytesIO()
     img.save(buf, "PNG")
@@ -211,13 +195,75 @@ def test_splash_fits():
     assert Image.open(io.BytesIO(png)).size == (640, 480)
 
 
-def test_rename_library_and_drive(wii, settings, lay, tmp_path):
-    g = G.add_to_library(settings, wii)
-    r = G.rename_library_game(settings, g, "New: Name")
-    assert r.path.name == "New Name [RTST01].wbfs" and r.path.exists()
-    d = G.install_game(lay, r.path)
-    r2 = G.rename_game(lay, d, "Other")
-    assert r2.path == lay.wbfs / "Other [RTST01]" / "RTST01.wbfs"
-    gc = G.add_to_library(settings, make_gc_iso(tmp_path / "gc.iso"))
-    r3 = G.rename_library_game(settings, gc, "GC Renamed")
-    assert r3.path.parent.name == "GC Renamed [GTST01]"
+def _spread_gc_iso(path):
+    """A full-size GameCube image whose one file sits near the end of the disc (as real
+    games put theirs), with junk in between that the game never reads."""
+    from rewii.core.disc import GC_DISC_SIZE
+
+    iso = make_gc_iso(path, size=GC_DISC_SIZE)
+    with open(iso, "r+b") as f:
+        from rewii.core.disc import parse_fst
+
+        files, _ = parse_fst(lambda o, s: (f.seek(o), f.read(s))[1], 0)
+        f.seek(files[0].offset)
+        data = f.read(files[0].size)
+        end = GC_DISC_SIZE - 0x100000  # move the file to the outer edge
+        f.seek(end)
+        f.write(data)
+        f.seek(0x424)
+        fst_off = int.from_bytes(f.read(4), "big")
+        f.seek(fst_off + 12 + 4)  # first file entry's offset
+        f.write(end.to_bytes(4, "big"))
+        f.seek(0x10000000)
+        f.write(b"junk" * 1000)  # unused space with something in it
+    return iso
+
+
+def test_a_gamecube_game_is_shrunk_to_a_ciso_that_reads_the_same(tmp_path, lay):
+    from rewii.core import ciso
+    from rewii.core.disc import GC_DISC_SIZE, open_disc, parse_fst
+
+    iso = _spread_gc_iso(tmp_path / "gc.iso")
+    out = tmp_path / "gc.ciso"
+    with open_disc(iso) as d:
+        ciso.write_ciso(d, out)
+    assert out.stat().st_size < 10 * 1024 * 1024 < iso.stat().st_size
+    with open_disc(iso) as a, open_disc(out) as b:
+        assert b.format == "CISO" and b.size == GC_DISC_SIZE  # not mistaken for a Wii disc
+        files, layout = parse_fst(a.read, 0)
+        for f in files:
+            assert a.read(f.offset, f.size) == b.read(f.offset, f.size)
+        for off, size in layout.values():
+            assert a.read(off, size) == b.read(off, size)
+        assert b.read(0x10000000, 4) == bytes(4)  # the unused junk is left out
+    # one already on the drive: the drive check offers it, shrinking replaces the image
+    folder = lay.gc_games / "GC TEST [GTST01]"
+    folder.mkdir(parents=True)
+    import shutil
+
+    shutil.copy(iso, folder / "game.iso")
+    from rewii.core import health as H
+
+    found = [f for f in H.check(lay) if f.id == "shrink_games"]
+    assert found and found[0].data["paths"] == [str(folder / "game.iso")]
+    g = G.scan_drive(lay)[0]
+    assert G.can_shrink(g)
+    G.shrink_game(lay, g)
+    assert [p.name for p in folder.iterdir()] == ["game.ciso"]
+    g = G.scan_drive(lay)[0]
+    assert g.fmt == "CISO" and not g.problem and not G.can_shrink(g)
+    assert not [f for f in H.check(lay) if f.id == "shrink_games"]
+    assert G.verify_game(g.path).ok
+
+
+def test_a_game_in_the_other_consoles_folder_is_misplaced(tmp_path, lay):
+    import shutil
+
+    folder = lay.wbfs / "GC TEST [GTST01]"
+    folder.mkdir(parents=True)
+    shutil.copy(make_gc_iso(tmp_path / "gc.iso"), folder / "GTST01.iso")  # a GameCube game in wbfs/
+    (g,) = G.scan_drive(lay)
+    assert g.problem == G.MISPLACED
+    G.normalize_drive(lay)
+    (g,) = G.scan_drive(lay)
+    assert g.path.parent.parent == lay.gc_games and not g.problem  # moved where Nintendont looks

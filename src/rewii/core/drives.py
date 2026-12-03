@@ -14,9 +14,11 @@ detection) from the live system.
 Safety: every Drive has ``is_system``. :func:`list_drives` never returns a
 system/boot disk, and ``formatting`` refuses them again before writing.
 """
+
 from __future__ import annotations
 
 import json
+import ntpath
 import os
 import plistlib
 import re
@@ -33,12 +35,31 @@ from .fat32 import parse_boot_sector
 
 # Filesystem names used throughout ReWii.
 FAT32, EXFAT, NTFS, WBFS, EXT4, HFS, APFS, FAT16, UNKNOWN = (
-    "FAT32", "exFAT", "NTFS", "WBFS", "ext4", "HFS", "APFS", "FAT16", "unknown")
+    "FAT32",
+    "exFAT",
+    "NTFS",
+    "WBFS",
+    "ext4",
+    "HFS",
+    "APFS",
+    "FAT16",
+    "unknown",
+)
 
-NEEDS_ADMIN = "needs admin"   # Drive.notes entry when a raw read was refused
+NEEDS_ADMIN = "needs admin"  # Drive.notes entry when a raw read was refused
 
-_SYSTEM_MOUNTS = {"/", "/boot", "/boot/efi", "/efi", "/usr", "/var", "/home", "[SWAP]",
-                  "/System/Volumes/Data", "/private/var/vm"}
+_SYSTEM_MOUNTS = {
+    "/",
+    "/boot",
+    "/boot/efi",
+    "/efi",
+    "/usr",
+    "/var",
+    "/home",
+    "[SWAP]",
+    "/System/Volumes/Data",
+    "/private/var/vm",
+}
 # Linux: anything mounted under these belongs to the installed system
 _SYSTEM_PREFIXES = ("/boot/", "/usr/", "/var/", "/home/", "/etc/", "/nix/", "/opt/", "/srv/", "/snap/")
 _SYSTEM_EXACT = _SYSTEM_MOUNTS | {"/etc", "/nix", "/opt", "/srv", "/snap"}
@@ -56,10 +77,6 @@ def _lsblk_fstypes(node: dict) -> Iterable[str]:
     for ch in node.get("children") or []:
         yield from _lsblk_fstypes(ch)
 
-_FLASH_HINTS = re.compile(
-    r"flash|cruzer|ultra fit|ultra usb|datatraveler|jumpdrive|usb disk|stick|thumb|"
-    r"pendrive|pen drive|dual drive|glide|blade|ultra\b|exceria|kingston dt|dtse9|transmemory",
-    re.I)
 
 Runner = Callable[[Sequence[str]], str]
 
@@ -69,14 +86,13 @@ Runner = Callable[[Sequence[str]], str]
 class Volume:
     """One partition/volume on a drive."""
 
-    device: str                       # /dev/sdb1, /dev/disk4s1, \\.\E: or \\?\Volume{...}
+    device: str  # /dev/sdb1, /dev/disk4s1, \\.\E: or \\?\Volume{...}
     size: int = 0
     filesystem: str = UNKNOWN
     label: str = ""
-    mount_points: list[str] = field(default_factory=list)   # mount dirs or "E:\\"
+    mount_points: list[str] = field(default_factory=list)  # mount dirs or "E:\\"
     free: Optional[int] = None
     cluster_size: Optional[int] = None
-    number: int = 0                   # partition number (1-based), 0 if unknown
 
 
 @dataclass
@@ -89,20 +105,21 @@ class Drive:
     use. All partitions are in ``volumes``.
     """
 
-    id: str                           # stable within a session; used as the format confirm token
-    device: str                       # \\.\PhysicalDriveN | /dev/diskN | /dev/sdX
+    id: str  # stable within a session; used as the format confirm token
+    device: str  # \\.\PhysicalDriveN | /dev/diskN | /dev/sdX
     size: int
     model: str = ""
-    bus: str = ""                     # "USB", "SATA", "NVMe", "SD", ...
-    removable: bool = False           # removable media / hot-pluggable
+    bus: str = ""  # "USB", "SATA", "NVMe", "SD", ...
+    removable: bool = False  # removable media / hot-pluggable
     is_usb: bool = False
-    is_system: bool = False           # holds the running OS: never offer, never format
-    partition_style: str = "none"     # "MBR" | "GPT" | "none" (no table / raw)
+    is_system: bool = False  # holds the running OS: never offer, never format
+    partition_style: str = "none"  # "MBR" | "GPT" | "none" (no table / raw)
     volumes: list[Volume] = field(default_factory=list)
     serial: str = ""
-    media_removable: bool = False     # OS says "removable media" (typical of flash sticks)
+    media_removable: bool = False  # OS says "removable media" (typical of flash sticks)
     notes: list[str] = field(default_factory=list)
     selected_volume: Optional[str] = None  # device of the volume to treat as main (drive_for_path)
+    sector_size: Optional[int] = None  # logical sector size in bytes (None = unknown)
 
     # main-volume shortcuts ---------------------------------------------------
     @property
@@ -149,15 +166,6 @@ class Drive:
         return NEEDS_ADMIN in self.notes
 
     @property
-    def looks_like_flash(self) -> bool:
-        """Heuristic: is this a USB flash stick rather than a hard drive/SSD?"""
-        if self.bus.upper() in ("SD", "MMC"):
-            return True
-        if _FLASH_HINTS.search(self.model or ""):
-            return True
-        return self.media_removable and self.size <= 512 * 1000 ** 3
-
-    @property
     def display_name(self) -> str:
         """Short human-readable name, e.g. ``SanDisk Ultra 64.0 GB (E:)``."""
         name = self.model or self.label or self.device
@@ -169,10 +177,21 @@ def human_size(n: Optional[int]) -> str:
     """Format a byte count the way drive makers do (decimal GB/TB)."""
     if n is None:
         return "?"
-    for unit, div in (("TB", 1000 ** 4), ("GB", 1000 ** 3), ("MB", 1000 ** 2), ("KB", 1000)):
+    for unit, div in (("TB", 1000**4), ("GB", 1000**3), ("MB", 1000**2), ("KB", 1000)):
         if n >= div:
             return f"{n / div:.1f} {unit}"
     return f"{n} B"
+
+
+def _mac_fs(info: dict, content: str) -> str:
+    """A macOS volume's file system from its diskutil info. diskutil calls FAT16 and FAT32
+    both "msdos": only the user-visible name tells them apart."""
+    fs = normalize_fs(info.get("FilesystemType") or info.get("FilesystemName") or content)
+    if str(info.get("FilesystemName", "")).upper().endswith("FAT16)") or "FAT16" in str(
+        info.get("FilesystemUserVisibleName", "")
+    ):
+        fs = FAT16
+    return fs
 
 
 def normalize_fs(name: Optional[str], version: Optional[str] = None) -> str:
@@ -181,8 +200,9 @@ def normalize_fs(name: Optional[str], version: Optional[str] = None) -> str:
     v = (version or "").strip().upper()
     if not n:
         return UNKNOWN
-    if n in ("vfat", "fat", "msdos", "ms-dos", "fat32", "dos_fat_32", "ms-dos (fat32)",
-             "ms-dos fat32"):
+    if n == "fat":  # Windows says "FAT" for FAT12/FAT16 and "FAT32" for FAT32
+        return FAT32 if v == "FAT32" else FAT16
+    if n in ("vfat", "msdos", "ms-dos", "fat32", "dos_fat_32", "ms-dos (fat32)", "ms-dos fat32"):
         if v in ("FAT16", "FAT12"):
             return FAT16
         return FAT32
@@ -223,8 +243,8 @@ def _as_int(v: Any) -> int:
 
 
 # --------------------------------------------------------------------------- Linux
-LSBLK_COLUMNS = "NAME,PATH,SIZE,TYPE,FSTYPE,FSVER,LABEL,MOUNTPOINTS,RM,HOTPLUG,TRAN,MODEL,SERIAL,PTTYPE,PKNAME"
-LSBLK_COLUMNS_OLD = "NAME,PATH,SIZE,TYPE,FSTYPE,LABEL,MOUNTPOINT,RM,HOTPLUG,TRAN,MODEL,PTTYPE,PKNAME"
+LSBLK_COLUMNS = "NAME,PATH,SIZE,TYPE,FSTYPE,FSVER,LABEL,MOUNTPOINTS,RM,HOTPLUG,TRAN,MODEL,SERIAL,PTTYPE,PKNAME,LOG-SEC"
+LSBLK_COLUMNS_OLD = "NAME,PATH,SIZE,TYPE,FSTYPE,LABEL,MOUNTPOINT,RM,HOTPLUG,TRAN,MODEL,PTTYPE,PKNAME,LOG-SEC"
 
 
 def _lsblk_mounts(node: dict) -> list[str]:
@@ -241,7 +261,19 @@ def _lsblk_all_mounts(node: dict) -> Iterable[str]:
         yield from _lsblk_all_mounts(ch)
 
 
-def parse_lsblk(data: str | dict) -> list[Drive]:
+_MMC_EXTRA = re.compile(r"mmcblk\d+(boot\d+|rpmb)")
+
+
+def _mmc_kind(name: str) -> str:
+    """``"SD"`` for a card in a slot, ``"MMC"`` for eMMC storage soldered into the computer
+    (from sysfs; "" when it can't be told)."""
+    try:
+        return Path(f"/sys/block/{name}/device/type").read_text("ascii").strip().upper()
+    except (OSError, ValueError):
+        return ""
+
+
+def parse_lsblk(data: str | dict, mmc_kind: Callable[[str], str] = _mmc_kind) -> list[Drive]:
     """Parse ``lsblk -J -b -o LSBLK_COLUMNS`` output into Drives (type=disk only).
 
     A disk is ``is_system`` if any of its partitions (or volumes stacked on
@@ -254,56 +286,75 @@ def parse_lsblk(data: str | dict) -> list[Drive]:
         if node.get("type") != "disk":
             continue
         name = node.get("name") or ""
-        if name.startswith(("zram", "loop", "sr", "ram")):
-            continue
+        if name.startswith(("zram", "loop", "sr", "ram")) or _MMC_EXTRA.fullmatch(name):
+            continue  # ...and an eMMC's boot/RPMB areas, which are not drives
         path = node.get("path") or f"/dev/{name}"
         size = _as_int(node.get("size"))
         pt = (node.get("pttype") or "").lower()
         style = {"dos": "MBR", "gpt": "GPT"}.get(pt, "none")
         vols: list[Volume] = []
         children = [c for c in (node.get("children") or []) if c.get("type") == "part"]
-        for i, ch in enumerate(children, 1):
-            num = _as_int(re.sub(r"^.*?(\d+)$", r"\1", ch.get("name") or "")) or i
-            vols.append(Volume(
-                device=ch.get("path") or f"/dev/{ch.get('name')}",
-                size=_as_int(ch.get("size")),
-                filesystem=normalize_fs(ch.get("fstype"), ch.get("fsver")),
-                label=ch.get("label") or "",
-                mount_points=_lsblk_mounts(ch),
-                number=num,
-            ))
+        for ch in children:
+            vols.append(
+                Volume(
+                    device=ch.get("path") or f"/dev/{ch.get('name')}",
+                    size=_as_int(ch.get("size")),
+                    filesystem=normalize_fs(ch.get("fstype"), ch.get("fsver")),
+                    label=ch.get("label") or "",
+                    mount_points=_lsblk_mounts(ch),
+                )
+            )
         if not children and node.get("fstype"):
             # whole-disk filesystem ("superfloppy"), common on sticks formatted by cameras/macs
-            vols.append(Volume(device=path, size=size,
-                               filesystem=normalize_fs(node.get("fstype"), node.get("fsver")),
-                               label=node.get("label") or "", mount_points=_lsblk_mounts(node)))
+            vols.append(
+                Volume(
+                    device=path,
+                    size=size,
+                    filesystem=normalize_fs(node.get("fstype"), node.get("fsver")),
+                    label=node.get("label") or "",
+                    mount_points=_lsblk_mounts(node),
+                )
+            )
         mounts = set(_lsblk_all_mounts(node))
         tran = (node.get("tran") or "").lower()
-        bus = {"usb": "USB", "sata": "SATA", "nvme": "NVMe", "mmc": "SD", "ata": "ATA",
-               "virtio": "virtio", "scsi": "SCSI", "sas": "SAS"}.get(tran, tran.upper())
+        bus = {
+            "usb": "USB",
+            "sata": "SATA",
+            "nvme": "NVMe",
+            "mmc": "SD",
+            "ata": "ATA",
+            "virtio": "virtio",
+            "scsi": "SCSI",
+            "sas": "SAS",
+        }.get(tran, tran.upper())
         serial = (node.get("serial") or "").strip()
         rm = _as_bool(node.get("rm"))
         is_usb = tran == "usb"
+        # eMMC is the internal disk of many small laptops and tablets, though the kernel
+        # calls the whole mmc family hot-pluggable: never offer it as a removable drive
+        internal_emmc = name.startswith("mmcblk") and mmc_kind(name) == "MMC"
         # "/", /boot, swap... always mean a system disk; the wider prefix rule (/home/x,
         # /var/mnt...) only applies to internal disks, since people do mount USB drives there
-        system = bool(mounts & _SYSTEM_MOUNTS) or (
-            not is_usb and not rm and any(_is_system_mount(m) for m in mounts))
+        system = bool(mounts & _SYSTEM_MOUNTS) or (not is_usb and not rm and any(_is_system_mount(m) for m in mounts))
         if not is_usb and not rm and (set(_lsblk_fstypes(node)) & _MEMBER_FS):
-            system = True      # internal disk in an LVM/ZFS/RAID/LUKS/btrfs set, mounted or not
-        drives.append(Drive(
-            id=f"{name}:{serial or '-'}:{size}",
-            device=path,
-            size=size,
-            model=(node.get("model") or "").strip(),
-            bus=bus,
-            removable=rm or _as_bool(node.get("hotplug")) or tran == "usb",
-            is_usb=is_usb,
-            is_system=system,
-            partition_style=style,
-            volumes=vols,
-            serial=serial,
-            media_removable=rm,
-        ))
+            system = True  # internal disk in an LVM/ZFS/RAID/LUKS/btrfs set, mounted or not
+        drives.append(
+            Drive(
+                sector_size=_as_int(node.get("log-sec")) or None,
+                id=f"{name}:{serial or '-'}:{size}",
+                device=path,
+                size=size,
+                model=(node.get("model") or "").strip(),
+                bus=bus,
+                removable=not internal_emmc and (rm or _as_bool(node.get("hotplug")) or is_usb),
+                is_usb=is_usb,
+                is_system=system,
+                partition_style=style,
+                volumes=vols,
+                serial=serial,
+                media_removable=rm,
+            )
+        )
     return drives
 
 
@@ -324,9 +375,9 @@ def _plist(data: bytes | str | dict) -> dict:
     return plistlib.loads(data)
 
 
-def parse_diskutil(list_data: bytes | str | dict,
-                   infos: Mapping[str, bytes | str | dict],
-                   root_disks: Iterable[str] = ()) -> list[Drive]:
+def parse_diskutil(
+    list_data: bytes | str | dict, infos: Mapping[str, bytes | str | dict], root_disks: Iterable[str] = ()
+) -> list[Drive]:
     """Build Drives from ``diskutil list -plist`` and per-disk ``diskutil info -plist``.
 
     ``infos`` maps device identifiers (whole disks and partitions) to their
@@ -342,88 +393,121 @@ def parse_diskutil(list_data: bytes | str | dict,
         info = _plist(infos[ident]) if ident in infos else {}
         if info.get("VirtualOrPhysical") == "Virtual" or info.get("BusProtocol") == "Disk Image":
             continue
-        if entry.get("APFSPhysicalStores"):      # synthesized APFS container disk
+        if entry.get("APFSPhysicalStores"):  # synthesized APFS container disk
             continue
         content = entry.get("Content") or info.get("Content") or ""
         style = {"FDisk_partition_scheme": "MBR", "GUID_partition_scheme": "GPT"}.get(content, "none")
         size = _as_int(entry.get("Size") or info.get("TotalSize") or info.get("Size"))
         vols: list[Volume] = []
         parts = entry.get("Partitions") or []
-        for i, p in enumerate(parts, 1):
+        for p in parts:
             pid = p["DeviceIdentifier"]
             pinfo = _plist(infos[pid]) if pid in infos else {}
             pcontent = p.get("Content") or pinfo.get("Content") or ""
             if pcontent in ("EFI", "Apple_Boot", "Microsoft Reserved"):
                 continue
-            fs = normalize_fs(pinfo.get("FilesystemType") or pinfo.get("FilesystemName")
-                              or pcontent)
-            if pinfo.get("FilesystemName", "").upper().endswith("FAT16)") or "FAT16" in pinfo.get(
-                    "FilesystemUserVisibleName", ""):
-                fs = FAT16
+            fs = _mac_fs(pinfo, pcontent)
             if fs == UNKNOWN and pcontent == "Windows_NTFS":
                 fs = NTFS
             if fs == UNKNOWN and pcontent == "Windows_FAT_32":
                 fs = FAT32
             mp = p.get("MountPoint") or pinfo.get("MountPoint") or ""
             free = pinfo.get("FreeSpace") or pinfo.get("APFSContainerFree")
-            vols.append(Volume(
-                device="/dev/" + pid,
-                size=_as_int(p.get("Size") or pinfo.get("TotalSize")),
-                filesystem=fs,
-                label=p.get("VolumeName") or pinfo.get("VolumeName") or "",
-                mount_points=[mp] if mp else [],
-                free=_as_int(free) if free is not None and mp else None,
-                cluster_size=_as_int(pinfo.get("VolumeAllocationBlockSize")) or None,
-                number=i,
-            ))
+            vols.append(
+                Volume(
+                    device="/dev/" + pid,
+                    size=_as_int(p.get("Size") or pinfo.get("TotalSize")),
+                    filesystem=fs,
+                    label=p.get("VolumeName") or pinfo.get("VolumeName") or "",
+                    mount_points=[mp] if mp else [],
+                    free=_as_int(free) if free is not None and mp else None,
+                    cluster_size=_as_int(pinfo.get("VolumeAllocationBlockSize")) or None,
+                )
+            )
             if pid in root or mp in _SYSTEM_MOUNTS:
                 root.add(ident)
-        if not parts and entry.get("Content") not in (None, "", "FDisk_partition_scheme",
-                                                       "GUID_partition_scheme"):
+        if not parts and entry.get("Content") not in (None, "", "FDisk_partition_scheme", "GUID_partition_scheme"):
             mp = entry.get("MountPoint") or info.get("MountPoint") or ""
-            vols.append(Volume(device="/dev/" + ident, size=size,
-                               filesystem=normalize_fs(info.get("FilesystemType") or content),
-                               label=entry.get("VolumeName") or info.get("VolumeName") or "",
-                               mount_points=[mp] if mp else [],
-                               cluster_size=_as_int(info.get("VolumeAllocationBlockSize")) or None))
+            vols.append(
+                Volume(
+                    device="/dev/" + ident,
+                    size=size,
+                    filesystem=_mac_fs(info, content),  # a whole-disk ("superfloppy") volume
+                    label=entry.get("VolumeName") or info.get("VolumeName") or "",
+                    mount_points=[mp] if mp else [],
+                    cluster_size=_as_int(info.get("VolumeAllocationBlockSize")) or None,
+                )
+            )
         bus = info.get("BusProtocol") or ""
         # no info record (diskutil failed) => unknown => treat as internal/system
         internal = _as_bool(info.get("Internal", False)) if info else True
         removable_media = _as_bool(info.get("RemovableMedia") or info.get("Removable"))
         ejectable = _as_bool(info.get("Ejectable", False)) or _as_bool(
-            info.get("RemovableMediaOrExternalDevice", False))
+            info.get("RemovableMediaOrExternalDevice", False)
+        )
         serial = str(info.get("DiskUUID") or info.get("MediaUUID") or "")
-        drives.append(Drive(
-            id=f"{ident}:{serial or '-'}:{size}",
-            device="/dev/" + ident,
-            size=size,
-            model=(info.get("MediaName") or info.get("IORegistryEntryName") or "").strip(),
-            bus={"USB": "USB", "SATA": "SATA", "PCI-Express": "NVMe", "Apple Fabric": "NVMe",
-                 "Secure Digital": "SD", "Thunderbolt": "Thunderbolt"}.get(bus, bus),
-            removable=(not internal) or removable_media or ejectable,
-            is_usb=bus == "USB",
-            # Internal disks are always treated as system disks on macOS (conservative).
-            is_system=ident in root or internal,
-            partition_style=style,
-            volumes=vols,
-            serial=serial,
-            media_removable=removable_media,
-        ))
+        drives.append(
+            Drive(
+                sector_size=_as_int(info.get("DeviceBlockSize")) or None,
+                id=f"{ident}:{serial or '-'}:{size}",
+                device="/dev/" + ident,
+                size=size,
+                model=(info.get("MediaName") or info.get("IORegistryEntryName") or "").strip(),
+                bus={
+                    "USB": "USB",
+                    "SATA": "SATA",
+                    "PCI-Express": "NVMe",
+                    "Apple Fabric": "NVMe",
+                    "Secure Digital": "SD",
+                    "Thunderbolt": "Thunderbolt",
+                }.get(bus, bus),
+                removable=(not internal) or removable_media or ejectable,
+                is_usb=bus == "USB",
+                # Internal disks are always treated as system disks on macOS (conservative) -
+                # except a memory card in the Mac's own card slot.
+                is_system=ident in root or (internal and not _card_in_builtin_slot(info)),
+                partition_style=style,
+                volumes=vols,
+                serial=serial,
+                media_removable=removable_media,
+            )
+        )
     return drives
+
+
+def _card_in_builtin_slot(info: Mapping[str, Any]) -> bool:
+    """A memory card in a Mac's built-in SD slot: macOS calls the disk "internal", but it is
+    removable media on the Secure Digital bus - which no disk that runs the Mac ever is."""
+    return (
+        _as_bool(info.get("Internal", False))
+        and _as_bool(info.get("RemovableMedia", False))
+        and info.get("BusProtocol") == "Secure Digital"
+    )
 
 
 def _list_macos(run_bytes: Callable[[Sequence[str]], bytes], include_fixed: bool) -> list[Drive]:
     args = ["diskutil", "list", "-plist"] + ([] if include_fixed else ["external"])
     lst = _plist(run_bytes(args))
+    if not include_fixed:
+        # "external" leaves out the Mac's own card slot: add the cards that are in it
+        try:
+            inner = _plist(run_bytes(["diskutil", "list", "-plist", "internal", "physical"]))
+            cards = [
+                e
+                for e in inner.get("AllDisksAndPartitions", [])
+                if _card_in_builtin_slot(_plist(run_bytes(["diskutil", "info", "-plist", e["DeviceIdentifier"]])))
+            ]
+            lst = {**lst, "AllDisksAndPartitions": list(lst.get("AllDisksAndPartitions", [])) + cards}
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError):
+            pass
     infos: dict[str, bytes] = {}
     for entry in lst.get("AllDisksAndPartitions", []):
-        idents = [entry["DeviceIdentifier"]] + [p["DeviceIdentifier"]
-                                                 for p in entry.get("Partitions") or []]
+        idents = [entry["DeviceIdentifier"]] + [p["DeviceIdentifier"] for p in entry.get("Partitions") or []]
         for ident in idents:
             try:
                 infos[ident] = run_bytes(["diskutil", "info", "-plist", ident])
             except (OSError, subprocess.SubprocessError):
-                pass      # parse_diskutil treats a disk without info as a system disk
+                pass  # parse_diskutil treats a disk without info as a system disk
     root: set[str] = set()
     try:
         ri = _plist(run_bytes(["diskutil", "info", "-plist", "/"]))
@@ -437,28 +521,47 @@ def _list_macos(run_bytes: Callable[[Sequence[str]], bytes], include_fixed: bool
     except (OSError, subprocess.SubprocessError, ValueError):
         pass
     if not root:
-        return []          # can't tell which disk runs macOS: offer nothing rather than guess
+        return []  # can't tell which disk runs macOS: offer nothing rather than guess
     return parse_diskutil(lst, infos, root)
 
 
 # --------------------------------------------------------------------------- Windows
+# The first line makes PowerShell write UTF-8: Windows PowerShell 5.1 otherwise uses the
+# console's code page, which garbles drive names with non-English letters (and, on
+# Japanese/Chinese systems, can break the JSON so that no drive is found at all).
 WINDOWS_PS = r"""
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 $ErrorActionPreference = 'SilentlyContinue'
-$d = @(Get-Disk | Select-Object Number,FriendlyName,Model,SerialNumber,UniqueId,Size,
+$d = @(Get-Disk | Select-Object Number,FriendlyName,Model,SerialNumber,UniqueId,Size,LogicalSectorSize,
     @{n='PartitionStyle';e={[string]$_.PartitionStyle}},@{n='BusType';e={[string]$_.BusType}},
-    IsBoot,IsSystem,IsOffline,IsReadOnly,BootFromDisk)
+    IsBoot,IsSystem)
 $p = @(Get-Partition | Select-Object DiskNumber,PartitionNumber,
-    @{n='DriveLetter';e={[string]$_.DriveLetter}},Offset,Size,MbrType,GptType,
-    IsBoot,IsSystem,IsActive,AccessPaths,@{n='Type';e={[string]$_.Type}})
+    @{n='DriveLetter';e={[string]$_.DriveLetter}},Size,
+    IsBoot,IsSystem,AccessPaths,@{n='Type';e={[string]$_.Type}})
 $v = @(Get-Volume | Select-Object @{n='DriveLetter';e={[string]$_.DriveLetter}},
     FileSystem,FileSystemLabel,Size,SizeRemaining,UniqueId,AllocationUnitSize,
     @{n='DriveType';e={[string]$_.DriveType}})
 @{disks=$d; partitions=$p; volumes=$v; systemdrive=$env:SystemDrive} | ConvertTo-Json -Depth 4
 """
 
-_WIN_BUS = {1: "SCSI", 2: "ATAPI", 3: "ATA", 4: "1394", 5: "SSA", 6: "Fibre", 7: "USB",
-            8: "RAID", 9: "iSCSI", 10: "SAS", 11: "SATA", 12: "SD", 13: "MMC", 15: "Virtual",
-            16: "Storage Spaces", 17: "NVMe"}
+_WIN_BUS = {
+    1: "SCSI",
+    2: "ATAPI",
+    3: "ATA",
+    4: "1394",
+    5: "SSA",
+    6: "Fibre",
+    7: "USB",
+    8: "RAID",
+    9: "iSCSI",
+    10: "SAS",
+    11: "SATA",
+    12: "SD",
+    13: "MMC",
+    15: "Virtual",
+    16: "Storage Spaces",
+    17: "NVMe",
+}
 _WIN_STYLE = {0: "none", 1: "MBR", 2: "GPT"}
 
 
@@ -488,16 +591,18 @@ def parse_windows(data: str | dict) -> list[Drive]:
     sysdrive = _win_letter((doc.get("systemdrive") or "C:")[:1])
 
     vol_by_id = {str(v.get("UniqueId") or "").lower(): v for v in vols if v.get("UniqueId")}
-    vol_by_letter = {_win_letter(v.get("DriveLetter")): v for v in vols
-                     if _win_letter(v.get("DriveLetter"))}
+    vol_by_letter = {_win_letter(v.get("DriveLetter")): v for v in vols if _win_letter(v.get("DriveLetter"))}
     drives: list[Drive] = []
     for d in disks:
         num = _as_int(d.get("Number"))
         bus_raw = d.get("BusType")
         bus = _WIN_BUS.get(bus_raw, str(bus_raw)) if isinstance(bus_raw, int) else str(bus_raw or "")
         style_raw = d.get("PartitionStyle")
-        style = (_WIN_STYLE.get(style_raw, "none") if isinstance(style_raw, int)
-                 else {"MBR": "MBR", "GPT": "GPT"}.get(str(style_raw or "").upper(), "none"))
+        style = (
+            _WIN_STYLE.get(style_raw, "none")
+            if isinstance(style_raw, int)
+            else {"MBR": "MBR", "GPT": "GPT"}.get(str(style_raw or "").upper(), "none")
+        )
         size = _as_int(d.get("Size"))
         is_system = _as_bool(d.get("IsBoot")) or _as_bool(d.get("IsSystem"))
         volumes: list[Volume] = []
@@ -506,8 +611,7 @@ def parse_windows(data: str | dict) -> list[Drive]:
             if _as_int(p.get("DiskNumber")) != num:
                 continue
             letter = _win_letter(p.get("DriveLetter"))
-            if _as_bool(p.get("IsBoot")) or _as_bool(p.get("IsSystem")) or (
-                    letter and letter == sysdrive):
+            if _as_bool(p.get("IsBoot")) or _as_bool(p.get("IsSystem")) or (letter and letter == sysdrive):
                 is_system = True
             vol = None
             for ap in _listify(p.get("AccessPaths")):
@@ -519,8 +623,11 @@ def parse_windows(data: str | dict) -> list[Drive]:
             ptype = str(p.get("Type") or "")
             if vol is None and ptype in ("Reserved", "System", "Recovery"):
                 continue
-            mps = [f"{letter}:\\"] if letter else [str(ap) for ap in _listify(p.get("AccessPaths"))
-                                                   if not str(ap).startswith("\\\\?\\")]
+            mps = (
+                [f"{letter}:\\"]
+                if letter
+                else [str(ap) for ap in _listify(p.get("AccessPaths")) if not str(ap).startswith("\\\\?\\")]
+            )
             fs = UNKNOWN
             label = ""
             free = cluster = None
@@ -539,57 +646,87 @@ def parse_windows(data: str | dict) -> list[Drive]:
                 device = str(vol["UniqueId"]).rstrip("\\")
             else:
                 device = f"\\\\.\\Harddisk{num}Partition{_as_int(p.get('PartitionNumber'))}"
-            volumes.append(Volume(device=device, size=_as_int(p.get("Size")), filesystem=fs,
-                                  label=label, mount_points=mps, free=free, cluster_size=cluster,
-                                  number=_as_int(p.get("PartitionNumber"))))
+            volumes.append(
+                Volume(
+                    device=device,
+                    size=_as_int(p.get("Size")),
+                    filesystem=fs,
+                    label=label,
+                    mount_points=mps,
+                    free=free,
+                    cluster_size=cluster,
+                )
+            )
         serial = str(d.get("SerialNumber") or "").strip()
         model = str(d.get("FriendlyName") or d.get("Model") or "").strip()
-        drives.append(Drive(
-            id=f"PhysicalDrive{num}:{serial or d.get('UniqueId') or '-'}:{size}",
-            device=f"\\\\.\\PhysicalDrive{num}",
-            size=size,
-            model=model,
-            bus=bus,
-            removable=bus in ("USB", "SD", "MMC") or removable_media,
-            is_usb=bus == "USB",
-            is_system=is_system,
-            partition_style=style,
-            volumes=volumes,
-            serial=serial,
-            media_removable=removable_media,
-        ))
+        drives.append(
+            Drive(
+                sector_size=_as_int(d.get("LogicalSectorSize")) or None,
+                id=f"PhysicalDrive{num}:{serial or d.get('UniqueId') or '-'}:{size}",
+                device=f"\\\\.\\PhysicalDrive{num}",
+                size=size,
+                model=model,
+                bus=bus,
+                removable=bus in ("USB", "SD", "MMC") or removable_media,
+                is_usb=bus == "USB",
+                is_system=is_system,
+                partition_style=style,
+                volumes=volumes,
+                serial=serial,
+                media_removable=removable_media,
+            )
+        )
     return drives
 
 
+def powershell_exe() -> str:
+    """Windows' own PowerShell by its full path. A bare ``powershell`` would be looked up in
+    the program's folder and the current folder first - where a planted ``powershell.exe``
+    (in Downloads, say) would be run instead, in the format helper even as administrator."""
+    return ntpath.join(
+        os.environ.get("SystemRoot", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe"
+    )
+
+
 def _list_windows(run: Runner) -> list[Drive]:
-    out = run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-               "-Command", WINDOWS_PS])
+    out = run([powershell_exe(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", WINDOWS_PS])
     return parse_windows(out)
 
 
 # --------------------------------------------------------------------------- live helpers
-def _creationflags() -> int:
-    return getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+def creationflags() -> int:
+    """``subprocess`` flags so that a command-line tool doesn't flash a console window (Windows)."""
+    return getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if sys.platform == "win32" else 0
 
 
 def run_text(args: Sequence[str], timeout: float = 30) -> str:
     """Run a tool and return stdout as text (no console window on Windows)."""
-    return subprocess.run(list(args), capture_output=True, text=True, check=True,
-                          timeout=timeout, creationflags=_creationflags(),
-                          encoding="utf-8", errors="replace").stdout
+    return subprocess.run(
+        list(args),
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=timeout,
+        creationflags=creationflags(),
+        encoding="utf-8",
+        errors="replace",
+    ).stdout
 
 
 def run_bytes(args: Sequence[str], timeout: float = 30) -> bytes:
     """Run a tool and return stdout as bytes."""
-    return subprocess.run(list(args), capture_output=True, check=True, timeout=timeout,
-                          creationflags=_creationflags()).stdout
+    return subprocess.run(
+        list(args), capture_output=True, check=True, timeout=timeout, creationflags=creationflags()
+    ).stdout
 
 
 def read_first_sector(device: str) -> bytes | None:
     """Read the first 512 bytes of a volume device; None if access is denied/unsupported."""
     try:
         with open(device, "rb", buffering=0) as f:
-            return f.read(512)
+            # a whole 4 KiB: raw volumes on Windows/macOS refuse reads that aren't a whole
+            # number of sectors, and 4K-sector drives have no 512-byte sectors at all
+            return f.read(4096)[:512]
     except (PermissionError, OSError):
         return None
 
@@ -603,10 +740,11 @@ def cluster_size_from_os(mount: str) -> Optional[int]:
     try:
         if sys.platform == "win32":
             import ctypes
+
             spc, bps, _f, _t = (ctypes.c_ulong() for _ in range(4))
             ok = ctypes.windll.kernel32.GetDiskFreeSpaceW(  # type: ignore[attr-defined]
-                ctypes.c_wchar_p(mount), ctypes.byref(spc), ctypes.byref(bps),
-                ctypes.byref(_f), ctypes.byref(_t))
+                ctypes.c_wchar_p(mount), ctypes.byref(spc), ctypes.byref(bps), ctypes.byref(_f), ctypes.byref(_t)
+            )
             return spc.value * bps.value if ok else None
         st = os.statvfs(mount)
         return int(st.f_bsize) or None
@@ -623,7 +761,8 @@ def enrich(drive: Drive, read_sector: Callable[[str], bytes | None] = read_first
             except OSError:
                 pass
         needs_raw = (v.cluster_size is None and v.filesystem in (FAT32, FAT16)) or (
-            v.filesystem == UNKNOWN and not v.mount_points)
+            v.filesystem == UNKNOWN and not v.mount_points
+        )
         if needs_raw:
             sec = read_sector(v.device)
             if sec is None:
@@ -642,10 +781,14 @@ def enrich(drive: Drive, read_sector: Callable[[str], bytes | None] = read_first
     return drive
 
 
-def list_drives(include_fixed: bool = False, *, platform: Optional[str] = None,
-                runner: Optional[Runner] = None,
-                bytes_runner: Optional[Callable[[Sequence[str]], bytes]] = None,
-                do_enrich: bool = True) -> list[Drive]:
+def list_drives(
+    include_fixed: bool = False,
+    *,
+    platform: Optional[str] = None,
+    runner: Optional[Runner] = None,
+    bytes_runner: Optional[Callable[[Sequence[str]], bytes]] = None,
+    do_enrich: bool = True,
+) -> list[Drive]:
     """List drives a user could pick. System/boot disks are never returned.
 
     By default only removable/USB drives are listed; ``include_fixed=True``
@@ -702,14 +845,18 @@ def drive_for_path(path: str | os.PathLike[str], drives: Optional[list[Drive]] =
 
 def _drive_from_psutil(target: str) -> Optional[Drive]:
     try:
-        parts = psutil.disk_partitions(all=False)
+        parts = psutil.disk_partitions(all=True)  # all: network shares, tmpfs and FUSE mounts too
     except OSError:
         return None
     best = None
     for p in parts:
         m = _norm(p.mountpoint)
+        if p.fstype == "autofs":
+            continue  # the automount placeholder, not the filesystem mounted on it
+        # ">=": of two mounts at one place the later one is on top - it is what is seen there
         if (target == m or target.startswith(m.rstrip(os.sep) + os.sep)) and (
-                best is None or len(m) > len(_norm(best.mountpoint))):
+            best is None or len(m) >= len(_norm(best.mountpoint))
+        ):
             best = p
     if best is None:
         return None
@@ -718,11 +865,20 @@ def _drive_from_psutil(target: str) -> Optional[Drive]:
         size, free = usage.total, usage.free
     except OSError:
         size, free = 0, None
-    vol = Volume(device=best.device, size=size, filesystem=normalize_fs(best.fstype),
-                 mount_points=[best.mountpoint], free=free,
-                 cluster_size=cluster_size_from_os(best.mountpoint))
+    vol = Volume(
+        device=best.device,
+        size=size,
+        filesystem=normalize_fs(best.fstype),
+        mount_points=[best.mountpoint],
+        free=free,
+        cluster_size=cluster_size_from_os(best.mountpoint),
+    )
     sysroot = _norm(os.environ.get("SystemDrive", "C:") + "\\") if sys.platform == "win32" else "/"
-    return Drive(id=f"path:{best.device}:{size}", device=best.device, size=size,
-                 is_system=_norm(best.mountpoint) == sysroot, volumes=[vol],
-                 partition_style="unknown")
-
+    return Drive(
+        id=f"path:{best.device}:{size}",
+        device=best.device,
+        size=size,
+        is_system=_norm(best.mountpoint) == sysroot,
+        volumes=[vol],
+        partition_style="unknown",
+    )

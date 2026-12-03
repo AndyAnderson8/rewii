@@ -1,4 +1,4 @@
-"""Cover art from GameTDB (``art.gametdb.com``) and custom banners from RiiConnect24.
+"""Cover art from GameTDB (``art.gametdb.com``).
 
 Covers are saved where USB Loader GX looks for them (``DriveLayout.gx_cover_dir``),
 optionally where WiiFlow Lite looks (``wiiflow/covers`` for flat covers,
@@ -8,14 +8,18 @@ optionally where WiiFlow Lite looks (``wiiflow/covers`` for flat covers,
 Region selection mirrors USB Loader GX's ``ImageDownloader``: the 4th character of
 the game ID picks the first region to try, then US, EN and the remaining regions.
 """
+
 from __future__ import annotations
 
+import contextlib
+import json
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
 from . import config, net
 from .config import Settings
@@ -45,7 +49,7 @@ ALL_KINDS = frozenset(COVER_KINDS) | {k for v in KIND_FALLBACKS.values() for k i
 OK = "ok"
 MISSING = "missing"
 ERROR = "error"
-SKIPPED = "skipped"   # already on the drive
+SKIPPED = "skipped"  # already on the drive
 
 
 def cover_regions(game_id: str, lang: str = "EN") -> list[str]:
@@ -72,8 +76,7 @@ def cover_regions(game_id: str, lang: str = "EN") -> list[str]:
 
 
 def _valid_png(data: Optional[bytes]) -> bool:
-    return (data is not None and len(data) > 1024 and data[:8] == _PNG_MAGIC
-            and len(data) not in _PLACEHOLDER_SIZES)
+    return data is not None and len(data) > 1024 and data[:8] == _PNG_MAGIC and len(data) not in _PLACEHOLDER_SIZES
 
 
 def _png_file_ok(path: Path) -> bool:
@@ -117,15 +120,17 @@ def gx_cover_path(layout: DriveLayout, game_id: str, kind: str) -> Path:
     return layout.gx_cover_dir(kind) / f"{id_for_filename(game_id)}.png"
 
 
-def download_cover(game_id: str, kind: str, lang: str = "EN",
-                   cancel: Optional[CancelToken] = None) -> tuple[Optional[bytes], str]:
+def download_cover(
+    game_id: str, kind: str, lang: str = "EN", cancel: Optional[CancelToken] = None
+) -> tuple[Optional[bytes], str]:
     """Try every region (and fallback art types) for one cover.
 
     Returns ``(png_bytes, region)``; ``(None, "")`` when GameTDB has none (every
     region answered "not found") or ``game_id`` isn't a valid ID.
     Raises :class:`net.NetError` if no cover was found and at least one attempt
-    failed for another reason (offline, HTTP 429/5xx ...): that cover may well
-    exist, so it must not be reported as missing.
+    failed for another reason (HTTP 429/5xx ...): that cover may well exist, so it
+    must not be reported as missing. With no connection at all it raises
+    :class:`net.Unreachable` at once - the other regions would only time out too.
     """
     if not valid_game_id(game_id) or kind not in ALL_KINDS:
         return None, ""
@@ -138,6 +143,8 @@ def download_cover(game_id: str, kind: str, lang: str = "EN",
             url = ART_URL.format(kind=k, region=region, game_id=game_id)
             try:
                 data = net.get_bytes(url, ok404=True)
+            except net.Unreachable:
+                raise
             except net.NetError as e:
                 last_err = e
                 continue
@@ -157,7 +164,7 @@ class CoverReport:
     """Outcome of :func:`fetch_covers`: ``results[game_id][kind]`` is ok/missing/error/skipped."""
 
     results: dict[str, dict[str, str]] = field(default_factory=dict)
-    errors: dict[str, str] = field(default_factory=dict)   # "ID/kind" -> message
+    errors: dict[str, str] = field(default_factory=dict)  # "ID/kind" -> message
 
     def count(self, status: str) -> int:
         return sum(1 for kinds in self.results.values() for s in kinds.values() if s == status)
@@ -171,8 +178,14 @@ class CoverReport:
         return self.count(MISSING)
 
 
-def _write(path: Path, data: bytes) -> None:
-    write_atomic(path, data)
+def error_note(report: CoverReport) -> str:
+    """One line for the user about the covers that couldn't be downloaded (not the ones
+    GameTDB simply doesn't have)."""
+    n = len(report.errors)
+    why = next(iter(report.errors.values()), "")
+    return (
+        (f"{n} cover(s) couldn't be downloaded: {why} The drive check offers to get missing covers later.") if n else ""
+    )
 
 
 def _targets(layout: DriveLayout, game_id: str, kind: str, gx: bool, wiiflow: bool) -> list[Path]:
@@ -186,12 +199,59 @@ def _targets(layout: DriveLayout, game_id: str, kind: str, gx: bool, wiiflow: bo
     return out
 
 
-def fetch_covers(layout: DriveLayout, game_ids: Iterable[str],
-                 kinds: Optional[Iterable[str]], settings: Settings,
-                 progress: Optional[ProgressFn] = None, cancel: Optional[CancelToken] = None,
-                 *, wiiflow: Optional[bool] = None, usbloadergx: bool = True,
-                 refresh: bool = False, overwrite: bool = False,
-                 workers: int = 4) -> CoverReport:
+MISSING_RECHECK_SECONDS = 7 * 86400  # GameTDB keeps adding covers: look again after a week
+
+
+class MissingCovers:
+    """Covers GameTDB doesn't have (every region answered 404), remembered for a week so
+    each run doesn't send dozens of requests that are sure to fail again."""
+
+    def __init__(self, path: Path, seen: dict[str, float]) -> None:
+        self.path, self.seen, self.changed = path, seen, False
+
+    @classmethod
+    def load(cls) -> "MissingCovers":
+        path = config.cache_dir() / "covers" / "missing.json"
+        seen: dict[str, float] = {}
+        try:
+            data = json.loads(path.read_text("utf-8"))
+            if isinstance(data, dict):
+                seen = {str(k): float(v) for k, v in data.items() if isinstance(v, (int, float))}
+        except (OSError, ValueError):
+            pass
+        return cls(path, seen)
+
+    def known(self, game_id: str, kind: str) -> bool:
+        t = self.seen.get(f"{game_id}/{kind}")
+        return t is not None and time.time() - t < MISSING_RECHECK_SECONDS
+
+    def add(self, game_id: str, kind: str) -> None:
+        self.seen[f"{game_id}/{kind}"] = time.time()
+        self.changed = True
+
+    def save(self) -> None:
+        if not self.changed:
+            return
+        now = time.time()
+        keep = {k: v for k, v in self.seen.items() if now - v < MISSING_RECHECK_SECONDS}
+        with contextlib.suppress(OSError):
+            write_atomic(self.path, json.dumps(keep).encode("utf-8"))
+
+
+def fetch_covers(
+    layout: DriveLayout,
+    game_ids: Iterable[str],
+    kinds: Optional[Iterable[str]],
+    settings: Settings,
+    progress: Optional[ProgressFn] = None,
+    cancel: Optional[CancelToken] = None,
+    *,
+    wiiflow: Optional[bool] = None,
+    usbloadergx: bool = True,
+    refresh: bool = False,
+    overwrite: bool = False,
+    workers: int = 4,
+) -> CoverReport:
     """Download covers for many games onto the drive (and the local cache).
 
     ``kinds=None`` means ``settings.cover_types`` (``settings`` is required: the cover
@@ -209,9 +269,9 @@ def fetch_covers(layout: DriveLayout, game_ids: Iterable[str],
     report = CoverReport({g: {} for g in ids})
     jobs = [(g, k) for g in ids for k in kinds_l]
     rep = Reporter(progress, cancel, total=len(jobs), message="Downloading covers", unit=UNIT_STEPS)
-    rep.set_total(len(jobs))
     write_lock = threading.Lock()
-    tok = cancel
+    missing = MissingCovers.load()
+    offline: list[str] = []  # the "can't connect" message, once a download hit it
 
     def work(gid: str, kind: str) -> tuple[str, str]:
         if not valid_game_id(gid):
@@ -224,26 +284,48 @@ def fetch_covers(layout: DriveLayout, game_ids: Iterable[str],
         data: Optional[bytes] = None
         if not refresh and _png_file_ok(cp):
             data = cp.read_bytes()
+        elif not refresh and missing.known(gid, kind):
+            return MISSING, ""  # GameTDB had none a few days ago: don't ask again yet
+        elif offline:
+            return ERROR, offline[0]  # no connection: don't wait for a timeout per cover
         else:
             try:
-                data, _region = download_cover(gid, kind, lang, tok)
+                data, _region = download_cover(gid, kind, lang, cancel)
             except net.NetError as e:
+                if isinstance(e, net.Unreachable):
+                    offline.append(str(e))
                 if _png_file_ok(cp):
                     data = cp.read_bytes()
                 else:
                     return ERROR, str(e)
             if data is None:
+                with write_lock:
+                    missing.add(gid, kind)
                 return MISSING, ""
             with write_lock:
-                _write(cp, data)
+                write_atomic(cp, data)
         with write_lock:
             for t in targets:
                 if overwrite or not _png_file_ok(t):
-                    _write(t, data)
+                    write_atomic(t, data)
         return OK, ""
 
     if not jobs:
         return report
+    try:
+        return _run(jobs, work, report, layout, rep, workers)
+    finally:
+        missing.save()
+
+
+def _run(
+    jobs: list[tuple[str, str]],
+    work: Callable[[str, str], tuple[str, str]],
+    report: CoverReport,
+    layout: DriveLayout,
+    rep: Reporter,
+    workers: int,
+) -> CoverReport:
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         futs = {pool.submit(work, g, k): (g, k) for g, k in jobs}
         try:
@@ -277,7 +359,3 @@ def cover_status(layout: DriveLayout, game_id: str) -> dict[str, bool]:
     out["wiiflow_box"] = (layout.wiiflow_boxcovers / f"{gid}.png").is_file()
     out["cached"] = any(cached_cover_path(gid, k) is not None for k in COVER_KINDS)
     return out
-
-
-# --------------------------------------------------------------------------- banners
-

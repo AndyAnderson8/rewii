@@ -1,4 +1,5 @@
 """Every error the core defines is a ReWiiError; the CLI tells user errors from bugs by that."""
+
 from __future__ import annotations
 
 import importlib
@@ -27,7 +28,7 @@ def test_every_core_exception_is_a_rewii_error():
     found = list(_core_exceptions())
     assert len(found) > 25
     assert [e.__name__ for e in found if not issubclass(e, ReWiiError) and e is not Cancelled] == []
-    assert not issubclass(Cancelled, ReWiiError)            # cancelling is not an error
+    assert not issubclass(Cancelled, ReWiiError)  # cancelling is not an error
 
 
 def test_second_bases_are_kept():
@@ -43,6 +44,7 @@ def test_cli_user_errors_and_cancel(capsys, monkeypatch):
 
     def cancelled(a):
         raise Cancelled()
+
     monkeypatch.setattr(cli, "cmd_drives", cancelled)
     assert cli.main(["drives"]) == 130
     err = capsys.readouterr().err
@@ -50,6 +52,7 @@ def test_cli_user_errors_and_cancel(capsys, monkeypatch):
 
     def bug(a):
         raise ValueError("a bug")
+
     monkeypatch.setattr(cli, "cmd_drives", bug)
     with pytest.raises(ValueError):
         cli.main(["drives"])

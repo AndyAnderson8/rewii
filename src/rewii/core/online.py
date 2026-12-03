@@ -17,10 +17,10 @@ wii.hacks.guide (docs/nintendowfc.md) tells users to set it to Wiimmfi.
 WiiLink WFC is *not* offered by the loader; the guide uses the separate
 "WiiLink WFC Patcher" homebrew app for it.
 """
+
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Optional, Union
+from typing import Union
 from collections.abc import Mapping
 
 from .errors import ReWiiError
@@ -31,43 +31,13 @@ from .layout import DriveLayout
 GX_HEADER = "# USB Loader GX R1283 - Main settings file"
 GX_MIN_REV = 1031
 
-PRIVATE_SERVERS: dict[str, int] = {"off": 0, "nossl": 1, "wiimmfi": 2, "altwfc": 3, "custom": 4}
+#: Settings.online_server -> USB Loader GX's "PrivateServer" value
+PRIVATE_SERVERS: dict[str, int] = {"off": 0, "wiimmfi": 2, "altwfc": 3}
 
 
 class OnlineError(ReWiiError, ValueError):
     """A USB Loader GX setting or online server that can't be written."""
 
-
-class UnsupportedServer(OnlineError):
-    """The requested online service can't be set through the loader."""
-
-
-@dataclass(frozen=True)
-class GxOption:
-    """A GXGlobal.cfg key ReWii knows (verified in CSettings.cpp)."""
-
-    key: str
-    label: str
-    choices: Optional[dict[str, str]] = None   # value -> label; None = free text
-    default: str = ""
-
-
-#: Small, verified set of settings ReWii's settings screen may edit.
-GX_OPTIONS: dict[str, GxOption] = {o.key: o for o in [
-    GxOption("PrivateServer", "Online play server",
-             {"0": "Off", "1": "NoSSL only", "2": "Wiimmfi", "3": "AltWFC", "4": "Custom"}, "0"),
-    GxOption("CustomAddress", "Custom server address", None, "wiimmfi.de"),
-    GxOption("BannerAnimStart", "Start banner animation",
-             {"0": "When zooming in", "1": "After zooming in"}, "0"),
-    GxOption("GameCubeMode", "GameCube loader",
-             {"0": "MIOS (disc only)", "1": "Devolution", "2": "Nintendont"}, "2"),
-    GxOption("NINLoaderPath", "Nintendont folder", None, "usb1:/apps/nintendont/"),
-    GxOption("GameCubePath", "GameCube games folder (USB)", None, "usb1:/games/"),
-    GxOption("language", "Game language",
-             {"0": "Japanese", "1": "English", "2": "German", "3": "French", "4": "Spanish",
-              "5": "Italian", "6": "Dutch", "7": "Simplified Chinese", "8": "Traditional Chinese",
-              "9": "Korean", "10": "Console default"}, "10"),
-]}
 
 Value = Union[str, int, None]
 
@@ -98,7 +68,7 @@ def _has_valid_header(lines: list[str]) -> bool:
         i = low.find("usb loader gx r")
         if i >= 0:
             digits = ""
-            for c in line[i + len("usb loader gx r"):]:
+            for c in line[i + len("usb loader gx r") :]:
                 if not c.isdigit():
                     break
                 digits += c
@@ -136,7 +106,7 @@ def write_gx_config(layout: DriveLayout, updates: Mapping[str, Value]) -> dict[s
             name = line.split("=", 1)[0].strip(" ")
             if name in pending:
                 if name in done or pending[name] is None:
-                    continue          # drop duplicates / removed keys
+                    continue  # drop duplicates / removed keys
                 out.append(f"{name} = {pending[name]}")
                 done.add(name)
                 continue
@@ -150,28 +120,38 @@ def write_gx_config(layout: DriveLayout, updates: Mapping[str, Value]) -> dict[s
     return read_gx_config(layout)
 
 
-def set_loader_private_server(layout: DriveLayout, server: str, custom_address: Optional[str] = None) -> int:
-    """Set USB Loader GX's global "Private Server" option.
-
-    ``server``: "off", "nossl", "wiimmfi", "altwfc" or "custom" (needs
-    ``custom_address``, more than 3 characters as the loader requires). ""/"none"
-    means off. "wiilink" raises :class:`UnsupportedServer`: USB Loader GX has
-    no WiiLink WFC option; use the WiiLink WFC Patcher app instead.
-    Returns the stored numeric value.
-    """
+def _server_value(server: str) -> int:
+    """USB Loader GX's "Private Server" number for ``server`` ("off", "wiimmfi" or
+    "altwfc"; "" means off)."""
     s = (server or "off").strip().lower()
-    if s in ("", "none"):
-        s = "off"
-    if s in ("wiilink", "wiilink wfc", "wiilinkwfc"):
-        raise UnsupportedServer("USB Loader GX can't connect games to WiiLink WFC by itself. Install the "
-                                "\"WiiLink WFC Patcher\" app from the Open Shop Channel, or choose Wiimmfi.")
     if s not in PRIVATE_SERVERS:
         raise OnlineError(f"Unknown server {server!r}")
-    updates: dict[str, Value] = {"PrivateServer": PRIVATE_SERVERS[s]}
-    if s == "custom":
-        if not custom_address or len(custom_address.strip()) <= 3 or any(c.isspace() for c in custom_address.strip()):
-            raise OnlineError("Enter the custom server's domain name (for example example.com)")
-        updates["CustomAddress"] = custom_address.strip()
-    write_gx_config(layout, updates)
     return PRIVATE_SERVERS[s]
 
+
+def set_loader_private_server(layout: DriveLayout, server: str) -> int:
+    """Set USB Loader GX's global "Private Server" option; returns the stored value."""
+    value = _server_value(server)
+    write_gx_config(layout, {"PrivateServer": value})
+    return value
+
+
+#: USB Loader GX settings ReWii's drive layout needs: GameCube games through Nintendont,
+#: from the drive's games/ folder.
+#: USB Loader GX's "gameDisplay" for its Channel grid layout (list 0, grid 1, carousel 2)
+CHANNEL_GRID = "3"
+
+LOADER_DEFAULTS: dict[str, Value] = {
+    "GameCubeMode": "2",
+    "NINLoaderPath": "usb1:/apps/nintendont/",
+    "GameCubePath": "usb1:/games/",
+}
+
+
+def apply_loader_defaults(layout: DriveLayout, server: str = "wiimmfi") -> None:
+    """Point USB Loader GX at ReWii's layout (GameCube games in games/, through Nintendont)
+    and set its online-play server, keeping every other setting as it was. A drive whose
+    USB Loader GX has no layout chosen yet gets its "Channel grid": games shown as channels,
+    with their banner animations, like the Wii Menu."""
+    first = {} if "gameDisplay" in read_gx_config(layout) else {"gameDisplay": CHANNEL_GRID}
+    write_gx_config(layout, {**LOADER_DEFAULTS, **first, "PrivateServer": _server_value(server)})

@@ -1,147 +1,183 @@
 """Settings."""
+
 from __future__ import annotations
 
 from typing import Any
 from collections.abc import Callable
 
-from textual import work
+from textual import on
 from textual.app import ComposeResult
 from textual.containers import Horizontal, VerticalScroll
-from textual.widgets import Button, Input, Label, Select, Static, Switch
+from textual.widgets import Button, Label, Select, Static, Switch
 
-from ...core.config import (CONSOLE_TYPES, COVER_LANGS, FORWARDER_STYLES, ONLINE_SERVERS, REGIONS,
-                            check_library_path)
-from ...core.console import CONSOLE_CHOICE_LABELS
-from ..base import FAILED, Pane
-
-CONSOLE_LABELS = CONSOLE_CHOICE_LABELS
+from ...core.config import CONSOLE_TYPES, COVER_LANGS
+from ...core.console import CONSOLE_CHOICE_LABELS, REGION_CHOICE_LABELS, regions_for
+from ... import __version__
+from ..base import FAILED, Pane, action
 
 
 class SettingsPane(Pane):
     DEFAULT_CSS = """
+    /* one line per setting, like the rest of the app (compact dropdowns, a one-line switch) */
     SettingsPane .row { height: auto; margin-bottom: 1; }
-    SettingsPane .row Label { width: 30; padding-top: 1; }
-    SettingsPane .row Input, SettingsPane .row Select { width: 60; }
-    SettingsPane .explain { color: $text-muted; margin: 0 0 1 30; }
+    SettingsPane .row Label { width: 24; }
+    SettingsPane .row Select { width: 36; }
+    SettingsPane .row Switch { width: 6; height: 1; border: none; padding: 0; }
+    SettingsPane .row .note { width: 1fr; padding: 0 0 0 2; color: $text-muted; }
+    SettingsPane .group { text-style: bold; color: $accent; margin: 1 0; }
+    SettingsPane #upd { width: 1fr; color: $text-muted; }
     """
 
     def compose(self) -> ComposeResult:
         s = self.settings
+        yield Label("Settings", classes="title")
         with VerticalScroll():
-            yield Label("Settings", classes="title")
+            yield Label("Games and channels", classes="group")
             with Horizontal(classes="row"):
-                yield Label("Library folder")
-                yield Input(s.library_dir, id="library")
-                yield Button("Browse…", id="browse")
-            yield Static("Where ReWii keeps your games, channels, saves and backups on this computer.",
-                         classes="explain")
+                yield Label("Cover art language")
+                yield Select(
+                    [(x, x) for x in COVER_LANGS],
+                    value=s.cover_lang if s.cover_lang in COVER_LANGS else "EN",
+                    allow_blank=False,
+                    compact=True,
+                    id="lang",
+                )
             with Horizontal(classes="row"):
-                yield Label("Channel launch screen")
-                yield Select([("Cover art while loading", "cover"), ("Black screen", "black"),
-                              ("Classic loader screen", "classic")],
-                             value=s.forwarder_style if s.forwarder_style in FORWARDER_STYLES else "cover",
-                             allow_blank=False, id="style")
-            yield Static("What you see after opening a game's channel, until the game starts. "
-                         "Applies to channels made from now on.", classes="explain")
+                yield Label("Download cover art")
+                yield Switch(s.auto_covers, id="autocovers")
+                yield Static("For every game on the drive that has none, as soon as ReWii sees it.", classes="note")
             with Horizontal(classes="row"):
-                yield Label("Shrink Wii games (scrub)")
+                yield Label("Shrink games")
                 yield Switch(s.scrub_games, id="scrub")
-            yield Static("Leaves out unused space and the update partition. Saves a lot of room; "
-                         "games play the same.", classes="explain")
-            with Horizontal(classes="row"):
-                yield Label("Online play server")
-                yield Select([("Wiimmfi", "wiimmfi"), ("AltWFC", "altwfc"), ("Off", "off")],
-                             value=s.online_server if s.online_server in ONLINE_SERVERS else "wiimmfi",
-                             allow_blank=False, id="online")
-            yield Static("Written to USB Loader GX when you press Save (if a drive is selected), so online "
-                         "games (Mario Kart Wii…) use a replacement for Nintendo WFC. For WiiLink WFC, install "
-                         "the 'WiiLink WFC Patcher' app from Homebrew instead.", classes="explain")
-            with Horizontal(classes="row"):
-                yield Label("Cover language")
-                yield Select([(x, x) for x in COVER_LANGS],
-                             value=s.cover_lang if s.cover_lang in COVER_LANGS else "EN",
-                             allow_blank=False, id="lang")
-            yield Label("Console (only for system features)", classes="title")
-            yield Static("Games, homebrew and saves don't care which Wii you have. This is only used to "
-                         "pick the right system files (cIOS, updates, themes) - wrong ones can brick a Wii.",
-                         classes="hint")
+                yield Static(
+                    "Leaves out unused space (Wii games as WBFS, GameCube games as CISO). Games play the same.",
+                    classes="note",
+                )
+            yield Label("Your Wii", classes="group")
             with Horizontal(classes="row"):
                 yield Label("Console type")
-                yield Select([(CONSOLE_LABELS[c], c) for c in CONSOLE_TYPES],
-                             value=s.console_type if s.console_type in CONSOLE_TYPES else Select.NULL,
-                             prompt="Not set", id="ctype")
+                yield Select(
+                    [(CONSOLE_CHOICE_LABELS[c], c) for c in CONSOLE_TYPES],
+                    value=s.console_type if s.console_type in CONSOLE_TYPES else Select.NULL,
+                    prompt="Not set",
+                    compact=True,
+                    id="ctype",
+                )
+                yield Static("Picks the apps that work on it, and checks WADs against it.", classes="note")
             with Horizontal(classes="row"):
                 yield Label("Region")
-                yield Select([(r, r) for r in REGIONS],
-                             value=s.console_region if s.console_region in REGIONS else Select.NULL,
-                             prompt="Not set", id="region")
-            with Horizontal(classes="row"):
-                yield Label("Korean Wii, region changed")
-                yield Switch(s.korean_region_changed, id="korean")
-            yield Static("Turned on by a SysCheck report when a Wii made for Korea was changed to another "
-                         "region. While it is on, ReWii refuses Wii Menu updates and Wii Menu WADs (they "
-                         "would brick such a console: Error 003). Only turn it off if that is wrong.",
-                         classes="explain")
+                yield Select(
+                    [(REGION_CHOICE_LABELS[r], r) for r in regions_for(s.console_type)],
+                    value=s.console_region if s.console_region in regions_for(s.console_type) else Select.NULL,
+                    prompt="Not set",
+                    compact=True,
+                    id="region",
+                )
+                yield Static("The letter after the version in Wii Settings (4.3U is U).", classes="note")
             with Horizontal(classes="toolbar"):
+                # under what it saves, as at the end of a form (Updates below acts at once)
                 yield Button("Save", id="save", variant="primary")
-                yield Button("USB Loader GX settings on the drive…", id="gx")
+            yield Label("Updates", classes="group")
+            with Horizontal(classes="toolbar"):
+                yield Button("Check for updates", id="check")
+                yield Button("Update now", id="update", variant="primary", disabled=True)
+                yield Static(f"Current version: v{__version__}", id="upd", classes="note")
 
     def button_actions(self) -> dict[str, Callable[[], Any]]:
-        return {"browse": self._browse, "gx": self._gx_edit, "save": self._save}
+        return {"save": self._save, "check": self.action_check, "update": self.offer_update}
+
+    # ------------------------------------------------------------------ updates
+    def _show_update(self, info: Any) -> None:
+        line = self.query_one("#upd", Static)
+        btn = self.query_one("#update", Button)
+        if info is None:
+            line.update(f"Current version: v{__version__} · couldn't check for updates (no internet?)")
+            btn.disabled = True
+        elif info.newer:
+            line.update(
+                f"Current version: v{__version__} · v{info.latest} is available"
+                + (" (an urgent fix)" if info.urgent else "")
+            )
+            btn.disabled = False
+        else:
+            line.update(f"Current version: v{__version__} · up to date")
+            btn.disabled = True
+
+    @action("settings-update")
+    async def action_check(self) -> None:
+        from ...core.update import check_for_update
+
+        self.query_one("#upd", Static).update("Checking…")
+        info = await self.bg("Checking for updates", lambda: check_for_update(__version__))
+        if info is FAILED:
+            info = None
+        self.rapp.update_info = info if info is not None and info.newer else None
+        self._show_update(info)
+
+    @action("settings-update")
+    async def offer_update(self, urgent: bool = False) -> None:
+        """Download the new version and put it in place of this one (asks first)."""
+        from ...core import update
+
+        info: Any = self.rapp.update_info
+        if info is None:
+            return
+        self._show_update(info)
+        notes = (info.notes or "").strip()
+        body = (
+            f"Version v{info.latest} is available (current version: v{__version__})."
+            + ("\n\nIt fixes something urgent, so please update." if urgent or info.urgent else "")
+            + (f"\n\n{notes[:1200]}" if notes else "")
+        )
+        if not update.can_update_itself():
+            await self.message("Update available", body + f"\n\nDownload it from {info.url}")
+            return
+        if not await self.confirm(
+            "Update ReWii",
+            body + "\n\nReWii downloads it, checks it and replaces itself; then restart ReWii.",
+            yes="Update now",
+            no="Later",
+        ):
+            return
+        res = await self.job(
+            f"Downloading ReWii {info.latest}", lambda p, c: update.install_update(info, p, c), history=False
+        )
+        if res is not FAILED:
+            await self.message("Updated", f"ReWii {info.latest} is installed. Quit and start ReWii again to use it.")
 
     def focus_main(self) -> None:
-        self.query_one("#library", Input).focus()
+        self.query_one("#lang", Select).focus()
+
+    def _current(self) -> dict[str, Any]:
+        s = self.settings
+        return {
+            "#lang": s.cover_lang,
+            "#scrub": bool(s.scrub_games),
+            "#autocovers": bool(s.auto_covers),
+            "#ctype": s.console_type,
+            "#region": s.console_region,
+        }
+
+    def on_mount(self) -> None:
+        self._shown = self._current()  # the settings the controls were last set from
 
     def reload(self) -> None:
-        """Show the current settings - they can change elsewhere (SysCheck sets the console,
-        'Send to Wii' remembers the address), and Save must never write stale values back."""
-        s = self.settings
-        self.query_one("#library", Input).value = s.library_dir
-        self.query_one("#scrub", Switch).value = bool(s.scrub_games)
-        self.query_one("#korean", Switch).value = bool(s.korean_region_changed)
-        fixed: list[tuple[str, str, tuple[str, ...]]] = [
-            ("#style", s.forwarder_style, FORWARDER_STYLES), ("#online", s.online_server, ONLINE_SERVERS),
-            ("#lang", s.cover_lang, COVER_LANGS)]
-        for wid, value, allowed in fixed:
-            if value in allowed:
-                self.query_one(wid, Select).value = value
-        optional: list[tuple[str, str, tuple[str, ...]]] = [
-            ("#ctype", s.console_type, CONSOLE_TYPES), ("#region", s.console_region, REGIONS)]
-        for wid, value, allowed in optional:
-            sel = self.query_one(wid, Select)
-            if value in allowed:
-                sel.value = value
-            else:
-                sel.clear()
-
-    @work(exclusive=True, group="settings")
-    async def _browse(self) -> None:
-        p = await self.pick("Library folder", folder=True, start=self.settings.library)
-        if p:
-            self.query_one("#library", Input).value = str(p[0])
-
-    @work(exclusive=True, group="settings")
-    async def _gx_edit(self) -> None:
-        lay = self.need_drive()
-        if lay is None:
-            return
-        from ...core import online
-        from ..widgets import ChoiceForm
-        cur = await self.bg("Reading USB Loader GX's settings", lambda: online.read_gx_config(lay))
-        if cur is FAILED:
-            return
-        fields = []
-        for key, opt in online.GX_OPTIONS.items():
-            if not opt.choices or key == "PrivateServer":
+        """Bring the controls up to date with settings that changed elsewhere (the first-start
+        question sets the console) - and only those: a control you changed but haven't saved
+        yet keeps your choice when you leave the section and come back."""
+        now = self._current()
+        for wid, value in now.items():
+            if value == self._shown.get(wid):
                 continue
-            fields.append((key, opt.label, [(t, v) for v, t in opt.choices.items()], cur.get(key, opt.default)))
-        res = await self.app.push_screen_wait(ChoiceForm(
-            "USB Loader GX settings", "Saved into apps/usbloader_gx/GXGlobal.cfg on the drive. "
-            "Everything else can be changed in USB Loader GX itself.", fields))
-        if res:
-            if await self.bg("Saving USB Loader GX's settings",
-                             lambda: online.write_gx_config(lay, res)) is not FAILED:
-                self.app.notify("USB Loader GX settings saved")
+            w = self.query_one(wid)
+            if isinstance(w, Switch):
+                w.value = value
+            elif isinstance(w, Select):
+                if value:
+                    w.value = value
+                else:
+                    w.clear()
+        self._shown = now
 
     @staticmethod
     def _choice(sel: Select, allowed: tuple[str, ...], blank_ok: bool = False) -> str | None:
@@ -151,44 +187,29 @@ class SettingsPane(Pane):
             return v
         return "" if blank_ok else None
 
+    @on(Select.Changed, "#ctype")
+    def _console_changed(self, ev: Select.Changed) -> None:
+        """Only the regions that console was sold in (a Wii mini: Americas, Europe)."""
+        allowed = regions_for(ev.value if isinstance(ev.value, str) else "")
+        sel = self.query_one("#region", Select)
+        keep = sel.value if sel.value in allowed else Select.NULL
+        with sel.prevent(Select.Changed):
+            sel.set_options([(REGION_CHOICE_LABELS[r], r) for r in allowed])
+            sel.value = keep
+
     def _save(self) -> None:
         s = self.settings
         # read and check everything first; settings are only touched once it is all valid
-        try:
-            lib = check_library_path(self.query_one("#library", Input).value)
-        except ValueError as e:
-            self.app.notify(str(e), severity="error")
-            return
-        style = self._choice(self.query_one("#style", Select), FORWARDER_STYLES)
-        online_server = self._choice(self.query_one("#online", Select), ONLINE_SERVERS)
         lang = self._choice(self.query_one("#lang", Select), COVER_LANGS)
         ctype = self._choice(self.query_one("#ctype", Select), CONSOLE_TYPES, blank_ok=True)
-        region = self._choice(self.query_one("#region", Select), REGIONS, blank_ok=True)
-        if style is None or online_server is None or lang is None or ctype is None or region is None:
+        region = self._choice(self.query_one("#region", Select), regions_for(ctype or ""), blank_ok=True)
+        if lang is None or ctype is None or region is None:
             self.app.notify("Pick a value for every setting first", severity="error")
             return
-        old_lib = s.library_dir
-        s.library_dir = str(lib)
-        try:
-            s.ensure_library()
-        except OSError as e:
-            s.library_dir = old_lib
-            self.app.notify(f"Can't use that library folder: {e}", severity="error")
-            return
-        s.forwarder_style, s.online_server, s.cover_lang = style, online_server, lang
+        s.cover_lang = lang
         s.scrub_games = self.query_one("#scrub", Switch).value
+        s.auto_covers = self.query_one("#autocovers", Switch).value
         s.console_type, s.console_region = ctype, region
-        s.korean_region_changed = self.query_one("#korean", Switch).value
-        if not self.rapp.save_settings():
-            return
-        if str(lib) != old_lib:
-            self.app.notify(f"The library is now {lib}. Files in the old folder ({old_lib}) were not moved.",
-                            timeout=10)
-        lay = self.layout_
-        if lay and lay.gx_config.parent.exists():
-            try:
-                from ...core.online import set_loader_private_server
-                set_loader_private_server(lay, s.online_server)
-            except Exception as e:  # noqa: BLE001 - reported
-                self.app.notify(f"Couldn't update USB Loader GX settings: {e}", severity="warning")
-        self.app.notify("Settings saved")
+        self._shown = self._current()
+        if self.rapp.save_settings():
+            self.app.notify("Settings saved")

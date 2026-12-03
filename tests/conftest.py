@@ -6,6 +6,7 @@
   HTTP installs its own ``httpx.MockTransport`` with ``net.set_client``;
 * ``requests`` (used inside libWiiPy) and DNS lookups for anything but this machine fail.
 """
+
 import pathlib
 import socket
 import sys
@@ -40,6 +41,7 @@ def _hermetic(tmp_path_factory, monkeypatch):
 
     def no_requests(self, request, *a, **k):
         raise requests.exceptions.ConnectionError(f"network is blocked in tests: {request.url}")
+
     monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", no_requests)
 
     real_getaddrinfo = socket.getaddrinfo
@@ -50,6 +52,7 @@ def _hermetic(tmp_path_factory, monkeypatch):
         if host not in _LOCAL:
             raise socket.gaierror(socket.EAI_NONAME, f"DNS is blocked in tests: {host}")
         return real_getaddrinfo(host, *a, **k)
+
     monkeypatch.setattr(socket, "getaddrinfo", local_only)
     yield
     net.set_client(None)
@@ -69,13 +72,16 @@ def _disk_guard(tmp_path, request):
     """Stop the run with a clear message if one test eats the disk (a non-sparse image
     on a small CI disk), instead of letting the machine die without a log."""
     import shutil as _sh
+
     before = _sh.disk_usage(tmp_path).free
     yield
     after = _sh.disk_usage(tmp_path).free
     used = before - after
-    msg = (f"{request.node.nodeid} used {used / 1e9:.1f} GB of temp space "
-           f"({after / 1e9:.1f} GB left) - a test file is not sparse here")
-    if after < 2 * 1024 ** 3:
+    msg = (
+        f"{request.node.nodeid} used {used / 1e9:.1f} GB of temp space "
+        f"({after / 1e9:.1f} GB left) - a test file is not sparse here"
+    )
+    if after < 2 * 1024**3:
         pytest.exit(msg, returncode=3)
-    if used > 3 * 1024 ** 3:
+    if used > 3 * 1024**3:
         pytest.fail(msg, pytrace=False)

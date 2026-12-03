@@ -1,5 +1,6 @@
 """Validation of game / title identifiers that come from untrusted places
 (disc headers, save files, file names) before they are used in URLs or paths."""
+
 from __future__ import annotations
 
 import re
@@ -15,7 +16,6 @@ DISC_ID_RE = re.compile(DISC_ID_PATTERN)
 _DISC_ID_BYTES_RE = re.compile(DISC_ID_PATTERN.encode("ascii"))
 #: ``[RMCE01]`` as in ReWii's / the loaders' folder names; group 1 is the ID.
 BRACKETED_ID_RE = re.compile(r"\[(" + DISC_ID_PATTERN + r")\]")
-BRACKETED_ID_BYTES_RE = re.compile(rb"\[(" + DISC_ID_PATTERN.encode("ascii") + rb")\]")
 #: First letters of GameCube disc IDs (G: games, D: demos/special discs, P: promo discs).
 GC_ID_PREFIXES = ("G", "D", "P")
 PLATFORM_WII, PLATFORM_GC = "wii", "gc"
@@ -29,9 +29,12 @@ def is_disc_id(game_id: object) -> bool:
 
 
 def id_in_brackets(name: str) -> str | None:
-    """The disc ID in a ``Title [GAMEID]`` style name, or None."""
-    m = BRACKETED_ID_RE.search(name)
-    return m.group(1) if m else None
+    """The disc ID in a ``Title [GAMEID]`` style name, or None. Other six-character words
+    in brackets are told apart by their case: in ``Mario Kart [Europe] [RMCE01]`` (or the
+    other way round) the ID is RMCE01, as real IDs are capitals and digits. Failing that,
+    the last bracketed word counts."""
+    found = BRACKETED_ID_RE.findall(name)
+    return next((x for x in reversed(found) if x == x.upper()), found[-1] if found else None)
 
 
 def platform_guess(game_id: str) -> str:

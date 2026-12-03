@@ -1,4 +1,6 @@
-# ReWii: Requirements (DRAFT v0.2, awaiting review)
+# ReWii: Requirements (original plan, kept for history)
+
+> **This is the plan ReWii was first built from, not a description of the app today.** The scope was narrowed on 2026-12-01 (see [section 10](#10-scope-change-2026-12-01)); for what ReWii does now, read [README.md](README.md) and [CHANGELOG.md](CHANGELOG.md).
 
 **ReWii** is an all-in-one terminal app for managing a softmodded Wii from your computer. "ReWii AIO" is the tagline and long name; the command is `rewii`.
 
@@ -223,3 +225,18 @@ The decisions from the second review were applied: **build everything** (no MVP 
 - No "missing cover" cache, so missing covers are re-requested each run.
 - The elevated-format `sudo` fallback (Linux without `pkexec`) prompts on the terminal the app is drawing on.
 - 4Kn-sector drives aren't detected by the formatter.
+
+---
+
+## 10. Scope change (2026-12-01)
+
+After hands-on use, ReWii was narrowed to **a tool for the Wii's USB drive**. Changing the Wii itself is left to [wii.hacks.guide](https://wii.hacks.guide) and the apps people already use for it.
+
+**Removed:**
+- Everything that acted on the console: NAND backup collection and the SD rescue kit, the SysCheck report, the 4.3 update download, themes, Priiloader patches, the `bootmii.ini` editor and HackMii staging.
+- The game and WAD library on the computer. Games, channels and WADs go straight onto the drive; channel IDs are kept in `rewii/channel-ids.json` on the drive.
+- The backups-folder setting (every backup and restore asks for a folder), wiiload sending, renaming games, the "classic" launch screen, and the USB Loader GX settings editor (drive set-up writes sensible loader defaults).
+
+**Kept from the console side:** the guides explain the steps done on the Wii. (Drive set-up at first also fetched the cIOS base files and the d2x installer; since 2026-12-02 the d2x cIOS is a prerequisite like the softmod, done with wii.hacks.guide, and ReWii no longer prepares it.)
+
+**Added:** ReWii checks GitHub for a newer release and can replace itself with it.
