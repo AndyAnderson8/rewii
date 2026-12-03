@@ -162,6 +162,8 @@ to be simpler. Everything below is compared with 0.1.0.
   channel loading screen, and the Korean-console setting.
 
 ### Fixed
+- A game the old damage check wrongly flagged (e.g., Wii Sports Resort) no longer stays
+  marked damaged. Results from the old check are forgotten.
 - The damage check flagged healthy games (e.g., Wii Sports Resort) as damaged: copying
   tools keep whole 2 MB blocks, and unused parts of them may hold junk. Only the data the
   game uses is checked now. Run the check again to clear a wrong "damaged".
