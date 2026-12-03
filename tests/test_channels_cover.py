@@ -19,3 +19,18 @@ def test_no_cover_art_means_no_cover_channel(tmp_path, monkeypatch):
     with pytest.raises(CH.ForwarderError, match="no cover art"):
         CH.loading_screen_preview("RAAE01", "Alpha", Settings())
     assert made == []
+
+
+@pytest.mark.parametrize("style", ["black", "original"])
+def test_the_loader_can_read_every_picture_in_a_channel(style):
+    """CFG's PNG decoder refuses palette PNGs and then shows whatever is in memory (seen on
+    a real Wii as black and white stripes), so every picture in the loader must be full colour."""
+    import struct
+
+    from rewii.core import forwarder as F
+
+    dol = F.build_loader_dol("RMCE01", fat=True, style=style)
+    for o, _end in F._pngs_640x480(dol):
+        color_type = dol[o + 25]
+        assert color_type != 3, f"palette PNG at {o:#x}"
+        assert struct.unpack(">II", dol[o + 16 : o + 24]) == (640, 480)

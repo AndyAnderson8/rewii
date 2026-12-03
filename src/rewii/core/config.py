@@ -15,7 +15,9 @@ from .fileops import user_path, write_atomic
 
 APP = "ReWii"
 
-FORWARDER_STYLES = ("cover", "black", "original")
+#: The loading screens offered. "cover" is left out until it works on a real Wii: the loader
+#: only reads full-colour PNGs, and a full-colour cover screen doesn't fit its 32 KB slot.
+FORWARDER_STYLES = ("original", "black")
 #: How each loading screen style is named in the app
 FORWARDER_STYLE_LABELS = {"cover": "Cover art and title", "black": "Black", "original": "Configurable USB Loader"}
 ONLINE_SERVERS = ("wiimmfi", "altwfc", "off")
@@ -64,7 +66,7 @@ class Settings:
     # games
     scrub_games: bool = True  # "Shrink games": Wii scrubbed WBFS, GameCube CISO
     # channels (forwarders): "cover" shows the cover art while loading, "black" is a blank screen
-    forwarder_style: str = "cover"
+    forwarder_style: str = "original"
     # covers: fetched by themselves for games on the drive that have none (when on)
     auto_covers: bool = True
     cover_lang: str = "EN"
