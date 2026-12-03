@@ -17,7 +17,7 @@ APP = "ReWii"
 
 FORWARDER_STYLES = ("cover", "black", "original")
 #: How each loading screen style is named in the app
-FORWARDER_STYLE_LABELS = {"cover": "Cover art and title", "black": "Black", "original": "Original (the loader's own)"}
+FORWARDER_STYLE_LABELS = {"cover": "Cover art and title", "black": "Black", "original": "Configurable USB Loader"}
 ONLINE_SERVERS = ("wiimmfi", "altwfc", "off")
 COVER_LANGS = ("EN", "US", "FR", "DE", "ES", "IT", "NL", "JA", "KO", "ZH")
 

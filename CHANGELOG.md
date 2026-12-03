@@ -8,6 +8,8 @@ while the version is 0.x, releases are marked as pre-releases.
 ### Changed
 - When the drive check finds nothing, "Everything looks good" shows in the box where
   problems are listed, not on its own above it.
+- In Create channels the dropdown is "Loading screen style", and "Original" is now called
+  "Configurable USB Loader", the loader every channel carries.
 
 ## [0.2.0] - 2026-12-02
 
