@@ -87,7 +87,7 @@ ReWii's channels carry their own copy of Configurable USB Loader in "direct star
 
 ## License
 
-ReWii is free software under the **GNU GPL v3 or later** (see [LICENSE](LICENSE)). Bundled third-party files keep their own licenses (see [NOTICE.md](NOTICE.md)).
+ReWii is free software under the **GNU GPL v3 or later** (see [LICENSE](LICENSE)). Bundled third-party files keep their own licenses (see [NOTICE.md](NOTICE.md)). The source code of the bundled GPL loader (Configurable USB Loader) is attached to every release.
 
 ## Credits
 
