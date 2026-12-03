@@ -150,16 +150,16 @@ void ui_frame(const char *source, const char **sections, int current, const char
     gfx_image(&logo_small, 20, 9);
     gfx_text(&font_bold, 52, 27, "ReWii Sync", C_TEXT);
     if (source && *source) gfx_text(&font_small, gfx_w - 22 - gfx_text_width(&font_small, source), 26, source, C_MUTED);
-    // sections
-    gfx_rect(0, BAR_H, SIDE_W, gfx_h - BAR_H - FOOT_H, C_SIDEBAR);
+    // sections, as tabs after the name
+    int tx = 52 + gfx_text_width(&font_bold, "ReWii Sync") + 28;
     for (int i = 0; sections && sections[i]; i++) {
-        int y = BAR_H + 8 + i * 28;
-        int f = ui_focused(W_SECTION, i);
-        if (i == current) gfx_rect(0, y, SIDE_W, 28, C_BLUE);
-        else if (f) gfx_rect(0, y, SIDE_W, 28, C_HEAD);
-        gfx_text(&font_body, 20, y + 20, sections[i], i == current ? C_ON_BLUE : C_TEXT);
-        if (f && i == current) gfx_rect(0, y, 4, 28, C_ON_BLUE);
-        ui_add(W_SECTION, i, 0, y, SIDE_W, 28);
+        int tw = gfx_text_width(&font_small_bold, sections[i]) + 28;
+        int f = ui_focused(W_SECTION, i), cur = i == current;
+        if (f) gfx_rect(tx, 6, tw, BAR_H - 6, C_HEAD);
+        gfx_text(&font_small_bold, tx + 14, 26, sections[i], cur || f ? C_TEXT : C_MUTED);
+        if (cur) gfx_rect(tx + 6, BAR_H - 3, tw - 12, 3, C_ORANGE);
+        ui_add(W_SECTION, i, tx, 0, tw, BAR_H);
+        tx += tw + 4;
     }
     // key hints
     int y = gfx_h - FOOT_H;

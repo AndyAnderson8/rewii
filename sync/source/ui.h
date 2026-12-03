@@ -1,4 +1,4 @@
-// ReWii's look on the TV: title bar, sections down the side, key hints along the bottom,
+// ReWii's look on the TV: title bar with the sections as tabs, key hints along the bottom,
 // buttons and table rows that the Wii Remote can point at or reach with the D-pad.
 #ifndef REWII_SYNC_UI_H
 #define REWII_SYNC_UI_H
@@ -25,7 +25,7 @@
 
 #define BAR_H 40
 #define FOOT_H 40
-#define SIDE_W 132
+#define SIDE_W 0  // sections are tabs in the title bar, so pages get the full width
 
 // What the pointer and the D-pad can land on
 enum { W_SECTION, W_BUTTON, W_ROW, W_DIALOG };
@@ -55,7 +55,7 @@ int ui_has(int kind, int id);  // is that widget on screen now
 // Waits for something to happen, drawing the pointer over the screen drawn last.
 ui_ev ui_wait(void);
 
-// ReWii's frame: title bar (with where Sync reads from), the sections, and key hints
+// ReWii's frame: title bar (with the sections as tabs and where Sync reads from), and key hints
 // ({"A", "Select", "+", "Select all", NULL}).
 void ui_frame(const char *source, const char **sections, int current, const char **hints);
 // A button; returns its width. Disabled buttons can still be focused, as in ReWii.

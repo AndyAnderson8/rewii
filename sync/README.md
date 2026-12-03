@@ -1,8 +1,8 @@
 # ReWii Sync
 
 A Wii homebrew app for the parts of ReWii that need the Wii itself. It looks like ReWii
-(sections down the side, buttons over a table, key hints along the bottom) and works with
-the Wii Remote pointer or the D-pad.
+(sections as tabs in the title bar, buttons over a table, key hints along the bottom) and
+works with the Wii Remote pointer or the D-pad.
 
 **Channels** lists the channel WADs ReWii put in the USB drive's `wad/` folder alongside
 the channels already on the Wii, grouped like ReWii groups them. Check channels with A (or
@@ -15,6 +15,12 @@ all of them with +), then:
 Sync only touches ordinary channels (title type `00010001`: game channels, Virtual
 Console, WiiWare). System titles such as the Wii Menu and IOS are never installed or
 removed, and the Homebrew Channel and Sync itself can't be removed.
+
+**Wii** shows the region, Wii Menu version, whether d2x cIOS works, free space in blocks and
+how many channels are installed. Sync saves the same details and the list of installed
+channels to `rewii/wii.json` on the drive whenever it starts or changes something, so
+ReWii can show what's on the Wii. Free space also shows on the Channels page, and Sync
+warns before an install that won't fit.
 
 Installing needs d2x cIOS in slot 249, like ReWii's channels. Without it Sync still lists
 and removes channels. With no USB drive it reads `wad/` on the SD card instead.
@@ -38,8 +44,8 @@ install, as on any Wii without d2x. Put WADs in Dolphin's SD image with mtools
 
 ## Status
 
-Tested in Dolphin: the list, checking with the pointer and +, and removing a channel
-(its save stays and it shows as not installed after). Installing still has to be tested
+Tested in Dolphin: the list, checking with the pointer and +, removing a channel (its
+save stays and it shows as not installed after), the Wii page and `rewii/wii.json`. Installing still has to be tested
 on a real Wii. Don't use it until it has been.
 
 ## Pictures and fonts
