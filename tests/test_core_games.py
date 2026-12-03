@@ -163,7 +163,9 @@ def test_channel_styles(wii, tmp_path, certs):
         assert F.channel_game_id(ci.path) == "RTST01"
         assert ci.channel_id == "UTST"
         dol = F.verify_unpack(ci.path.read_bytes())["contents"][1]
-        assert F.read_argv(dol) == (["rewii", "intro=0"] if style == "black" else [])
+        # always d2x's slot 249 (the FAT build would otherwise want Hermes' cIOS 222)
+        want = ["rewii", "ios=249", "partition=FAT1"] + (["intro=0"] if style == "black" else [])
+        assert F.read_argv(dol) == want
     # the WAD list asks for just the loader: one small partial read, not a second full parse
     assert F.read_wad_content(ci.path, 1) == dol and F.read_wad_content(ci.path, 9) is None
     assert F.read_wad_content(ci.path, 1, max_size=10) is None

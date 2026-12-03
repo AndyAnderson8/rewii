@@ -6,6 +6,8 @@ while the version is 0.x, releases are marked as pre-releases.
 ## [Unreleased]
 
 ### Fixed
+- Wii channels stopped with "Custom IOS 222 could not be loaded" on a Wii set up with
+  today's guide. The loader in them now always uses d2x cIOS in slot 249.
 - Wii channels with the "Cover art and title" loading screen showed black and white
   stripes on a real Wii. The loader inside a channel can't read palette PNGs, which is
   what ReWii put in it. The style is no longer offered until it works (a full-colour cover

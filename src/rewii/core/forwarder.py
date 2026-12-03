@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO, Optional
+from collections.abc import Sequence
 
 from .disc import DiscError, aes_cbc_decrypt, aes_cbc_encrypt, common_key, open_disc, parse_header, read_wii_file
 from .errors import ReWiiError
@@ -116,7 +117,7 @@ def patch_game_id(dol: bytearray, game_id: str) -> None:
     dol[hits[0] + 1 : hits[0] + 7] = game_id.encode("ascii")
 
 
-def add_argv(dol: bytes, args: list[str | bytes]) -> bytes:
+def add_argv(dol: bytes, args: Sequence[str | bytes]) -> bytes:
     """Give a libogc DOL a command line, the way the Homebrew Channel does.
 
     libogc's crt0 has a ``__argv`` struct right after the entry branch, flagged by
@@ -356,8 +357,22 @@ def build_loader_dol(
         blank_backgrounds(dol, o)
     elif style == "black":
         blank_backgrounds(dol, _find_splash(bytes(dol)))
-        dol = bytearray(add_argv(bytes(dol), ["rewii", "intro=0"]))
-    return bytes(dol)
+    return add_argv(bytes(dol), loader_args(fat, style))
+
+
+#: The cIOS the loader runs the game with: d2x in slot 249, as wii.hacks.guide installs it.
+LOADER_IOS = "249"
+
+
+def loader_args(fat: bool, style: str) -> list[str]:
+    """The settings the loader is started with (CFG reads ``name=value`` arguments before
+    it loads an IOS). Without ``ios`` the FAT build (CFG's "-222" build) would ask for
+    Hermes' cIOS 222, which a Wii set up with today's guide doesn't have: on a real Wii
+    the channel then stops with "Custom IOS 222 could not be loaded"."""
+    args = ["rewii", f"ios={LOADER_IOS}", "partition=FAT1" if fat else "partition=WBFS1"]
+    if style == "black":
+        args.append("intro=0")
+    return args
 
 
 # --------------------------------------------------------------------------- WAD building
