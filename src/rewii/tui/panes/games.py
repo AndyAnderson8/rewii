@@ -426,7 +426,7 @@ class GamesPane(Pane):
                 error=not only_dups,
             )
         if ok:
-            await self._fetch_covers(layout, sorted(set(ok)))
+            self._auto_covers(sorted(set(ok)))  # in the background, if Settings says so
 
     async def _add_wads(self, layout: DriveLayout, paths: list[Path]) -> None:
         """Check channel WADs (Virtual Console, WiiWare…) and copy them to the drive's wad/."""
