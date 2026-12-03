@@ -556,7 +556,7 @@ class ChannelSetup(Dialog[tuple[str, str]]):
     ChannelSetup > Vertical { width: 76; max-width: 95%; height: auto; max-height: 95%; border: thick $primary; background: $surface; padding: 1 2; }
     ChannelSetup VerticalScroll { height: auto; max-height: 24; margin-bottom: 1; }
     ChannelSetup .row { height: auto; margin-bottom: 1; }
-    ChannelSetup .row Label { width: 17; color: $text-muted; }
+    ChannelSetup .row Label { width: 22; color: $text-muted; }
     ChannelSetup Select { width: 34; }
     ChannelSetup #note { color: $text-muted; margin-bottom: 1; }
     ChannelSetup #buttons { height: auto; align-horizontal: right; }
@@ -584,7 +584,7 @@ class ChannelSetup(Dialog[tuple[str, str]]):
                 yield Static(self.body, id="body", markup=False)
             if self.style_choices:
                 with Horizontal(classes="row"):
-                    yield Label("Loading screen")
+                    yield Label("Loading screen style")
                     yield Select(self.style_choices, value=self.style, allow_blank=False, compact=True, id="style")
             yield Static(self.notes.get(self.style, ""), id="note", markup=False)
             with Horizontal(id="buttons"):

@@ -434,10 +434,18 @@ class DrivePane(Pane):
             return
         which = d.display_name if d is not None else str(self.layout_.root if self.layout_ else "")
         which += ", the drive in use" if (d is None or self._in_use(d)) else ", not in use"
-        self.query_one("#checked", Label).update(
-            Text.assemble(("Drive check for ", "bold"), (which, "bold"), ": ")
-            + Text.from_markup(", ".join(parts) if parts else f"[green]{glyphs.OK} everything looks good.[/green]")
-        )
+        head = Text.assemble(("Drive check for ", "bold"), (which, "bold"))
+        self.query_one("#checked", Label).update(head + Text(": " + ", ".join(parts)) if parts else head)
+        if not fs:  # said in the box where problems would be, not on its own above it
+            lv.append(
+                ListItem(
+                    Horizontal(
+                        Static(Text(glyphs.OK, style="green"), classes="icon"),
+                        Static("Everything looks good.", classes="text"),
+                    ),
+                    id="all-ok",
+                )
+            )
 
     @on(Button.Pressed, ".fixbtn")
     def _fix_pressed(self, ev: Button.Pressed) -> None:
