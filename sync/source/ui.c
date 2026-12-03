@@ -1,5 +1,6 @@
 #include "ui.h"
 
+#include <stdlib.h>
 #include <string.h>
 #include <wiiuse/wpad.h>
 
@@ -44,7 +45,7 @@ static widget *focused(void) {
     return NULL;
 }
 
-// the nearest widget in a direction (dx, dy one of -1/0/1), favouring ones in line
+// the nearest widget in a direction (dx, dy one of -1/0/1)
 static widget *neighbour(widget *f, int dx, int dy) {
     int fx = f->x + f->w / 2, fy = f->y + f->h / 2;
     widget *best = NULL;
@@ -56,9 +57,10 @@ static widget *neighbour(widget *f, int dx, int dy) {
         int along, across;
         if (dy) {
             if (dy > 0 ? c->y < f->y + f->h - 2 : c->y + c->h > f->y + 2) continue;
-            along = (cy - fy) * dy, across = cx > fx ? cx - fx : fx - cx;
-            // within the same area (a table, the sidebar), stay in the column
-            if (c->x + c->w <= f->x || c->x >= f->x + f->w) across += 400;
+            // the nearest line of widgets first (tabs, buttons, the next table row), then
+            // the one closest across in it
+            int gap = dy > 0 ? c->y - (f->y + f->h) : f->y - (c->y + c->h);
+            along = (gap < 0 ? 0 : gap) * 10000, across = cx > fx ? cx - fx : fx - cx;
         } else {
             if (dx > 0 ? c->x < f->x + f->w - 2 : c->x + c->w > f->x + 2) continue;
             along = (cx - fx) * dx, across = cy > fy ? cy - fy : fy - cy;
@@ -103,8 +105,12 @@ ui_ev ui_wait(void) {
                 return EV_ACTIVATE;
             }
         }
-        // the pointer moves the focus to what it is over
-        if (px >= 0) {
+        // the pointer moves the focus to what it is over, when it moves: resting on a
+        // widget, it mustn't undo the D-pad
+        static int hover_x = -100, hover_y = -100;
+        int moved = px >= 0 && (abs(px - hover_x) > 3 || abs(py - hover_y) > 3);
+        if (moved) hover_x = px, hover_y = py;
+        if (moved) {
             int i = hit(px, py);
             if (i >= 0 && !(ws[i].kind == fkind && ws[i].id == fid)) {
                 fkind = ws[i].kind, fid = ws[i].id;

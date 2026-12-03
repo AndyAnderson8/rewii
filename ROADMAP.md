@@ -8,22 +8,27 @@ A Wii app for the parts of ReWii that need the Wii itself. ReWii on the PC manag
 drive; Sync manages what's inside the Wii, which a PC can't reach. Cheats, mods, homebrew
 and GameCube saves already work from the drive, so Sync leaves them to ReWii.
 
-It looks like a small ReWii (sections down the side, a table with checkboxes, buttons and
-hints along the bottom) and works with the Wii Remote's pointer as well as the D-pad.
+It looks like a small ReWii (sections as tabs, a grouped table, hints along the bottom)
+and works with the Wii Remote's pointer as well as the D-pad. Choices are made in ReWii;
+Sync makes the Wii match the drive and says what it does.
 
-1. **Channels** (replaces YAWMME). Every channel on the drive and on the Wii, grouped like
-   ReWii's tables, with Install / Update and Remove from Wii. Removing is only for
-   ordinary channels, after a confirmation, and never the Homebrew Channel or Sync.
-   Started in PR #62.
+1. **Channels** (replaces YAWMME). The drive's channels grouped like ReWii's Games list,
+   and one Sync button: install new channels, update older ones, and remove channels
+   ReWii made for games deleted from the drive. Never the Homebrew Channel, Sync or
+   channels ReWii didn't make. Started in PR #62.
 2. **Wii.** Region, Wii Menu version, whether d2x cIOS is there, and free blocks counted
    the way the Wii Menu counts them. The Channels status line then shows free blocks too
    and warns before an install that won't fit. Sync also
    writes this to the drive, so ReWii can show which channels are on the Wii (and which
    WADs are safe to delete, if someone wants the space back).
-3. **Saves** (replaces SaveGame Manager GX). Back up Wii saves to the drive in the format
-   ReWii reads, and put them back.
+3. **Saves** (replaces SaveGame Manager GX). Every sync also backs up the Wii's saves to
+   the drive in the format ReWii reads. Putting one back is the one choice, kept on its
+   own page.
 4. **A channel of its own**, with an animated tile and banner and a short music loop,
-   tested on Dolphin's Wii Menu first. ReWii puts it on the drive during setup.
+   tested on Dolphin's Wii Menu first. ReWii puts Sync on the drive during setup. Opened
+   from the Homebrew Channel, Sync offers to add itself to the Wii Menu (Add, Not now,
+   Don't ask again, saved on the drive) and to update its channel when the drive has a
+   newer one; the Wii page keeps an "Add Sync to the Wii Menu" button.
 
 Out of scope: launching games or mods (that's a loader's job), and managing files on the
 drive (ReWii on the PC does that). Written in C (devkitPPC and libogc), needs d2x cIOS to
