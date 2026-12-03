@@ -19,7 +19,7 @@ APP = "ReWii"
 #: only reads full-colour PNGs, and a full-colour cover screen doesn't fit its 32 KB slot.
 FORWARDER_STYLES = ("original", "black")
 #: How each loading screen style is named in the app
-FORWARDER_STYLE_LABELS = {"cover": "Cover art and title", "black": "Black", "original": "Configurable USB Loader"}
+FORWARDER_STYLE_LABELS = {"cover": "Cover art and title", "black": "Black", "original": "Loader default"}
 ONLINE_SERVERS = ("wiimmfi", "altwfc", "off")
 COVER_LANGS = ("EN", "US", "FR", "DE", "ES", "IT", "NL", "JA", "KO", "ZH")
 
