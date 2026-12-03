@@ -797,6 +797,11 @@ def verify_game(path: Path, progress: ProgressFn | None = None, cancel: CancelTo
             if raw.count(0) == len(raw):
                 lost += needed  # blank: fine if scrubbed away, not if the game uses it
                 continue
+            if not needed:
+                # stored but never read by the game: copying tools keep whole 2 MB blocks, and
+                # the unused clusters in them may hold junk whose checksums don't match. That
+                # is not damage (it made a healthy Wii Sports Resort look damaged).
+                continue
             hashes = aes_cbc_decrypt(p.title_key, bytes(16), raw[:0x400])
             data = aes_cbc_decrypt(p.title_key, raw[0x3D0:0x3E0], raw[0x400:])
             checked += 1
