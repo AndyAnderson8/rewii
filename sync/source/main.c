@@ -116,7 +116,7 @@ static void draw_frame(const char **hints) {
     gfx_clear(C_BG);
     gfx_image(&logo, MARGIN, 32);
     gfx_text(&font_title, MARGIN + 66, 62, "ReWii Sync", C_TEXT);
-    gfx_text(&font_small, MARGIN + 67, 84, "Installs the channels ReWii made", C_MUTED);
+    gfx_text(&font_small, MARGIN + 67, 84, "Adds your ReWii channels to the Wii Menu", C_MUTED);
     if (*source) {
         int w = gfx_text_width(&font_small, source) + 24;
         int x = gfx_w - MARGIN - w;
