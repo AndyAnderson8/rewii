@@ -135,7 +135,7 @@ void wad_inspect(const char *path, const char *name, wad_info *out) {
     if ((u32)(t->title_id >> 32) != TITLE_TYPE_CHANNEL) {
         // system menu, IOS, hidden and system channels: the ones that can brick
         out->state = WAD_REFUSED;
-        snprintf(out->why, sizeof(out->why), "isn't an ordinary channel (system titles are never installed)");
+        snprintf(out->why, sizeof(out->why), "system title, never installed");
     } else if (same_as_installed(t)) {
         out->state = WAD_SAME;
     } else {

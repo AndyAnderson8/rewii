@@ -7,6 +7,7 @@
 #include <fat.h>
 #include <gccore.h>
 #include <ogc/usbstorage.h>
+#include <sdcard/wiisd_io.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,7 +18,6 @@
 #include "wad.h"
 
 #define CIOS 249
-#define WAD_DIR "usb:/wad"
 #define MAX_WADS 200
 
 static void *xfb = NULL;
@@ -67,9 +67,17 @@ static void finish(const char *msg) {
     exit(0);
 }
 
-static int mount_usb(void) {
+// Dolphin answers on /dev/dolphin; a real Wii has no such device.
+static int in_dolphin(void) {
+    s32 fd = IOS_Open("/dev/dolphin", IPC_OPEN_NONE);
+    if (fd < 0) return 0;
+    IOS_Close(fd);
+    return 1;
+}
+
+static int mount_usb(int tries_max) {
     // the drive can take a few seconds to answer after IOS is reloaded
-    for (int tries = 0; tries < 20; tries++) {
+    for (int tries = 0; tries < tries_max; tries++) {
         if (fatMountSimple("usb", &__io_usbstorage)) return 1;
         usleep(500 * 1000);
     }
@@ -97,18 +105,30 @@ int main(int argc, char **argv) {
     WPAD_Init();
     PAD_Init();
     printf("\n  ReWii Sync\n  ==========\n\n");
-    if (ios_ok < 0 || IOS_GetVersion() != CIOS)
-        finish("d2x cIOS isn't installed in slot 249. Install it as wii.hacks.guide shows, then try again.");
-    if (!mount_usb()) finish("The USB drive can't be read. Plug it into the port nearest the edge of the Wii.");
+    int dolphin = in_dolphin();
+    if (ios_ok < 0 || IOS_GetVersion() != CIOS) {
+        // Dolphin has no cIOS, and its own IOS installs ReWii's channels without one
+        if (!dolphin)
+            finish("d2x cIOS isn't installed in slot 249. Install it as wii.hacks.guide shows, then try again.");
+        printf("  Running in Dolphin, without cIOS.\n\n");
+    }
+    // The USB drive ReWii set up, or else the SD card (Dolphin has no USB drives)
+    const char *wad_dir = "usb:/wad";
+    if (!mount_usb(dolphin ? 1 : 20)) {
+        if (!fatMountSimple("sd", &__io_wiisd))
+            finish("The USB drive can't be read. Plug it into the port nearest the edge of the Wii.");
+        wad_dir = "sd:/wad";
+        printf("  No USB drive, so reading the SD card.\n\n");
+    }
 
-    DIR *dir = opendir(WAD_DIR);
-    if (!dir) finish("There's no wad folder on the USB drive. Create channels in ReWii first.");
+    DIR *dir = opendir(wad_dir);
+    if (!dir) finish("There's no wad folder on the drive. Create channels in ReWii first.");
     int n = 0;
     struct dirent *e;
     while ((e = readdir(dir)) != NULL && n < MAX_WADS) {
         if (!has_wad_ext(e->d_name)) continue;
         char path[300];
-        snprintf(path, sizeof(path), "%s/%s", WAD_DIR, e->d_name);
+        snprintf(path, sizeof(path), "%s/%s", wad_dir, e->d_name);
         wad_inspect(path, e->d_name, &wads[n++]);
     }
     closedir(dir);
