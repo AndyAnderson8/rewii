@@ -94,7 +94,7 @@ async def offer_moved_channel_rebuild(pane: Any) -> None:
         (
             "Rebuilt and put in wad/:\n  "
             + "\n  ".join(lines)
-            + "\n\nOn the Wii: YAWMME → install these. They replace the broken channels."
+            + "\n\nOn the Wii, install these with YAWMME. They replace the broken channels."
         )
         if lines
         else ""

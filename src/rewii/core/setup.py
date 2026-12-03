@@ -18,7 +18,7 @@ from .fileops import explain_os_error
 from .layout import DriveLayout
 from .progress import Cancelled, CancelToken, ProgressFn
 
-NEXT_STEPS = "Next: add your games (Games → Add games)."
+NEXT_STEPS = "Next, add your games with Games → Add games."
 
 
 @dataclass

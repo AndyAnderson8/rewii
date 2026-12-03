@@ -78,12 +78,6 @@ def _lsblk_fstypes(node: dict) -> Iterable[str]:
         yield from _lsblk_fstypes(ch)
 
 
-_FLASH_HINTS = re.compile(
-    r"flash|cruzer|ultra fit|ultra usb|datatraveler|jumpdrive|usb disk|stick|thumb|"
-    r"pendrive|pen drive|dual drive|glide|blade|ultra\b|exceria|kingston dt|dtse9|transmemory",
-    re.I,
-)
-
 Runner = Callable[[Sequence[str]], str]
 
 
@@ -170,22 +164,6 @@ class Drive:
     def needs_admin(self) -> bool:
         """True if some detail (e.g. raw WBFS detection) needs admin rights to read."""
         return NEEDS_ADMIN in self.notes
-
-    @property
-    def looks_like_flash(self) -> bool:
-        """Heuristic: is this a USB flash stick rather than a hard drive/SSD?"""
-        if self.bus.upper() in ("SD", "MMC"):
-            return True
-        if _FLASH_HINTS.search(self.model or ""):
-            return True
-        return self.media_removable and self.size <= 512 * 1000**3
-
-    @property
-    def looks_like_card(self) -> bool:
-        """An SD/memory card (in a reader), rather than a USB stick."""
-        return self.bus.upper() in ("SD", "MMC") or bool(
-            re.search(r"\bsd\b|sdxc|sdhc|card reader|cardreader|\breader\b|microsd|mmc", self.model or "", re.I)
-        )
 
     @property
     def display_name(self) -> str:

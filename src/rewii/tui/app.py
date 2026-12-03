@@ -431,7 +431,7 @@ class ReWiiApp(App):
         if getattr(info, "urgent", False):
             self.pane("settings").offer_update(urgent=True)  # type: ignore[attr-defined]
         else:
-            self.notify(f"ReWii {getattr(info, 'latest', '')} is available: Settings → Update now.", timeout=15)
+            self.notify(f"ReWii {getattr(info, 'latest', '')} is available. Update it in Settings.", timeout=15)
 
     def title_lookup(self, game_id: str) -> Optional[str]:
         db = self._titles

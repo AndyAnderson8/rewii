@@ -266,9 +266,9 @@ class SavesPane(Pane):
         res = await self.job("Restoring saves", run, quiet=True)
         if res is not FAILED:
             hint = (
-                "\n\nOn the Wii: Wii Options → Data Management → Save Data → SD Card → copy them to the Wii."
+                "\n\nOn the Wii, go to Wii Options → Data Management → Save Data → SD Card and copy them to the Wii."
                 if for_dm
-                else "\n\nOn the Wii: SaveGame Manager GX → select a save → Install."
+                else "\n\nOn the Wii, open SaveGame Manager GX, select a save and choose Install."
             )
             await self.message("Restore", "\n".join(res) + (hint if wii_files else ""))
             self.reload()

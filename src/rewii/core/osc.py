@@ -675,7 +675,7 @@ STARTER_KIT: tuple[StarterItem, ...] = (
         "Game loader (Wii + GameCube via Nintendont)",
         name="USB Loader GX",
         required=True,
-        without="The Wii has no game list any more: games only start from channels you made.",
+        without="The Wii has no game list any more, so games only start from channels you made.",
     ),
     StarterItem(
         "Nintendont",

@@ -100,11 +100,11 @@ def test_parse_lsblk():
     assert nv.is_system and not nv.removable and nv.bus == "NVMe"  # "/" via LUKS child
     hdd = ds["/dev/sda"]
     assert (hdd.filesystem, hdd.partition_style, hdd.label) == ("NTFS", "GPT", "Elements")
-    assert hdd.removable and hdd.is_usb and not hdd.is_system and not hdd.looks_like_flash
+    assert hdd.removable and hdd.is_usb and not hdd.is_system
     assert hdd.mount_point == "/media/me/Elements"
     stick = ds["/dev/sdb"]
     assert (stick.filesystem, stick.partition_style, stick.volume_device) == ("FAT32", "MBR", "/dev/sdb1")
-    assert stick.media_removable and stick.looks_like_flash
+    assert stick.media_removable
     assert stick.id == "sdb:4C530001230811115372:62109253632"
     raw = ds["/dev/sdc"]
     assert raw.filesystem == "unknown" and raw.mount_points == []
@@ -116,7 +116,7 @@ def test_parse_lsblk_old_format_superfloppy():
     assert d.size == 31914983424 and d.removable and d.media_removable
     assert d.partition_style == "none"
     assert d.volumes[0].device == "/dev/sdb" and d.mount_point == "/media/STICK"
-    assert d.model == "Cruzer Blade" and d.looks_like_flash
+    assert d.model == "Cruzer Blade"
 
 
 def test_list_drives_linux_filters(monkeypatch):
@@ -295,7 +295,7 @@ def test_parse_diskutil_external_stick():
     assert d.device == "/dev/disk4" and d.volume_device == "/dev/disk4s1"
     assert (d.filesystem, d.partition_style, d.cluster_size) == ("FAT32", "MBR", 32768)
     assert d.free == 40000000000 and d.mount_point == "/Volumes/REWII"
-    assert d.is_usb and d.removable and not d.is_system and d.looks_like_flash
+    assert d.is_usb and d.removable and not d.is_system
     assert d.model == "Ultra Fit"
 
 
@@ -331,7 +331,7 @@ def test_parse_diskutil_full_list():
     hdd = ds["/dev/disk5"]
     assert (hdd.filesystem, hdd.partition_style, hdd.label) == ("exFAT", "GPT", "My Passport")
     assert len(hdd.volumes) == 1  # EFI partition hidden
-    assert hdd.removable and not hdd.is_system and not hdd.looks_like_flash
+    assert hdd.removable and not hdd.is_system
     assert hdd.size > 2 * 1024**4
 
 
@@ -428,12 +428,12 @@ def test_parse_windows():
     stick = ds["\\\\.\\PhysicalDrive1"]
     assert (stick.filesystem, stick.partition_style, stick.cluster_size) == ("FAT32", "MBR", 32768)
     assert stick.mount_point == "E:\\" and stick.volume_device == "\\\\.\\E:"
-    assert stick.free == 50000000000 and stick.media_removable and stick.looks_like_flash
+    assert stick.free == 50000000000 and stick.media_removable
     assert stick.is_usb and stick.removable and stick.label == "REWII"
     hdd = ds["\\\\.\\PhysicalDrive2"]  # integer enums + char-code letter
     assert (hdd.bus, hdd.partition_style, hdd.filesystem) == ("USB", "GPT", "NTFS")
     assert hdd.mount_point == "F:\\" and len(hdd.volumes) == 1  # MSR partition hidden
-    assert not hdd.looks_like_flash and not hdd.is_system
+    assert not hdd.is_system
     raw = ds["\\\\.\\PhysicalDrive3"]  # raw WBFS-style partition, no letter
     assert raw.filesystem == "unknown" and raw.mount_points == []
     assert raw.volume_device.startswith("\\\\?\\Volume{dddd")

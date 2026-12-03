@@ -2,7 +2,7 @@
 
 # ReWii
 
-**ReWii: all-in-one terminal toolkit for softmodded Wiis.** Everything you do on the computer side once your Wii has the Homebrew Channel and the d2x cIOS ([wii.hacks.guide](https://wii.hacks.guide) covers both):
+**ReWii** is an all-in-one terminal toolkit for softmodded Wiis. Everything you do on the computer side once your Wii has the Homebrew Channel and the d2x cIOS ([wii.hacks.guide](https://wii.hacks.guide) covers both):
 
 - **Games**: add Wii and GameCube games (ISO, WBFS, CISO, RVZ, WIA, NKit, CleanRip dumps) straight onto the drive in the right layout, with cover art; each new game is checked for damage.
 - **Channels**: put any Wii or GameCube game on the Wii Menu, right from the Games list. For Wii games, choose the loading screen it shows while the game starts: the **cover art and title**, or plain **black**. GameCube channels start the game straight in Nintendont.

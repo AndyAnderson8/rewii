@@ -211,11 +211,11 @@ def test_rows_pair_games_with_their_channels_and_list_other_wads():
     assert len({r.key for r in rows}) == len(rows) == 10
     a = [r for r in rows if r.game and r.game.game_id == "RAAE01"]
     assert len(a) == 2 and all(r.duplicate for r in a)  # each row = the file it shows
-    assert all(r.channel == "ready to install" and r.channel_wads == [Path("/d/wad/A.wad")] for r in a)
+    assert all(r.channel == "ready" and r.channel_wads == [Path("/d/wad/A.wad")] for r in a)
     unknown = [r for r in rows if r.game and r.game.game_id == "??????"]
     assert len(unknown) == 2 and not any(r.duplicate for r in unknown)
     by = {r.game.game_id: r for r in rows if r.game and r.game.game_id != "??????"}
-    assert by["RBBE01"].channel == "made before" and by["RCCE01"].channel == "none"
+    assert by["RBBE01"].channel == "made earlier" and by["RCCE01"].channel == "none"
     assert by["GDDE01"].channel == "needs rebuild" and by["SSQE01"].channel == "not possible"
     extra = [r for r in rows if r.wad is not None]
     assert [r.title for r in extra] == ["Gone", "Zelda VC"]  # not a channel of a game on the drive
@@ -397,7 +397,7 @@ async def test_removing_wads_from_the_drive_asks_first(tmp_path, monkeypatch):
     app = make_app(tmp_path)
     async with app.run_test(size=SIZE) as pilot:
         pane = await open_games(pilot, tmp_path, 1)  # WADs are listed with the games
-        assert pane.rows[f"wad:{info.path}"].channel == "ready to install"
+        assert pane.rows[f"wad:{info.path}"].channel == "ready"
         pane.table.toggle(f"wad:{info.path}")
         await settle(pilot)
         pane.query_one("#remove", Button).press()
@@ -1654,9 +1654,9 @@ async def test_a_group_heading_ticks_everything_under_it(tmp_path):
         await settle(pilot)
         one, two = [k for k in t.row_keys() if t.is_heading(k)]
         t.toggle(one)
-        assert t.selected_keys() == ["a", "b"] and t.get_row(one)[0].plain == Wd.CHECKED
+        assert t.selected_keys() == ["a", "b"] and t.get_row(one)[0] == Wd.CHECKED
         t.toggle("a")  # one item off: the group box clears
-        assert t.get_row(one)[0].plain == Wd.UNCHECKED and t.selected_keys() == ["b"]
+        assert t.get_row(one)[0] == Wd.UNCHECKED and t.selected_keys() == ["b"]
         t.toggle(one)
         assert t.selected_keys() == ["a", "b"]
         t.toggle(one)

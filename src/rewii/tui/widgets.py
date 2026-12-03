@@ -45,6 +45,13 @@ def cursor_key(table: DataTable) -> Optional[str]:
 CHECKED, UNCHECKED = f"[{glyphs.CHECK}]", "[ ]"
 
 
+def escape(text: str) -> str:
+    """``text`` for a table cell, shown as it is: a table reads a cell as Rich markup, where
+    ``[x]`` or ``[fixed]`` would be a style tag. (Rich's own escape also doubles a trailing
+    backslash, which turned "E:\\" into "E:\\\\".)"""
+    return re.sub(r"(\\*)\[(?=[a-z#/@])", lambda m: m.group(1) * 2 + "\\[", text)
+
+
 def title(text: str, note: str = "") -> Content:
     """A dialog's bold title (and a dim note after it), as plain text: a game or file name
     like "Zelda [USA]" would lose its brackets as markup."""
@@ -101,6 +108,8 @@ class MarkTable(DataTable):
         self._col_index: dict[Any, int] = {}
         self._rows: list[tuple[str, list[Any]]] = []
         self._groups: dict[str, str] = {}
+        self._heading_rows: set[int] = set()
+        self._stripe: dict[int, int] = {}  # row index -> 0/1: the items' stripes, counted per group
         self._members: dict[str, list[str]] = {}  # heading key -> the row keys under it
 
     def set_columns(self, *labels: str, checkboxes: bool = True, sort: int | None = None) -> None:
@@ -207,8 +216,8 @@ class MarkTable(DataTable):
         self.clear()
         for key, cells in self._ordered():
             heading = self.is_heading(key)
-            # plain text, never markup: a name like "Zelda [USA]" or a "[x]" box must show as it is
-            cells = [Text(c) if isinstance(c, str) else c for c in cells]
+            # never markup: a name like "game [fixed].iso" or the "[x]" box must show as it is
+            cells = [escape(c) if isinstance(c, str) else c for c in cells]
             if self._mark_col is None:
                 self.add_row(*cells, key=key)
             else:
@@ -221,8 +230,18 @@ class MarkTable(DataTable):
                     if key in self.marked
                     else UNCHECKED
                 )
-                self.add_row(Text(box), *cells, key=key)
+                self.add_row(escape(box), *cells, key=key)
         shown = self.row_keys()
+        # the stripes start again under each heading, so every group begins with the same shade
+        self._stripe = {}
+        self._heading_rows = {i for i, key in enumerate(shown) if self.is_heading(key)}
+        n = 0
+        for i, key in enumerate(shown):
+            if self._not_item(key):
+                n = 0
+            else:
+                self._stripe[i] = n % 2
+                n += 1
         if shown:
             row = shown.index(keep) if keep in shown else min(keep_row, len(shown) - 1)
             self.move_cursor(row=row)
@@ -243,7 +262,7 @@ class MarkTable(DataTable):
         if self._mark_col is not None:
             for h in self._members:
                 if h in self.rows:
-                    self.update_cell(h, self._mark_col, Text(self._group_box(h)))
+                    self.update_cell(h, self._mark_col, escape(self._group_box(h)))
         if self._mark_col is not None and self._mark_col in self.columns:
             self.columns[self._mark_col].label = Text(CHECKED if all_on else UNCHECKED)
             self.refresh()
@@ -255,7 +274,7 @@ class MarkTable(DataTable):
         shown = self._items()
         self.marked = {k for k in keys if k in shown}
         for k in shown:
-            self.update_cell(k, self._mark_col, Text(CHECKED if k in self.marked else UNCHECKED))
+            self.update_cell(k, self._mark_col, escape(CHECKED if k in self.marked else UNCHECKED))
         self._marks_changed()
 
     def clear_marks(self) -> None:
@@ -270,11 +289,23 @@ class MarkTable(DataTable):
             on = self._group_box(key) != CHECKED
             self.marked = (self.marked | set(keys)) if on else (self.marked - set(keys))
             for k in keys:
-                self.update_cell(k, self._mark_col, Text(CHECKED if on else UNCHECKED))
+                self.update_cell(k, self._mark_col, escape(CHECKED if on else UNCHECKED))
         else:
             self.marked.symmetric_difference_update({key})
-            self.update_cell(key, self._mark_col, Text(CHECKED if key in self.marked else UNCHECKED))
+            self.update_cell(key, self._mark_col, escape(CHECKED if key in self.marked else UNCHECKED))
         self._marks_changed()
+
+    def _get_row_style(self, row_index: int, base_style: Style) -> Style:
+        """Group headings are a band of their own (like the column headers), gaps are plain,
+        and the items' stripes are counted within each group."""
+        if row_index < 0 or not self._groups or not self.zebra_stripes:
+            return super()._get_row_style(row_index, base_style)
+        if row_index in self._heading_rows:
+            return base_style + self.get_component_styles("datatable--header").rich_style
+        if row_index not in self._stripe:  # a gap
+            return base_style
+        odd = self._stripe[row_index]
+        return base_style + self.get_component_styles(f"datatable--{'odd' if odd else 'even'}-row").rich_style
 
     def _render_line_in_row(
         self, row_key: Any, line_no: int, base_style: Style, cursor_location: Any, hover_location: Any

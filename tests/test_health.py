@@ -115,8 +115,7 @@ def test_drive_level_checks():
     assert ids(check_drive(good_drive(partition_style="GPT"))) == ["gpt"]
     assert ids(check_drive(good_drive(volumes=vol("FAT32", 4096)))) == ["cluster_size"]
     assert ids(check_drive(good_drive(size=4_000_000_000_000))) == ["too_big"]
-    flash = check_drive(good_drive(model="SanDisk Cruzer Blade"))
-    assert ids(flash) == ["flash_stick"] and flash[0].severity == INFO
+    assert ids(check_drive(good_drive(model="SanDisk Cruzer Blade"))) == []  # a flash stick is fine
     low = check_drive(good_drive(volumes=vol("FAT32", free=100 * 1024**2)))
     assert ids(low) == ["low_space"] and low[0].severity == WARN
 

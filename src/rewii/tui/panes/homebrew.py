@@ -263,7 +263,7 @@ class HomebrewPane(Pane):
             f"Installed: {inst.version if inst else 'no'}"
         )
         if a.writes_to_nand:
-            body += "\n\nNote: this app changes the Wii's system memory. Use it with care."
+            body += "\n\nThis app changes the Wii's system memory, so use it with care."
         await self.details(a.name, body)
 
     async def _install(self, apps: list[osc.App]) -> None:
@@ -319,8 +319,8 @@ class HomebrewPane(Pane):
         nand = [a.name for a in apps if a.writes_to_nand]
         if nand:
             body += (
-                "\n\nHeads up: these change the Wii's system memory when you run them. Make "
-                "sure you have a NAND backup first:\n" + titles(nand)
+                "\n\nThese change the Wii's system memory when you run them, so make sure you have "
+                "a NAND backup first.\n" + titles(nand)
             )
         if not await self.confirm(
             f"{verb} {len(apps)} app(s)" if len(apps) > 1 else f"{verb} {apps[0].name}", body, yes=verb
