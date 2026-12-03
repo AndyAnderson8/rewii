@@ -35,7 +35,7 @@ to be simpler. Everything below is compared with 0.1.0.
 - Channels use Configurable USB Loader v55, oggzee's own release build, and every release
   includes its source code (and its DIP plugin's). NOTICE.md names the exact versions ReWii
   ships and what is still unverified.
-- New tagline: "ReWii: all-in-one terminal toolkit for softmodded Wiis" (README, `rewii --help`).
+- New tagline: "ReWii, the all-in-one terminal toolkit for softmodded Wiis" (README, `rewii --help`).
 - Games and channels go straight onto the drive: "Add games…" takes Wii and GameCube
   games and channel WADs together, converts what needs converting and copies them there.
   "Create channels" builds channels into the drive's wad/ folder, and the list shows each
@@ -53,7 +53,7 @@ to be simpler. Everything below is compared with 0.1.0.
 - Saves: check saves and "Back up" into a folder you choose (the same folder keeps every
   version), "Restore…" from such a folder, or "Export .gci" from memory cards. A game's
   details link to its saves.
-- "Backups" is now "Backup & restore": back the drive up into a folder you choose (again into the
+- "Backups" is now "Backup/Restore": back the drive up into a folder you choose (again into the
   same folder only copies what changed) and restore it. Every file's checksum is stored,
   a restore reads back what it wrote, and free space is checked before a backup starts.
 - Settings is a short list: channel launch screen, cover language, shrinking games, console
@@ -74,7 +74,7 @@ to be simpler. Everything below is compared with 0.1.0.
   click moves into it.
 - The sidebar's current section stays highlighted the same way when you move into it (it
   flashed bright on a click, then dimmed).
-- Sections that work on the drive (Games, Saves, Cheats, Mods, Homebrew, Backup & restore)
+- Sections that work on the drive (Games, Saves, Cheats, Mods, Homebrew, Backup/Restore)
   show "No drive chosen yet" with a Choose drive button until one is chosen, and are dimmed in
   the sidebar meanwhile.
 - ReWii opens on Drive. The first start has one window that says what ReWii needs (a

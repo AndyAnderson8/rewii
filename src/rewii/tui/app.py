@@ -40,7 +40,7 @@ SECTIONS = [
     ("cheats", "Cheats"),
     ("mods", "Mods"),
     ("homebrew", "Homebrew"),
-    ("backups", "Backup & restore"),
+    ("backups", "Backup/Restore"),
     ("guides", "Guides"),
     ("settings", "Settings"),
 ]
