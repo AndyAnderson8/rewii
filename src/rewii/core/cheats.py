@@ -1,9 +1,9 @@
 """Gecko cheat codes: fetch ``txtcodes`` files, parse them, build ``.gct`` files.
 
-Sources: ``codes.rc24.xyz`` (the GeckoCodes.org successor used by WiiFlow Lite's
-default ``cheats_url``). There is no maintained per-game GitHub mirror (the old
-``wiidev/cheats`` repo does not exist), so extra sources can be appended to
-:data:`CHEAT_SOURCES`.
+Sources, tried in order (:data:`CHEAT_SOURCES`): ``codes.rc24.xyz``, the GeckoCodes.org
+successor WiiFlow Lite uses, then the Internet Archive's 2020 copy of GeckoCodes.org, which
+is what USB Loader GX itself downloads from. The archive never changes, so it only helps
+when RiiConnect24's site is down; it doesn't have codes added since.
 
 On the drive:
 
@@ -38,6 +38,7 @@ from .errors import ReWiiError
 
 CHEAT_SOURCES: list[str] = [
     "https://codes.rc24.xyz/txt.php?txt={game_id}",
+    "https://web.archive.org/web/202009if_/geckocodes.org/txt.php?txt={game_id}",
 ]
 
 GCT_HEADER = bytes.fromhex("00D0C0DE00D0C0DE")

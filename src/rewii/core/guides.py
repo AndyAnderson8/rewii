@@ -84,6 +84,9 @@ this and has a button that rebuilds the channel.
 1. Open **USB Loader GX** from the Homebrew Channel, or from its channel if you made one.
 2. Pick a game and press **A**.
 
+ReWii sets it to its Channel grid, which shows your games as channels with their banner
+animations, like the Wii Menu. You can pick another layout in its settings.
+
 GameCube games start through Nintendont on their own. Play them with a GameCube controller,
 a Classic Controller or a supported USB gamepad.
 
