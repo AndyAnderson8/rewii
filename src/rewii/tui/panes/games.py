@@ -587,7 +587,13 @@ class GamesPane(Pane):
         styles = [(FORWARDER_STYLE_LABELS[x], x) for x in FORWARDER_STYLES] if wii else []
         while True:
             ans = await self.app.push_screen_wait(
-                Wd.ChannelSetup(body, styles, s.forwarder_style, notes, previewable=("cover",) if wii else ())
+                Wd.ChannelSetup(
+                    body,
+                    styles,
+                    s.forwarder_style,
+                    notes,
+                    previewable=("cover",) if wii and "cover" in FORWARDER_STYLES else (),
+                )
             )
             if ans is None:
                 return

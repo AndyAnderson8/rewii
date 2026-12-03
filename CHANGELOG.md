@@ -5,6 +5,13 @@ while the version is 0.x, releases are marked as pre-releases.
 
 ## [Unreleased]
 
+### Fixed
+- Wii channels with the "Cover art and title" loading screen showed black and white
+  stripes on a real Wii. The loader inside a channel can't read palette PNGs, which is
+  what ReWii put in it. The style is no longer offered until it works (a full-colour cover
+  screen doesn't fit in the loader), and "Configurable USB Loader" is the default.
+- The "Black" style had the same flaw in its backgrounds. They are full colour now.
+
 ### Changed
 - When the drive check finds nothing, "Everything looks good" shows in the box where
   problems are listed, not on its own above it.

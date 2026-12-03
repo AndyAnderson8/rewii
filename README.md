@@ -5,7 +5,7 @@
 **ReWii** is an all-in-one terminal toolkit for softmodded Wiis. Everything you do on the computer side once your Wii has the Homebrew Channel and the d2x cIOS ([wii.hacks.guide](https://wii.hacks.guide) covers both):
 
 - **Games**: add Wii and GameCube games (ISO, WBFS, CISO, RVZ, WIA, NKit, CleanRip dumps) straight onto the drive in the right layout, with cover art; each new game is checked for damage.
-- **Channels**: put any Wii or GameCube game on the Wii Menu, right from the Games list. For Wii games, pick the loading screen it shows while the game starts when you create it (**cover art and title**, plain **black**, or the start-up screen of **Configurable USB Loader**, the loader each channel carries). ReWii remembers your pick, and creating a channel again replaces the old one. GameCube channels start the game straight in Nintendont.
+- **Channels**: put any Wii or GameCube game on the Wii Menu, right from the Games list. For Wii games, pick the loading screen it shows while the game starts when you create it (the start-up screen of **Configurable USB Loader**, the loader each channel carries, or plain **black**). ReWii remembers your pick, and creating a channel again replaces the old one. GameCube channels start the game straight in Nintendont.
 - **WADs**: add Virtual Console, WiiWare and other channel WADs to the drive for YAWMME; ReWii inspects each one and blocks dangerous ones (another console's system files).
 - **Saves**: back up Wii and GameCube saves into a folder you choose (every version kept) and restore them.
 - **Cheats** and **Mods**: pick Ocarina/Gecko cheat codes per game, and add Riivolution mods.
@@ -76,9 +76,9 @@ The version number is written in one place, `pyproject.toml`; a release tag `vX.
 
 ReWii's channels carry their own copy of Configurable USB Loader in "direct start" mode (as CRAP/make_wad.py did), so they need nothing installed except the d2x cIOS. They boot the game straight from `wbfs/` on the USB drive.
 
-- **Cover art and title** loading screen: the cover on the left, the game's title, publisher and year beside it, "Loading…" underneath. It replaces the loader's own start-up image.
-- **Black** style: the loader is started with `intro=0`, so the screen stays black until the game starts.
 - **Configurable USB Loader** style: that loader's own start-up screen, untouched (what CRAP and WiiGSC channels show).
+- **Black** style: the loader is started with `intro=0`, so the screen stays black until the game starts.
+- A cover art loading screen isn't offered yet. The loader only reads full-colour pictures, and one with a cover doesn't fit in its 32 KB slot (see ROADMAP.md).
 
 **GameCube channels** contain their own copy of Nintendont (v6.509 or newer, taken from the Open Shop Channel). It's started with an autoboot config pointing at the game's folder on the USB drive, and with AHB access in the channel's TMD. The channel banner is built from USB Loader GX's GameCube banner template: the disc's own banner picture becomes the channel picture and icon, and the title, publisher, year and description from GameTDB fill the template's text. Your `nincfg.bin` settings (e.g., video mode and memory card size) are carried over.
 

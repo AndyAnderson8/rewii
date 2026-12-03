@@ -195,10 +195,12 @@ def _find_splash(dol: bytes | bytearray) -> int:
 
 
 def _black_png() -> bytes:
+    """A black 640x480 PNG the loader can read: full colour, because its PNG decoder (PNGU)
+    refuses palette images (and then shows whatever was in memory)."""
     from PIL import Image
 
     buf = io.BytesIO()
-    Image.new("P", (640, 480), 0).save(buf, "PNG", optimize=True)
+    Image.new("RGB", (640, 480), (0, 0, 0)).save(buf, "PNG", optimize=True)
     return buf.getvalue()
 
 
