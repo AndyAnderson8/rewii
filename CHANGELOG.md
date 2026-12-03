@@ -11,6 +11,9 @@ while the version is 0.x, releases are marked as pre-releases.
   made for games deleted from the drive. Each sync also backs up the Wii's saves to the
   drive's `savegames/` folder, and a save can be put back from the Saves page. It saves
   the Wii's details to `rewii/wii.json` too. Not released yet: it still has to be tested on a real Wii.
+- Setting up a drive puts ReWii Sync on it, with Sync's own channel. Opened from the
+  Homebrew Channel, Sync offers to add that channel to the Wii Menu, and to update it
+  later. The drive check notices when Sync is missing or older than ReWii's copy.
 - When Sync has run, Games marks channels it saw on the Wii as "on the Wii" and counts
   the WADs that are safe to delete, and Drive shows the Wii's menu version, cIOS and
   free space.

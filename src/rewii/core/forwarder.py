@@ -398,6 +398,7 @@ def build_wad(
     channel_id: str | None = None,
     ios: int | None = None,
     access_rights: int | None = None,
+    title_version: int | None = None,
 ) -> bytes:
     """Build a fakesigned channel WAD: content 0 ``banner``, content 1 ``dol``,
     content 2 the NAND loader that boots it. Nothing here touches the network:
@@ -405,7 +406,9 @@ def build_wad(
 
     Used for both kinds of channel. ``channel_id`` defaults to the Wii forwarder
     ID for ``game_id``; ``ios`` and ``access_rights`` override the TMD template's
-    values (GameCube channels need IOS58 and AHB access for Nintendont)."""
+    values (GameCube channels need IOS58 and AHB access for Nintendont).
+    ``title_version`` sets the channel's version, which the Wii compares when a
+    newer WAD of the same channel is installed."""
     ck = common_key(0)
     # a disc's opening.bnr has IMET at 0x40, a channel banner (with build header) at 0x80
     if b"IMET" not in (banner[0x40:0x44], banner[0x80:0x84]):
@@ -433,6 +436,10 @@ def build_wad(
     tmd[0x18C:0x194] = tid
     if access_rights is not None:
         struct.pack_into(">I", tmd, 0x1D8, access_rights)
+    if title_version is not None:
+        if not 0 <= title_version <= 0xFFFF:
+            raise ForwarderError(f"invalid title version {title_version}")
+        struct.pack_into(">H", tmd, 0x1DC, title_version)
     if struct.unpack(">H", tmd[0x1DE:0x1E0])[0] != len(contents):
         raise ForwarderError("TMD template has unexpected content count")
     for i, data in enumerate(contents):

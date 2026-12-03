@@ -31,6 +31,7 @@ ELSEWHERE_FIXES = {
     Fix.REBUILD_GC_CHANNELS,
     Fix.DOWNLOAD_COVERS,
     Fix.SHRINK_GAMES,
+    Fix.PUT_SYNC_ON_DRIVE,
 }
 
 
@@ -65,6 +66,7 @@ FIX_BUTTON: dict[str, str] = {
     Fix.REBUILD_GC_CHANNELS: "Rebuild…",
     Fix.DOWNLOAD_COVERS: "Download",
     Fix.SHRINK_GAMES: "Shrink",
+    Fix.PUT_SYNC_ON_DRIVE: "Put Sync on the drive",
 }
 
 
@@ -510,6 +512,17 @@ class DrivePane(Pane):
             return
         if f.fix_id == Fix.SHRINK_GAMES:
             await self._shrink(list(f.data.get("paths", [])))
+            return
+        if f.fix_id == Fix.PUT_SYNC_ON_DRIVE:
+            drive = self.need_drive()
+            if drive is None:
+                return
+            from ...core import syncapp
+
+            res = await self.job("Putting ReWii Sync on the drive", lambda p, c: syncapp.put_on_drive(drive))
+            if res is not FAILED and res[1]:
+                self.app.notify(res[1], severity="information" if res[0] else "warning")
+            self.reload()
             return
         if f.fix_id == Fix.REBUILD_GC_CHANNELS:
             from ._channels import offer_moved_channel_rebuild

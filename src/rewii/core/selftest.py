@@ -10,6 +10,8 @@ with synthetic discs, a stand-in Nintendont and a stand-in certificate chain.
 from __future__ import annotations
 
 import io
+import struct
+import sys
 import tempfile
 from collections.abc import Callable
 from importlib import resources
@@ -115,6 +117,29 @@ def check_gc_channel(tmp: Path) -> str:
     return f"GameCube channel WAD built and verified ({ci.size} B, banner from the template)"
 
 
+def check_sync_channel(tmp: Path) -> str:
+    """ReWii Sync is inside the app (always, in a packaged one) and its channel builds."""
+    from . import forwarder, syncapp
+
+    app = syncapp.bundled()
+    if app is None:
+        _need(not getattr(sys, "frozen", False), "ReWii Sync isn't bundled")
+        return "ReWii Sync isn't built in this checkout (make -C sync), skipped"
+    wad = syncapp.build_channel(app, STUB_CERT_CHAIN)
+    path = tmp / "sync.wad"
+    path.write_bytes(wad)
+    ok, why = forwarder.verify_wad(path)
+    _need(ok, f"Sync's channel failed verification: {why}")
+    _need(forwarder.verify_unpack(wad)["title_id"] == syncapp.SYNC_CHANNEL_ID, "Sync's channel has the wrong ID")
+    from libWiiPy.title import wad as W
+
+    w = W.WAD()
+    w.load(wad)
+    version = struct.unpack(">H", w.get_tmd_data()[0x1DC:0x1DE])[0]
+    _need(version == app.title_version, "Sync's channel has the wrong version")
+    return f"ReWii Sync {app.version} and its channel WAD built and verified ({len(wad)} B)"
+
+
 def run(report: Callable[[str], None] = print) -> bool:
     """Run every step, reporting one line each. True if all passed."""
     ok = True
@@ -125,6 +150,7 @@ def run(report: Callable[[str], None] = print) -> bool:
             ("libraries", check_libraries),
             ("Wii channel", lambda: check_wii_channel(tmp)),
             ("GameCube channel", lambda: check_gc_channel(tmp)),
+            ("ReWii Sync", lambda: check_sync_channel(tmp)),
         ]
         for name, step in steps:
             try:

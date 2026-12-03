@@ -31,6 +31,7 @@ from .fat32 import DEFAULT_CLUSTER as RECOMMENDED_CLUSTER
 from .fat32 import FAT32_MAX_FILE, MAX_SIZE, Fat32Error, plan_fat32
 from .layout import APPS_DIR, MANAGED_TOPS, DriveLayout, game_folder_name, gc_disc_name, id_from_folder
 from .osc import starter_kit
+from . import syncapp
 from . import fileops
 from .fileops import (
     NEW_SUFFIX,
@@ -308,7 +309,25 @@ def check_apps(layout: DriveLayout) -> list[Finding]:
                 data={"missing": [i.folder.lower() for i in missing]},
             )
         )
+    out += check_sync(layout)
     return out
+
+
+def check_sync(layout: DriveLayout) -> list[Finding]:
+    """ReWii Sync is on the drive, and not older than the one this ReWii carries."""
+    app = syncapp.bundled()
+    if app is None:
+        return []
+    on_drive = syncapp.drive_version(layout)
+    if on_drive is None:
+        msg = "ReWii Sync isn't on the drive. On the Wii, it installs your channels and backs up your saves."
+    elif syncapp.older(on_drive, app.version):
+        msg = f"ReWii Sync on the drive ({on_drive}) is older than this ReWii's ({app.version})."
+    elif not (syncapp.app_dir(layout) / syncapp.CHANNEL_WAD).is_file():
+        msg = "ReWii Sync's channel isn't on the drive, so Sync can't add itself to the Wii Menu."
+    else:
+        return []
+    return [Finding("sync_app", INFO, msg, Fix.PUT_SYNC_ON_DRIVE)]
 
 
 def _info(p: Path) -> tuple[Optional[DiscInfo], Optional[Finding]]:

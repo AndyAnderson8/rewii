@@ -12,11 +12,13 @@
 #include <fat.h>
 #include <gccore.h>
 #include <ogc/usbstorage.h>
+#include <ogc/wiilaunch.h>
 #include <sdcard/wiisd_io.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <unistd.h>
 #include <ogc/lwp_watchdog.h>
 
 #include "titles.h"
@@ -92,6 +94,14 @@ static const char *SECTIONS[] = {"Channels", "Saves", "Wii", NULL};
 static int section;
 static wii_info info;
 static char record_err[96];  // why rewii/wii.json couldn't be written, or ""
+
+// Sync's own channel. ReWii puts it on the drive as apps/ReWiiSync/channel.wad (outside
+// wad/, so a sync never adds it without asking). rewii/sync.json keeps "Don't ask again".
+#define SELF_TID 0x0001000152575359ULL  // RWSY
+enum { CH_NONE, CH_ADD, CH_UPDATE, CH_OK };
+static int self_state;  // CH_NONE: no channel on the drive
+static int self_installed = -1;  // the version on the Wii, or -1
+static wad_info self_wad;
 
 // "Mario Kart Wii - UMCE - RMCE01.wad" (how ReWii names channels) -> "Mario Kart Wii",
 // and the game ID. Returns 1 if the name was in ReWii's form.
@@ -278,6 +288,43 @@ static int by_save_name(const void *a, const void *b) {
     return strcasecmp(((const save_item *)a)->name, ((const save_item *)b)->name);
 }
 
+// Is Sync's channel on the drive, on the Wii, and which is newer
+static void self_check(void) {
+    char path[64];
+    snprintf(path, sizeof(path), "%s/apps/ReWiiSync/channel.wad", drive_root);
+    self_state = CH_NONE, self_installed = -1;
+    for (int i = 0; i < nwii; i++)
+        if (wii[i].title_id == SELF_TID) self_installed = wii[i].version;
+    if (access(path, F_OK) != 0) return;
+    wad_inspect(path, "ReWii Sync", &self_wad);
+    if (self_wad.state == WAD_REFUSED || self_wad.title_id != SELF_TID) return;
+    self_state = self_installed < 0 ? CH_ADD : self_wad.version > self_installed ? CH_UPDATE : CH_OK;
+}
+
+static const char *CHOICE_FILE = "%s/rewii/sync.json";
+
+static int never_ask(void) {
+    char path[64], buf[256] = "";
+    snprintf(path, sizeof(path), CHOICE_FILE, drive_root);
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[n] = 0;
+    return strstr(buf, "\"ask_to_add_channel\": false") != NULL;
+}
+
+static void save_never_ask(void) {
+    char path[64];
+    snprintf(path, sizeof(path), CHOICE_FILE, drive_root);
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    fputs("{\n  \"ask_to_add_channel\": false\n}\n", f);
+    fflush(f);
+    fsync(fileno(f));
+    fclose(f);
+}
+
 // Everything again, after a change: the channels, the saves, the Wii's details, and the
 // record of them on the drive.
 static void refresh(void) {
@@ -288,6 +335,7 @@ static void refresh(void) {
     wii_info_read(&info);
     record_err[0] = 0;
     wii_record_write(drive_root, &info, wii, nwii, record_err, sizeof(record_err));
+    self_check();
 }
 
 // "1,234"
@@ -336,7 +384,7 @@ static const char *DID[2 * P_COUNT] = {"Installed", "Updated", "Removed", "Backe
                                        "installed", "updated", "removed", "backed up"};
 
 // ------------------------------------------------------------------ the Channels and Saves pages
-enum { B_SYNC, B_OK = 100, B_CANCEL, B_CONFIRM };
+enum { B_SYNC, B_SELF, B_OK = 100, B_CANCEL, B_CONFIRM, B_NEVER };
 
 static int x0(void) { return SIDE_W + 22; }
 static int x1(void) { return gfx_w - 22; }
@@ -497,6 +545,15 @@ static void draw_wii_page(void) {
     if (record_err[0]) snprintf(saved, sizeof(saved), "No: %s", record_err);
     else snprintf(saved, sizeof(saved), "rewii/wii.json on the %s", strcmp(source, "SD card") ? "USB drive" : "SD card");
 
+    char self[64];
+    if (self_state == CH_UPDATE)
+        snprintf(self, sizeof(self), "%d.%d on the Wii Menu, %d.%d on the drive", self_installed >> 8,
+                 self_installed & 0xff, self_wad.version >> 8, self_wad.version & 0xff);
+    else
+        snprintf(self, sizeof(self), "On the Wii Menu (%d.%d)", self_installed >> 8, self_installed & 0xff);
+    const char *self_value = self_state == CH_ADD ? "Not added to the Wii Menu"
+                             : self_installed >= 0 ? self
+                                                   : "Not on the drive (set the drive up in ReWii)";
     struct {
         const char *label, *value;
         u32 color;
@@ -509,6 +566,7 @@ static void draw_wii_page(void) {
         {"Free space", free, C_TEXT},
         {"Channels", channels, C_TEXT},
         {"Saved for ReWii", saved, record_err[0] ? C_RED : C_TEXT},
+        {"Sync channel", self_value, self_installed >= 0 && self_state != CH_UPDATE ? C_GREEN : C_TEXT},
     };
     int y = BAR_H + 74, rh = 30, nr = sizeof(rows) / sizeof(*rows);
     gfx_rect(xa, y, w, rh * nr, C_ROW_A);
@@ -517,8 +575,14 @@ static void draw_wii_page(void) {
         gfx_text(&font_small_bold, xa + 14, y + 20, rows[i].label, C_MUTED);
         gfx_text_fit(&font_small, xa + 170, y + 20, rows[i].value, w - 184, rows[i].color);
     }
+    y += 16;
+    if (self_state == CH_ADD || self_state == CH_UPDATE) {
+        ui_button(B_SELF, xa, y, self_state == CH_ADD ? "Add Sync to the Wii Menu" : "Update Sync's channel",
+                  can_install);
+        y += 50;
+    }
     if (!can_install)
-        gfx_text_wrap(&font_small, xa, y + 30, "Installing channels needs d2x cIOS. wii.hacks.guide shows how to add it.",
+        gfx_text_wrap(&font_small, xa, y + 14, "Installing channels needs d2x cIOS. wii.hacks.guide shows how to add it.",
                       w, 19, C_MUTED, 0);
 }
 
@@ -696,7 +760,61 @@ static void do_restore(save_item *s) {
     refresh();
 }
 
+// Adds Sync's channel to the Wii Menu, or updates it
+static void self_install(void) {
+    static const int ok_id[] = {B_OK};
+    static const char *ok_label[] = {"OK"};
+    int update = self_state == CH_UPDATE;
+    busy_title = update ? "Updating" : "Adding", busy_n = 1, busy_k = 1;
+    snprintf(busy_name, sizeof(busy_name), "ReWii Sync");
+    busy_pct = -1;
+    progress(0, 1);
+    char err[96];
+    if (wad_install(&self_wad, progress, err, sizeof(err)) == 0)
+        ask(update ? "Sync's channel is up to date" : "ReWii Sync is on the Wii Menu",
+            "Next time, you can open Sync from the Wii Menu.", NULL, ok_id, ok_label, 1, B_OK);
+    else {
+        char body[160];
+        snprintf(body, sizeof(body), "%s: %s.", update ? "It wasn't updated" : "It wasn't added", err);
+        ask(update ? "Couldn't update Sync's channel" : "Couldn't add Sync", body, NULL, ok_id, ok_label, 1, B_OK);
+    }
+    refresh();
+}
+
+// At start: offer to add Sync's channel (unless the user said not to), or to update it
+static void self_offer(void) {
+    if (!can_install) return;
+    if (self_state == CH_ADD && !never_ask()) {
+        static const int ids[] = {B_NEVER, B_CANCEL, B_CONFIRM};
+        static const char *labels[] = {"Don't ask again", "Not now", "Add"};
+        int r = ask("Add ReWii Sync to the Wii Menu?",
+                    "Then you can open Sync from the Wii Menu, without the Homebrew Channel.",
+                    "The Wii page can add it later too.", ids, labels, 3, B_CONFIRM);
+        if (r == B_NEVER) save_never_ask();
+        else if (r == B_CONFIRM) self_install();
+    } else if (self_state == CH_UPDATE) {
+        static const int ids[] = {B_CANCEL, B_CONFIRM};
+        static const char *labels[] = {"Not now", "Update"};
+        char body[160];
+        snprintf(body, sizeof(body), "The drive has a newer version of Sync's channel (%d.%d, the Wii has %d.%d).",
+                 self_wad.version >> 8, self_wad.version & 0xff, self_installed >> 8, self_installed & 0xff);
+        if (ask("Update the ReWii Sync channel?", body, NULL, ids, labels, 2, B_CONFIRM) == B_CONFIRM) self_install();
+    }
+}
+
 // ------------------------------------------------------------------ start-up
+// Back to the Homebrew Channel when it started Sync, else (from Sync's channel) to the Wii Menu
+static int from_hbc;
+
+static void leave(void) {
+    if (!from_hbc) {
+        WII_Initialize();  // WII_ReturnToMenu needs it, and without it libogc reboots the Wii instead
+        WII_ReturnToMenu();
+        SYS_ResetSystem(SYS_RETURNTOMENU, 0, 0);
+    }
+    exit(0);
+}
+
 static int cx_main(void) { return SIDE_W + (gfx_w - SIDE_W) / 2; }
 
 static void centered(const char *title, const char *body, int hints) {
@@ -732,6 +850,8 @@ int main(int argc, char **argv) {
     // d2x cIOS first: installing channels ReWii made (signed by ReWii, not Nintendo)
     // needs its patched title installer. Reloading IOS resets the hardware, so it comes
     // before anything else is started.
+    // the Homebrew Channel leaves its return stub's signature here
+    from_hbc = *(vu32 *)0x80001804 == 0x53545542 && *(vu32 *)0x80001808 == 0x48415858;  // "STUBHAXX"
     s32 ios_ok = IOS_ReloadIOS(CIOS);
     can_install = ios_ok >= 0 && IOS_GetVersion() == CIOS;
     gfx_init();
@@ -748,7 +868,7 @@ int main(int argc, char **argv) {
                  "Plug it into the USB port nearest the edge of the Wii, then open Sync again.", 1);
         gfx_present_fade(8);
         while (ui_wait() != EV_HOME) {}
-        return 0;
+        leave();
     }
 
     refresh();
@@ -757,6 +877,10 @@ int main(int argc, char **argv) {
         draw_page();
         if (first) gfx_present_fade(8);
         else gfx_present();
+        if (first) {
+            self_offer();
+            continue;
+        }
         int fk = ui_focus_kind(), fi = ui_focus_id(), *sc = page_scroll();
         ui_ev ev = ui_wait();
         // up from the first row shown scrolls, rather than jumping to the button
@@ -770,7 +894,7 @@ int main(int argc, char **argv) {
                 if (ui_focus_kind() == W_ROW && ui_focus_id() + 1 < page_rows())
                     ++*sc, ui_focus(W_ROW, ui_focus_id() + 1);
                 break;
-            case EV_HOME: fatUnmount(drive_root); return 0;
+            case EV_HOME: fatUnmount(drive_root); leave(); break;
             case EV_ACTIVATE:
                 if (ui_focus_kind() == W_SECTION) {
                     section = ui_focus_id();
@@ -778,6 +902,8 @@ int main(int argc, char **argv) {
                     int p[P_COUNT];
                     plan(p);
                     if (plan_total(p)) do_sync();
+                } else if (ui_focus_kind() == W_BUTTON && ui_focus_id() == B_SELF) {
+                    if (can_install) self_install();
                 } else if (ui_focus_kind() == W_ROW && section == S_SAVES && ui_focus_id() < nsaves) {
                     do_restore(&saves[ui_focus_id()]);
                 }

@@ -36,6 +36,15 @@ warns before a sync that won't fit.
 Installing needs d2x cIOS in slot 249, like ReWii's channels. Without it Sync can still
 remove channels. With no USB drive it reads the SD card instead.
 
+**Its own channel.** ReWii puts Sync on the drive when it sets the drive up: the app in
+`apps/ReWiiSync/` for the Homebrew Channel, and Sync's channel (RWSY) next to it as
+`apps/ReWiiSync/channel.wad`. That WAD stays out of `wad/` so a sync never adds it without
+asking. Opened from the Homebrew Channel, Sync offers to add its channel to the Wii Menu
+(Add, Not now, or Don't ask again, which is saved in `rewii/sync.json` on the drive), and
+to update it when the drive's copy is newer. The Wii page shows the channel's state and
+has a button for the same. Leaving Sync goes back to where it was started from: the
+Homebrew Channel, or the Wii Menu.
+
 ## Building
 
 With Docker, from this folder:
@@ -44,8 +53,10 @@ With Docker, from this folder:
 docker run --rm -u $(id -u):$(id -g) -v $PWD:/src -w /src devkitpro/devkitppc:latest make
 ```
 
-That makes `boot.dol`. Put it with `apps/ReWiiSync/meta.xml` in `apps/ReWiiSync/` on the
-USB drive.
+That makes `boot.dol`. Put it with `apps/ReWiiSync/meta.xml` and `icon.png` in
+`apps/ReWiiSync/` on the USB drive. ReWii's CI builds it the same way and bundles the
+three files in ReWii (`src/rewii/assets/sync/`), which puts them on drives it sets up and
+builds the channel from them. To try that from a checkout, copy the three files there.
 
 ## Testing in Dolphin
 
@@ -57,7 +68,8 @@ install, as on any Wii without d2x. Put WADs in Dolphin's SD image with mtools
 
 Tested in Dolphin: grouping, statuses, the pointer and D-pad, syncing a removal (the
 channel's contents go and its save stays), backing up a save and putting it back, the
-Wii page and `rewii/wii.json`. Installing still has to be tested
+Wii page and `rewii/wii.json`, the channel on the Wii Menu (its tile shows and it starts),
+the offers to add and update the channel, and "Don't ask again". Installing still has to be tested
 on a real Wii. Don't use it until it has been.
 
 ## Pictures and fonts
