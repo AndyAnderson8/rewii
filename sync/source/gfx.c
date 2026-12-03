@@ -9,7 +9,7 @@ int gfx_w = 640, gfx_h = 480;
 static GXRModeObj *rmode;
 static u32 *xfb[2];
 static int cur;
-static u32 *canvas;
+static u32 *canvas, *shown;  // what is drawn, and what is on the TV
 
 void gfx_init(void) {
     VIDEO_Init();
@@ -18,6 +18,8 @@ void gfx_init(void) {
     gfx_h = rmode->xfbHeight;
     for (int i = 0; i < 2; i++) xfb[i] = MEM_K0_TO_K1(SYS_AllocateFramebuffer(rmode));
     canvas = memalign(32, gfx_w * gfx_h * 4);
+    shown = memalign(32, gfx_w * gfx_h * 4);
+    memset(shown, 0, gfx_w * gfx_h * 4);
     VIDEO_Configure(rmode);
     VIDEO_ClearFrameBuffer(rmode, xfb[0], COLOR_BLACK);
     VIDEO_SetNextFramebuffer(xfb[0]);
@@ -28,10 +30,9 @@ void gfx_init(void) {
 }
 
 // RGB to the TV's Y'CbCr (BT.601), two pixels per 32-bit word
-void gfx_present(void) {
+static void to_tv(const u32 *in) {
     cur ^= 1;
     u32 *out = xfb[cur];
-    const u32 *in = canvas;
     int pairs = gfx_w * gfx_h / 2;
     for (int i = 0; i < pairs; i++) {
         u32 a = in[2 * i], b = in[2 * i + 1];
@@ -48,6 +49,41 @@ void gfx_present(void) {
     VIDEO_SetNextFramebuffer(out);
     VIDEO_Flush();
     VIDEO_WaitVSync();
+}
+
+void gfx_present(void) {
+    to_tv(canvas);
+    memcpy(shown, canvas, gfx_w * gfx_h * 4);
+}
+
+void gfx_present_fade(int frames) {
+    static u32 *mix;
+    if (!mix) mix = memalign(32, gfx_w * gfx_h * 4);
+    int n = gfx_w * gfx_h;
+    for (int f = 1; f < frames; f++) {
+        u32 a = f * 256 / frames, b = 256 - a;
+        for (int i = 0; i < n; i++) {
+            u32 p = shown[i], q = canvas[i];
+            // red and blue together, then green
+            u32 rb = (((p & 0xff00ff) * b + (q & 0xff00ff) * a) >> 8) & 0xff00ff;
+            u32 g = (((p & 0xff00) * b + (q & 0xff00) * a) >> 8) & 0xff00;
+            mix[i] = rb | g;
+        }
+        to_tv(mix);
+    }
+    gfx_present();
+}
+
+void gfx_gradient(int y, int h, u32 top, u32 bottom) {
+    for (int j = 0; j < h; j++) {
+        int a = j * 255 / (h > 1 ? h - 1 : 1);
+        int r = (((top >> 16) & 255) * (255 - a) + ((bottom >> 16) & 255) * a) / 255;
+        int g = (((top >> 8) & 255) * (255 - a) + ((bottom >> 8) & 255) * a) / 255;
+        int b = ((top & 255) * (255 - a) + (bottom & 255) * a) / 255;
+        u32 c = RGB(r, g, b), *p = &canvas[(y + j) * gfx_w];
+        if (y + j < 0 || y + j >= gfx_h) continue;
+        for (int i = 0; i < gfx_w; i++) p[i] = c;
+    }
 }
 
 static inline void blend(int x, int y, u32 c, int a) {
@@ -106,16 +142,28 @@ void gfx_image(const image *im, int x, int y) {
         for (int i = 0; i < im->w; i++, p += 4) blend(x + i, y + j, RGB(p[0], p[1], p[2]), p[3]);
 }
 
-static const glyph *glyph_of(const font *f, char ch) {
-    unsigned c = (unsigned char)ch;
+// next character of UTF-8 text (only up to U+00FF is drawn; anything else shows as '?')
+static unsigned next_char(const char **s) {
+    const unsigned char *p = (const unsigned char *)*s;
+    unsigned c = *p++;
+    if (c >= 0xC0) {
+        unsigned extra = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : 1;
+        c &= 0x3F >> extra;
+        while (extra-- && (*p & 0xC0) == 0x80) c = (c << 6) | (*p++ & 0x3F);
+    }
+    *s = (const char *)p;
+    return c;
+}
+
+static const glyph *glyph_of(const font *f, unsigned c) {
     if (c < f->first || c > f->last) c = '?';
     return &f->g[c - f->first];
 }
 
 int gfx_text(const font *f, int x, int y, const char *s, u32 color) {
     int x0 = x;
-    for (; *s; s++) {
-        const glyph *g = glyph_of(f, *s);
+    while (*s) {
+        const glyph *g = glyph_of(f, next_char(&s));
         const u8 *px = f->px + g->off;
         for (int j = 0; j < g->h; j++)
             for (int i = 0; i < g->w; i++) blend(x + g->x + i, y + g->y + j, color, px[j * g->w + i]);
@@ -126,7 +174,7 @@ int gfx_text(const font *f, int x, int y, const char *s, u32 color) {
 
 int gfx_text_width(const font *f, const char *s) {
     int w = 0;
-    for (; *s; s++) w += glyph_of(f, *s)->adv;
+    while (*s) w += glyph_of(f, next_char(&s))->adv;
     return w;
 }
 
@@ -140,14 +188,15 @@ int gfx_text_fit(const font *f, int x, int y, const char *s, int max_w, u32 colo
         memcpy(buf, s, n);
         buf[n] = 0;
         if (gfx_text_width(f, buf) + dots <= max_w) break;
-        n--;
+        do n--;
+        while (n > 0 && (s[n] & 0xC0) == 0x80);
     }
     while (n > 0 && buf[n - 1] == ' ') buf[--n] = 0;
     strcpy(buf + n, "...");
     return gfx_text(f, x, y, buf, color);
 }
 
-int gfx_text_wrap(const font *f, int x, int y, const char *s, int max_w, int line_h, u32 color) {
+int gfx_text_wrap(const font *f, int x, int y, const char *s, int max_w, int line_h, u32 color, int center) {
     char line[256];
     while (*s) {
         // take as many words as fit
@@ -166,10 +215,42 @@ int gfx_text_wrap(const font *f, int x, int y, const char *s, int max_w, int lin
         if (!best) best = strlen(s) < 250 ? strlen(s) : 250;
         memcpy(line, s, best);
         line[best] = 0;
-        gfx_text(f, x, y, line, color);
+        gfx_text(f, center ? x - gfx_text_width(f, line) / 2 : x, y, line, color);
         y += line_h;
         s += best;
         while (*s == ' ') s++;
     }
     return y;
+}
+
+void gfx_arc(int cx, int cy, int r, int thick, float start, float len, u32 color) {
+    float ro = r, ri = r - thick;
+    for (int j = -r - 1; j <= r + 1; j++)
+        for (int i = -r - 1; i <= r + 1; i++) {
+            float d = sqrtf(i * i + j * j);
+            int a = cover(d, ro);
+            int inner = 255 - cover(d, ri);
+            if (inner < a) a = inner;
+            if (a <= 0) continue;
+            float ang = atan2f(i, -j) * 57.29578f;  // 0 at 12 o'clock, clockwise
+            if (ang < 0) ang += 360;
+            float rel = ang - start;
+            while (rel < 0) rel += 360;
+            while (rel >= 360) rel -= 360;
+            if (rel <= len) blend(cx + i, cy + j, color, a);
+        }
+}
+
+void gfx_line(int x0, int y0, int x1, int y1, int thick, u32 color) {
+    float r = thick / 2.0f, dx = x1 - x0, dy = y1 - y0, len2 = dx * dx + dy * dy;
+    int minx = (x0 < x1 ? x0 : x1) - thick, maxx = (x0 > x1 ? x0 : x1) + thick;
+    int miny = (y0 < y1 ? y0 : y1) - thick, maxy = (y0 > y1 ? y0 : y1) + thick;
+    for (int y = miny; y <= maxy; y++)
+        for (int x = minx; x <= maxx; x++) {
+            float t = len2 ? ((x - x0) * dx + (y - y0) * dy) / len2 : 0;
+            if (t < 0) t = 0;
+            if (t > 1) t = 1;
+            float ex = x - (x0 + t * dx), ey = y - (y0 + t * dy);
+            blend(x, y, color, cover(sqrtf(ex * ex + ey * ey), r));
+        }
 }

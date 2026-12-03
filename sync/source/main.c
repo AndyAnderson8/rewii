@@ -1,4 +1,4 @@
-// ReWii Sync: installs the channel WADs ReWii put in the USB drive's wad/ folder.
+// ReWii Sync: installs the channel WADs ReWii put in the drive's wad/ folder.
 //
 // It shows a plan first (what is new, what changed, what is already on the Wii) and
 // installs only after one press of A. Only ordinary channels are ever installed; system
@@ -23,17 +23,24 @@
 #define CIOS 249
 #define MAX_WADS 200
 
-// ReWii's colours (Textual's dark theme)
-#define C_BG RGB(0x12, 0x12, 0x12)
-#define C_SURFACE RGB(0x1e, 0x1e, 0x1e)
-#define C_ROW RGB(0x26, 0x26, 0x26)
-#define C_TEXT RGB(0xe0, 0xe0, 0xe0)
-#define C_MUTED RGB(0x8a, 0x8a, 0x8a)
-#define C_LOGO RGB(0x46, 0xa6, 0xf2)
-#define C_OK RGB(0x4e, 0xbf, 0x71)
-#define C_WARN RGB(0xff, 0xa6, 0x2b)
-#define C_ERR RGB(0xd2, 0x4d, 0x6b)
-#define C_DARK RGB(0x12, 0x12, 0x12)
+// ReWii's colours
+#define C_BG_TOP RGB(0x1a, 0x1d, 0x23)
+#define C_BG_BOTTOM RGB(0x0e, 0x0f, 0x12)
+#define C_CARD RGB(0x23, 0x27, 0x2e)
+#define C_TRACK RGB(0x33, 0x38, 0x41)
+#define C_TEXT RGB(0xec, 0xee, 0xf1)
+#define C_MUTED RGB(0x93, 0x9a, 0xa5)
+#define C_BLUE RGB(0x46, 0xa6, 0xf2)
+#define C_OK RGB(0x5c, 0xc9, 0x7d)
+#define C_WARN RGB(0xff, 0xb1, 0x47)
+#define C_ERR RGB(0xf0, 0x6a, 0x84)
+#define C_DARK RGB(0x14, 0x16, 0x1a)
+
+#define MARGIN 44
+#define LIST_Y 182
+#define ROW_STEP 60
+#define ROW_H 52
+#define FADE 10  // frames
 
 // ------------------------------------------------------------------ input
 // Buttons pressed now, from any Wii Remote or GameCube controller.
@@ -70,8 +77,7 @@ static char shown[MAX_WADS][64];  // the name on screen ("Mario Kart Wii")
 static row_state rstate[MAX_WADS];
 static char rerr[MAX_WADS][96];
 static int rows[MAX_WADS];  // indexes into wads[] of the rows the plan shows
-static int nrows, scroll;
-static int busy_pct;
+static int nrows, scroll, busy_pct;
 static const char *source = "";
 
 // "Mario Kart Wii - UMCE - RMCE01.wad" (how ReWii names channels) -> "Mario Kart Wii"
@@ -90,133 +96,129 @@ static void display_name(const char *file, char *out, size_t n) {
 }
 
 // ------------------------------------------------------------------ drawing
-#define MARGIN 40
-#define ROW_H 36
-
-static int panel_y(void) { return 104; }
-static int panel_h(void) { return gfx_h - 104 - 64; }
-static int visible_rows(void) { return (panel_h() - 56) / ROW_H; }
+static int footer_y(void) { return gfx_h - 34; }
+static int visible_rows(void) { return (footer_y() - 30 - LIST_Y) / ROW_STEP; }
 
 static void button_hint(int *x, int y, const char *key, const char *label) {
     if (strlen(key) == 1) {
-        gfx_circle(*x + 11, y - 6, 11, C_TEXT);
-        gfx_text(&font_bold, *x + 11 - gfx_text_width(&font_bold, key) / 2, y, key, C_DARK);
-        *x += 28;
+        gfx_circle(*x + 12, y - 6, 12, C_TEXT);
+        gfx_text(&font_bold, *x + 12 - gfx_text_width(&font_bold, key) / 2, y, key, C_DARK);
+        *x += 32;
     } else {
-        int w = gfx_text_width(&font_small, key) + 16;
-        gfx_round_rect(*x, y - 17, w, 22, 11, C_TEXT);
-        gfx_text(&font_small, *x + 8, y - 1, key, C_DARK);
-        *x += w + 6;
+        int w = gfx_text_width(&font_small_bold, key) + 18;
+        gfx_round_rect(*x, y - 18, w, 24, 12, C_TEXT);
+        gfx_text(&font_small_bold, *x + 9, y - 1, key, C_DARK);
+        *x += w + 8;
     }
-    *x += gfx_text(&font_body, *x, y, label, C_TEXT) + 26;
+    *x += gfx_text(&font_body, *x, y, label, C_TEXT) + 30;
 }
 
-// background, header and the buttons along the bottom ("A Install", ...)
+// background, header, and the buttons along the bottom ({"A", "Install", ...})
 static void draw_frame(const char **hints) {
-    gfx_clear(C_BG);
-    gfx_image(&logo, MARGIN, 32);
-    gfx_text(&font_title, MARGIN + 66, 62, "ReWii Sync", C_TEXT);
-    gfx_text(&font_small, MARGIN + 67, 84, "Adds your ReWii channels to the Wii Menu", C_MUTED);
-    if (*source) {
-        int w = gfx_text_width(&font_small, source) + 24;
-        int x = gfx_w - MARGIN - w;
-        gfx_round_rect(x, 46, w, 26, 13, C_ROW);
-        gfx_text(&font_small, x + 12, 64, source, C_LOGO);
-    }
-    int x = MARGIN + 4, y = gfx_h - 30;
+    gfx_gradient(0, gfx_h, C_BG_TOP, C_BG_BOTTOM);
+    gfx_image(&logo, MARGIN, 34);
+    gfx_text(&font_title, MARGIN + 68, 66, "ReWii Sync", C_TEXT);
+    if (*source) gfx_text(&font_small, MARGIN + 69, 88, source, C_MUTED);
+    gfx_rect(MARGIN, 112, gfx_w - 2 * MARGIN, 1, C_TRACK);
+    int x = MARGIN, y = footer_y();
     for (int i = 0; hints && hints[i]; i += 2) button_hint(&x, y, hints[i], hints[i + 1]);
-}
-
-static void tag(int x, int y, const char *s, u32 color) {
-    int w = 92;
-    gfx_round_rect(x, y, w, 24, 12, color);
-    gfx_text(&font_small, x + (w - gfx_text_width(&font_small, s)) / 2, y + 17, s, C_DARK);
 }
 
 static void draw_row(int i, int y) {
     const wad_info *w = &wads[rows[i]];
-    int x = MARGIN + 14, right = gfx_w - MARGIN - 14;
-    gfx_round_rect(MARGIN + 6, y, gfx_w - 2 * MARGIN - 12, ROW_H - 4, 8, C_ROW);
-    int ty = y + 4, base = y + 22;
-    const char *t;
+    int x = MARGIN, cw = gfx_w - 2 * MARGIN;
+    const char *status;
     u32 c;
-    switch (rstate[i]) {
-        case ROW_BUSY: t = "Installing"; c = C_LOGO; break;
-        case ROW_DONE: t = "Installed"; c = C_OK; break;
-        case ROW_FAILED: t = "Failed"; c = C_ERR; break;
-        default:
-            if (w->state == WAD_NEW) t = "Install", c = C_LOGO;
-            else if (w->state == WAD_UPDATE) t = "Update", c = C_WARN;
-            else t = "Skip", c = C_MUTED;
-    }
-    tag(x, ty, t, c);
-    x += 106;
-    // right-hand side: the channel's code, or why it was skipped or failed
-    char code[5];
+    char detail[128], pct[16], code[5];
     title_code(w->title_id, code);
-    const char *note = rstate[i] == ROW_FAILED ? rerr[i] : w->state == WAD_REFUSED ? w->why : code;
-    u32 nc = rstate[i] == ROW_FAILED ? C_ERR : C_MUTED;
-    int nw = gfx_text_width(&font_small, note);
-    if (nw > 220) nw = 220;
-    gfx_text_fit(&font_small, right - nw, base, note, 220, nc);
-    gfx_text_fit(&font_body, x, base, shown[rows[i]], right - nw - 16 - x, C_TEXT);
-    if (rstate[i] == ROW_BUSY && busy_pct >= 0) {
-        int bw = right - nw - 16 - x;
-        gfx_rect(x, y + ROW_H - 9, bw, 3, C_SURFACE);
-        gfx_rect(x, y + ROW_H - 9, bw * busy_pct / 100, 3, C_LOGO);
+    switch (rstate[i]) {
+        case ROW_BUSY:
+            snprintf(pct, sizeof(pct), "%d%%", busy_pct < 0 ? 0 : busy_pct);
+            status = pct, c = C_BLUE;
+            break;
+        case ROW_DONE: status = "Installed", c = C_OK; break;
+        case ROW_FAILED: status = "Failed", c = C_ERR; break;
+        default:
+            if (w->state == WAD_NEW) status = "Install", c = C_BLUE;
+            else if (w->state == WAD_UPDATE) status = "Update", c = C_WARN;
+            else status = "Skip", c = C_MUTED;
+    }
+    if (rstate[i] == ROW_FAILED) snprintf(detail, sizeof(detail), "%s", rerr[i]);
+    else if (w->state == WAD_REFUSED) snprintf(detail, sizeof(detail), "%s", w->why);
+    else snprintf(detail, sizeof(detail), "%s · %s", code, w->state == WAD_NEW ? "New channel" : "Newer version");
+
+    gfx_round_rect(x, y, cw, ROW_H, 10, C_CARD);
+    gfx_round_rect(x + 12, y + 12, 4, ROW_H - 24, 2, c);
+    int sw = gfx_text_width(&font_small_bold, status);
+    gfx_text(&font_small_bold, x + cw - 18 - sw, y + 32, status, c);
+    int tw = cw - 34 - sw - 30;
+    gfx_text_fit(&font_name, x + 30, y + 23, shown[rows[i]], tw, C_TEXT);
+    gfx_text_fit(&font_small, x + 30, y + 42, detail, tw, rstate[i] == ROW_FAILED ? C_ERR : C_MUTED);
+    if (rstate[i] == ROW_BUSY) {
+        int bx = x + 30, bw = cw - 48;
+        gfx_round_rect(bx, y + ROW_H - 6, bw, 3, 1, C_TRACK);
+        if (busy_pct > 0) gfx_round_rect(bx, y + ROW_H - 6, bw * busy_pct / 100, 3, 1, C_BLUE);
     }
 }
 
-static void draw_plan(const char *heading, const char *sub, const char **hints) {
+// fade: cross-fade in (a new screen) or not (a change on the same screen)
+static void draw_plan(const char *heading, const char *sub, u32 sub_color, const char **hints, int fade) {
     draw_frame(hints);
-    int py = panel_y(), ph = panel_h();
-    gfx_round_rect(MARGIN, py, gfx_w - 2 * MARGIN, ph, 12, C_SURFACE);
-    int hx = MARGIN + 18;
-    hx += gfx_text(&font_bold, hx, py + 32, heading, C_TEXT);
-    if (sub) gfx_text(&font_body, hx + 10, py + 32, sub, C_MUTED);
+    gfx_text(&font_heading, MARGIN, 146, heading, C_TEXT);
+    if (sub) gfx_text(&font_small, MARGIN, 168, sub, sub_color);
     int vis = visible_rows();
-    for (int i = 0; i < vis && scroll + i < nrows; i++) draw_row(scroll + i, py + 48 + i * ROW_H);
+    for (int i = 0; i < vis && scroll + i < nrows; i++) draw_row(scroll + i, LIST_Y + i * ROW_STEP);
     if (nrows > vis) {
-        char more[48];
-        snprintf(more, sizeof(more), "%d-%d of %d", scroll + 1, scroll + vis < nrows ? scroll + vis : nrows, nrows);
-        gfx_text(&font_small, gfx_w - MARGIN - 18 - gfx_text_width(&font_small, more), py + 32, more, C_MUTED);
+        char more[80];
+        snprintf(more, sizeof(more), "%d-%d of %d  ·  scroll with up and down", scroll + 1,
+                 scroll + vis < nrows ? scroll + vis : nrows, nrows);
+        gfx_text(&font_small, gfx_w - MARGIN - gfx_text_width(&font_small, more), 168, more, C_MUTED);
     }
-    gfx_present();
+    if (fade) gfx_present_fade(FADE);
+    else gfx_present();
 }
 
-// a card with a coloured edge: problems, and the end of the run
-static void draw_message(const char *title, const char *body, u32 accent, const char **hints) {
+typedef enum { ICON_WAIT, ICON_OK, ICON_ERR } icon_kind;
+
+// a message in the middle of the screen, under an icon
+static void draw_message(icon_kind icon, int frame, const char *title, const char *body, const char **hints,
+                         int fade) {
     draw_frame(hints);
-    int py = panel_y(), w = gfx_w - 2 * MARGIN;
-    gfx_round_rect(MARGIN, py, w, 150, 12, C_SURFACE);
-    gfx_round_rect(MARGIN, py, 8, 150, 4, accent);
-    gfx_text(&font_bold, MARGIN + 28, py + 38, title, C_TEXT);
-    gfx_text_wrap(&font_body, MARGIN + 28, py + 70, body, w - 56, 24, C_MUTED);
-    gfx_present();
+    int cx = gfx_w / 2, cy = 196;
+    if (icon == ICON_WAIT) {
+        gfx_arc(cx, cy, 26, 5, 0, 360, C_TRACK);
+        gfx_arc(cx, cy, 26, 5, frame * 6 % 360, 100, C_BLUE);
+    } else {
+        u32 c = icon == ICON_OK ? C_OK : C_ERR;
+        gfx_circle(cx, cy, 26, c);
+        if (icon == ICON_OK) {
+            gfx_line(cx - 11, cy + 1, cx - 3, cy + 9, 5, C_DARK);
+            gfx_line(cx - 3, cy + 9, cx + 12, cy - 8, 5, C_DARK);
+        } else {
+            gfx_round_rect(cx - 3, cy - 15, 6, 19, 3, C_DARK);
+            gfx_circle(cx, cy + 11, 3, C_DARK);
+        }
+    }
+    gfx_text(&font_heading, cx - gfx_text_width(&font_heading, title) / 2, 262, title, C_TEXT);
+    gfx_text_wrap(&font_body, cx, 292, body, gfx_w - 2 * MARGIN - 80, 25, C_MUTED, 1);
+    if (fade) gfx_present_fade(FADE);
+    else gfx_present();
 }
 
 static const char *HINTS_LEAVE[] = {"HOME", "Leave", NULL};
 
 static void fail(const char *title, const char *body) {
-    draw_message(title, body, C_ERR, HINTS_LEAVE);
+    draw_message(ICON_ERR, 0, title, body, HINTS_LEAVE, 1);
     wait_key(KEY_HOME | KEY_B);
     exit(0);
 }
 
 // ------------------------------------------------------------------ drives
-// Dolphin answers on /dev/dolphin; a real Wii has no such device.
-static int in_dolphin(void) {
-    s32 fd = IOS_Open("/dev/dolphin", IPC_OPEN_NONE);
-    if (fd < 0) return 0;
-    IOS_Close(fd);
-    return 1;
-}
-
-static int mount_usb(int tries_max) {
-    // the drive can take a few seconds to answer after IOS is reloaded
-    for (int tries = 0; tries < tries_max; tries++) {
-        if (fatMountSimple("usb", &__io_usbstorage)) return 1;
-        usleep(500 * 1000);
+// The drive can take a few seconds to answer after IOS is reloaded; spin while waiting.
+static int mount_usb(void) {
+    for (int frame = 0; frame < 6 * 60; frame++) {
+        if (frame % 30 == 0 && fatMountSimple("usb", &__io_usbstorage)) return 1;
+        draw_message(ICON_WAIT, frame, "Looking for the USB drive", "This can take a few seconds.", NULL, frame == 0);
     }
     return 0;
 }
@@ -232,7 +234,7 @@ static void progress(u64 done, u64 total) {
     int pct = total ? (int)(done * 100 / total) : 100;
     if (pct == busy_pct) return;
     busy_pct = pct;
-    draw_plan("Installing", plan_sub, NULL);
+    draw_plan("Installing", plan_sub, C_MUTED, NULL, 0);
 }
 
 int main(int argc, char **argv) {
@@ -240,26 +242,20 @@ int main(int argc, char **argv) {
     // needs its patched title installer. Reloading IOS resets the hardware, so it comes
     // before anything else is started.
     s32 ios_ok = IOS_ReloadIOS(CIOS);
+    int can_install = ios_ok >= 0 && IOS_GetVersion() == CIOS;
     gfx_init();
     WPAD_Init();
     PAD_Init();
-    int dolphin = in_dolphin();
-    // Dolphin has no cIOS, and its own IOS reads ReWii's channels without one
-    if ((ios_ok < 0 || IOS_GetVersion() != CIOS) && !dolphin)
-        fail("d2x cIOS is missing",
-             "Sync needs d2x cIOS in slot 249 to install ReWii's channels. Install it as "
-             "wii.hacks.guide shows, then open Sync again.");
-    draw_message("Looking for the USB drive", "This can take a few seconds.", C_LOGO, NULL);
 
-    // The USB drive ReWii set up, or else the SD card (Dolphin has no USB drives)
+    // the USB drive ReWii set up, or else the SD card
     const char *wad_dir = "usb:/wad";
     source = "USB drive";
-    if (!mount_usb(dolphin ? 1 : 20)) {
+    if (!mount_usb()) {
         if (!fatMountSimple("sd", &__io_wiisd))
             fail("The USB drive can't be read",
                  "Plug it into the USB port nearest the edge of the Wii, then open Sync again.");
         wad_dir = "sd:/wad";
-        source = dolphin ? "Dolphin, SD card" : "SD card";
+        source = "SD card";
     }
 
     DIR *dir = opendir(wad_dir);
@@ -290,29 +286,35 @@ int main(int argc, char **argv) {
     }
 
     if (todo == 0 && refused == 0) {
-        draw_message("Everything is up to date",
+        draw_message(ICON_OK, 0, "Everything is up to date",
                      n ? "Every channel in the wad folder is already on the Wii."
                        : "The wad folder is empty. Create channels in ReWii first.",
-                     C_OK, HINTS_LEAVE);
+                     HINTS_LEAVE, 1);
         wait_key(KEY_HOME | KEY_B);
         exit(0);
     }
 
     char sub[96] = "";
-    int o = 0;
-    if (same) o += snprintf(sub + o, sizeof(sub) - o, "%d already on the Wii", same);
-    if (refused) snprintf(sub + o, sizeof(sub) - o, "%s%d skipped", o ? ", " : "", refused);
+    u32 sub_color = C_MUTED;
+    if (todo && !can_install) {
+        snprintf(sub, sizeof(sub), "Installing needs d2x cIOS in slot 249. Install it as wii.hacks.guide shows.");
+        sub_color = C_WARN;
+    } else {
+        int o = 0;
+        if (same) o += snprintf(sub + o, sizeof(sub) - o, "%d already on the Wii", same);
+        if (refused) snprintf(sub + o, sizeof(sub) - o, "%s%d skipped", o ? "  ·  " : "", refused);
+    }
     char heading[48];
     if (todo == 1) snprintf(heading, sizeof(heading), "1 channel to install");
     else snprintf(heading, sizeof(heading), "%d channels to install", todo);
     static const char *HINTS_PLAN[] = {"A", "Install", "B", "Leave without changes", NULL};
     static const char *HINTS_NONE[] = {"B", "Leave", NULL};
-    for (;;) {
-        draw_plan(heading, sub[0] ? sub : NULL, todo ? HINTS_PLAN : HINTS_NONE);
+    for (int first = 1;; first = 0) {
+        draw_plan(heading, sub[0] ? sub : NULL, sub_color, todo && can_install ? HINTS_PLAN : HINTS_NONE, first);
         int k = wait_key(KEY_A | KEY_B | KEY_HOME | KEY_UP | KEY_DOWN);
         if ((k & KEY_UP) && scroll > 0) scroll--;
         else if ((k & KEY_DOWN) && scroll + visible_rows() < nrows) scroll++;
-        else if ((k & KEY_A) && todo) break;
+        else if ((k & KEY_A) && todo && can_install) break;
         else if (k & (KEY_B | KEY_HOME)) exit(0);
     }
 
@@ -320,7 +322,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < nrows; i++) {
         const wad_info *w = &wads[rows[i]];
         if (w->state != WAD_NEW && w->state != WAD_UPDATE) continue;
-        snprintf(plan_sub, sizeof(plan_sub), "%d of %d. Leave the Wii on.", ok + failed + 1, todo);
+        snprintf(plan_sub, sizeof(plan_sub), "%d of %d  ·  leave the Wii on", ok + failed + 1, todo);
         // keep the row being installed on screen
         if (i >= scroll + visible_rows()) scroll = i - visible_rows() + 1;
         rstate[i] = ROW_BUSY;
@@ -339,8 +341,8 @@ int main(int argc, char **argv) {
     else if (ok == 1) snprintf(done, sizeof(done), "1 channel installed");
     else snprintf(done, sizeof(done), "%d channels installed", ok);
     scroll = 0;
-    for (;;) {
-        draw_plan(done, failed ? NULL : "They're on the Wii Menu now.", HINTS_LEAVE);
+    for (int first = 1;; first = 0) {
+        draw_plan(done, failed ? NULL : "They're on the Wii Menu now.", C_MUTED, HINTS_LEAVE, first);
         int k = wait_key(KEY_B | KEY_HOME | KEY_UP | KEY_DOWN);
         if ((k & KEY_UP) && scroll > 0) scroll--;
         else if ((k & KEY_DOWN) && scroll + visible_rows() < nrows) scroll++;

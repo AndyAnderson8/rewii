@@ -13,6 +13,9 @@ extern const image logo;
 extern const font font_body;
 extern const font font_bold;
 extern const font font_small;
+extern const font font_small_bold;
+extern const font font_name;
+extern const font font_heading;
 extern const font font_title;
 
 #endif

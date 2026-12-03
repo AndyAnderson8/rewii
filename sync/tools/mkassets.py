@@ -25,9 +25,12 @@ FONTS = {
     "font_body": ("DejaVuSans.ttf", 17),
     "font_bold": ("DejaVuSans-Bold.ttf", 17),
     "font_small": ("DejaVuSans.ttf", 14),
-    "font_title": ("DejaVuSans-Bold.ttf", 26),
+    "font_small_bold": ("DejaVuSans-Bold.ttf", 14),
+    "font_name": ("DejaVuSans-Bold.ttf", 18),
+    "font_heading": ("DejaVuSans-Bold.ttf", 21),
+    "font_title": ("DejaVuSans-Bold.ttf", 28),
 }
-FIRST, LAST = 32, 126
+FIRST, LAST = 32, 255  # Latin-1, so "·" and accented names work
 LOGO_SIZE = 52
 
 
@@ -42,7 +45,7 @@ def font_c(name: str, path: Path, size: int) -> str:
     pad = size
     glyphs, pixels = [], bytearray()
     for code in range(FIRST, LAST + 1):
-        ch = chr(code)
+        ch = chr(code) if code < 127 or code > 160 else "?"
         im = Image.new("L", (size * 3, size * 3), 0)
         ImageDraw.Draw(im).text((pad, pad + ascent), ch, font=f, fill=255, anchor="ls")
         box = im.getbbox()
