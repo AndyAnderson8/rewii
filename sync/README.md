@@ -21,6 +21,12 @@ installing is no reason to remove a channel, and Sync never removes Virtual Cons
 WiiWare or other channels. System titles such as the Wii Menu and IOS are never installed
 or removed, and the Homebrew Channel and Sync itself are never removed.
 
+**Saves** lists the Wii's saves and their backups. Every press of Sync also backs up the
+saves that changed, to `savegames/<title ID>/` on the drive (SaveGame Manager GX's
+"extract" layout, which ReWii reads). Selecting a save puts its backup back on the Wii,
+after asking. The save it replaces is kept in `rewii/replaced-saves/` on the drive. A
+game has to have been played once before its save can go back.
+
 **Wii** shows the region, Wii Menu version, whether d2x cIOS works, free space in blocks and
 how many channels are installed. Sync saves the same details and the list of installed
 channels to `rewii/wii.json` on the drive whenever it starts or changes something, so
@@ -50,7 +56,8 @@ install, as on any Wii without d2x. Put WADs in Dolphin's SD image with mtools
 ## Status
 
 Tested in Dolphin: grouping, statuses, the pointer and D-pad, syncing a removal (the
-channel's contents go and its save stays), the Wii page and `rewii/wii.json`. Installing still has to be tested
+channel's contents go and its save stays), backing up a save and putting it back, the
+Wii page and `rewii/wii.json`. Installing still has to be tested
 on a real Wii. Don't use it until it has been.
 
 ## Pictures and fonts

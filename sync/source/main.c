@@ -21,12 +21,14 @@
 
 #include "titles.h"
 #include "ui.h"
+#include "saves.h"
 #include "wad.h"
 #include "wiiinfo.h"
 
 #define CIOS 249
 #define MAX_ITEMS 300
 #define MAX_GAMES 600
+#define MAX_SAVES 300
 #define ROW_H 24
 
 // ------------------------------------------------------------------ what's on the drive and the Wii
@@ -85,8 +87,8 @@ static int ntrows, scroll;
 static int can_install, have_wad_dir;
 static const char *source = "";
 static const char *drive_root = "usb:";
-enum { S_CHANNELS, S_WII };
-static const char *SECTIONS[] = {"Channels", "Wii", NULL};
+enum { S_CHANNELS, S_SAVES, S_WII };
+static const char *SECTIONS[] = {"Channels", "Saves", "Wii", NULL};
 static int section;
 static wii_info info;
 static char record_err[96];  // why rewii/wii.json couldn't be written, or ""
@@ -269,10 +271,20 @@ static void scan(void) {
     if (scroll > ntrows) scroll = 0;
 }
 
-// Everything again, after a change: the channels, the Wii's details, and the record of
-// them on the drive.
+static save_item saves[MAX_SAVES];
+static int nsaves, sscroll;
+
+static int by_save_name(const void *a, const void *b) {
+    return strcasecmp(((const save_item *)a)->name, ((const save_item *)b)->name);
+}
+
+// Everything again, after a change: the channels, the saves, the Wii's details, and the
+// record of them on the drive.
 static void refresh(void) {
     scan();
+    nsaves = saves_list(drive_root, saves, MAX_SAVES);
+    qsort(saves, nsaves, sizeof(save_item), by_save_name);
+    if (sscroll > nsaves) sscroll = 0;
     wii_info_read(&info);
     record_err[0] = 0;
     wii_record_write(drive_root, &info, wii, nwii, record_err, sizeof(record_err));
@@ -289,36 +301,49 @@ static int will(const item *it) {
     if ((it->action == A_INSTALL || it->action == A_UPDATE) && !can_install) return A_NONE;
     return it->action == A_REFUSED ? A_NONE : it->action;
 }
+static int will_back_up(const save_item *s) { return s->on_wii && !s->same; }
 
-static void plan(int *n_install, int *n_update, int *n_remove) {
-    *n_install = *n_update = *n_remove = 0;
+// how many of each: install, update, remove, back up
+enum { P_INSTALL, P_UPDATE, P_REMOVE, P_BACKUP, P_COUNT };
+static void plan(int p[P_COUNT]) {
+    memset(p, 0, sizeof(int) * P_COUNT);
     for (int i = 0; i < nitems; i++) {
         int a = will(&items[i]);
-        *n_install += a == A_INSTALL, *n_update += a == A_UPDATE, *n_remove += a == A_REMOVE;
+        p[P_INSTALL] += a == A_INSTALL, p[P_UPDATE] += a == A_UPDATE, p[P_REMOVE] += a == A_REMOVE;
     }
+    for (int i = 0; i < nsaves; i++) p[P_BACKUP] += will_back_up(&saves[i]);
 }
+static int plan_total(const int p[P_COUNT]) { return p[0] + p[1] + p[2] + p[3]; }
 
-// "install 2 channels, update 1 and remove 1" (verbs: install/update/remove, or their past)
-static void plan_words(char *out, size_t n, int ni, int nu, int nr, const char *verbs[3]) {
-    int counts[3] = {ni, nu, nr}, k = 0, total = (ni > 0) + (nu > 0) + (nr > 0);
+// "install 2 channels, update 1 and back up 3 saves" (verbs: what Sync will do, or did)
+static void plan_words(char *out, size_t n, const int p[P_COUNT], const char *verbs[P_COUNT]) {
+    int k = 0, total = 0, channel_noun = 0;
+    for (int i = 0; i < P_COUNT; i++) total += p[i] > 0;
     out[0] = 0;
-    for (int i = 0; i < 3; i++) {
-        if (!counts[i]) continue;
+    for (int i = 0; i < P_COUNT; i++) {
+        if (!p[i]) continue;
+        const char *noun = "";
+        if (i == P_BACKUP) noun = p[i] == 1 ? " save" : " saves";
+        else if (!channel_noun++) noun = p[i] == 1 ? " channel" : " channels";
         snprintf(out + strlen(out), n - strlen(out), "%s%s %d%s", k == 0 ? "" : k == total - 1 ? " and " : ", ",
-                 verbs[i], counts[i], k ? "" : counts[i] == 1 ? " channel" : " channels");
+                 k == 0 ? verbs[i] : verbs[i + P_COUNT], p[i], noun);
         k++;
     }
 }
-static const char *WILL[3] = {"install", "update", "remove"};
-static const char *DID[3] = {"Installed", "updated", "removed"};
+// the first verb of a sentence, then the same verbs after it
+static const char *WILL[2 * P_COUNT] = {"install", "update", "remove", "back up", "install", "update", "remove", "back up"};
+static const char *DID[2 * P_COUNT] = {"Installed", "Updated", "Removed", "Backed up",
+                                       "installed", "updated", "removed", "backed up"};
 
-// ------------------------------------------------------------------ the Channels page
+// ------------------------------------------------------------------ the Channels and Saves pages
 enum { B_SYNC, B_OK = 100, B_CANCEL, B_CONFIRM };
 
 static int x0(void) { return SIDE_W + 22; }
 static int x1(void) { return gfx_w - 22; }
 static int table_y(void) { return BAR_H + 108; }
 static int visible_rows(void) { return (gfx_h - FOOT_H - 34 - (table_y() + ROW_H)) / ROW_H; }
+static int page_rows(void) { return section == S_SAVES ? nsaves : ntrows; }
+static int *page_scroll(void) { return section == S_SAVES ? &sscroll : &scroll; }
 
 static const char *HINTS[] = {"A", "Select", "HOME", "Leave", NULL};
 
@@ -326,6 +351,22 @@ static const char *HINTS[] = {"A", "Select", "HOME", "Leave", NULL};
 static int c_size(void) { return x1() - 12; }
 static int c_status(void) { return c_size() - 78 - 142; }
 static int c_id(void) { return c_status() - 66; }
+
+static void draw_cells(int r, int y, int f, const char *name, u64 tid, const char *st, u32 sc, u32 blocks) {
+    int xa = x0(), w = x1() - xa;
+    gfx_rect(xa, y, w, ROW_H, f ? C_BLUE : (r % 2 ? C_ROW_A : C_ROW_B));
+    u32 text = f ? C_ON_BLUE : C_TEXT;
+    gfx_text_fit(&font_small, xa + 24, y + 17, name, c_id() - xa - 36, text);
+    char code[5];
+    title_code(tid, code);
+    if (tid) gfx_text(&font_small, c_id(), y + 17, code, text);
+    gfx_text(&font_small, c_status(), y + 17, st, f ? C_ON_BLUE : sc);
+    if (blocks) {
+        char size[24];
+        snprintf(size, sizeof(size), blocks == 1 ? "1 block" : "%u blocks", (unsigned)blocks);
+        gfx_text(&font_small, c_size() - gfx_text_width(&font_small, size), y + 17, size, text);
+    }
+}
 
 static void draw_row(int r, int y) {
     const trow *t = &trows[r];
@@ -342,12 +383,6 @@ static void draw_row(int r, int y) {
         return;
     }
     const item *it = &items[t->item];
-    gfx_rect(xa, y, w, ROW_H, f ? C_BLUE : (r % 2 ? C_ROW_A : C_ROW_B));
-    u32 text = f ? C_ON_BLUE : C_TEXT;
-    gfx_text_fit(&font_small, xa + 24, y + 17, it->name, c_id() - xa - 36, text);
-    char code[5];
-    title_code(it->tid, code);
-    if (it->tid) gfx_text(&font_small, c_id(), y + 17, code, text);
     const char *st;
     u32 sc;
     switch (it->action) {
@@ -357,12 +392,61 @@ static void draw_row(int r, int y) {
         case A_REFUSED: st = "Can't install", sc = C_DIM; break;
         default: st = "Installed", sc = C_GREEN; break;
     }
-    gfx_text(&font_small, c_status(), y + 17, st, f ? C_ON_BLUE : sc);
-    if (it->blocks) {
-        char size[24];
-        snprintf(size, sizeof(size), it->blocks == 1 ? "1 block" : "%u blocks", (unsigned)it->blocks);
-        gfx_text(&font_small, c_size() - gfx_text_width(&font_small, size), y + 17, size, text);
+    draw_cells(r, y, f, it->name, it->tid, st, sc, it->blocks);
+}
+
+static void draw_save_row(int r, int y) {
+    const save_item *s = &saves[r];
+    int f = ui_focused(W_ROW, r);
+    ui_add(W_ROW, r, x0(), y, x1() - x0(), ROW_H);
+    const char *st = s->same ? "Backed up" : !s->on_wii ? "Only on the drive" : s->on_drive ? "Changed" : "Not backed up";
+    u32 sc = s->same ? C_GREEN : !s->on_wii ? C_MUTED : C_ORANGE;
+    char code[5];
+    title_code(s->tid, code);
+    draw_cells(r, y, f, s->name[0] ? s->name : code, s->tid, st, sc, (s->bytes + 128 * 1024 - 1) / (128 * 1024));
+}
+
+// The page title, what Sync will do, and the Sync button: the same on Channels and Saves
+static void draw_plan(const char *title) {
+    int xa = x0(), w = x1() - xa, p[P_COUNT];
+    plan(p);
+    int waiting = 0;  // installs that need cIOS
+    for (int i = 0; i < nitems; i++) waiting += items[i].action == A_INSTALL || items[i].action == A_UPDATE;
+    gfx_text(&font_bold, xa, BAR_H + 30, title, C_ORANGE);
+    char line[220], words[120];
+    plan_words(words, sizeof(words), p, WILL);
+    int blocked = waiting && !can_install && section == S_CHANNELS;
+    if (blocked && plan_total(p))
+        snprintf(line, sizeof(line), "Sync will %s. Installing needs d2x cIOS (wii.hacks.guide shows how).", words);
+    else if (blocked)
+        snprintf(line, sizeof(line), "Installing needs d2x cIOS. wii.hacks.guide shows how to add it.");
+    else if (plan_total(p))
+        snprintf(line, sizeof(line), "Sync will %s.", words);
+    else if (section == S_SAVES)
+        snprintf(line, sizeof(line), "Saves are backed up to the drive. Select one to put its backup back on the Wii.");
+    else
+        snprintf(line, sizeof(line), nitems || nsaves ? "The Wii and the drive match." : "");
+    gfx_text_fit(&font_small, xa, BAR_H + 52, line, w, blocked ? C_ORANGE : C_MUTED);
+    ui_button(B_SYNC, xa, BAR_H + 66, "Sync", plan_total(p) > 0);
+}
+
+static void draw_table(int rows, int sc, void (*row)(int, int), const char *empty, const char *status) {
+    int xa = x0(), xb = x1(), w = xb - xa;
+    int ty = table_y(), bottom = ty + ROW_H + visible_rows() * ROW_H;
+    gfx_rect(xa, ty, w, ROW_H, C_HEAD);
+    gfx_text(&font_small_bold, xa + 24, ty + 17, "Title", C_TEXT);
+    gfx_text(&font_small_bold, c_id(), ty + 17, "ID", C_TEXT);
+    gfx_text(&font_small_bold, c_status(), ty + 17, "Status", C_TEXT);
+    gfx_text(&font_small_bold, c_size() - gfx_text_width(&font_small_bold, "Size"), ty + 17, "Size", C_TEXT);
+    gfx_rect(xa, ty + ROW_H, w, bottom - ty - ROW_H, C_ROW_A);
+    for (int i = 0; i < visible_rows() && sc + i < rows; i++) row(sc + i, ty + ROW_H + i * ROW_H);
+    if (rows == 0) gfx_text_wrap(&font_small, xa + w / 2, ty + 70, empty, w - 40, 20, C_MUTED, 1);
+    if (rows > visible_rows()) {  // scrollbar
+        int track = bottom - ty - ROW_H, th = track * visible_rows() / rows;
+        int tpos = ty + ROW_H + (track - th) * sc / (rows - visible_rows());
+        gfx_rect(xb - 3, tpos, 3, th, C_MUTED);
     }
+    gfx_text(&font_small, xa, gfx_h - FOOT_H - 12, status, C_TEXT);
 }
 
 static void draw_wii_page(void);
@@ -374,55 +458,26 @@ static void draw_page(void) {
         draw_wii_page();
         return;
     }
-    int xa = x0(), xb = x1(), w = xb - xa;
-    int ni, nu, nr;
-    plan(&ni, &nu, &nr);
-    int waiting = 0;  // installs that need cIOS
-    for (int i = 0; i < nitems; i++) waiting += items[i].action == A_INSTALL || items[i].action == A_UPDATE;
-
-    gfx_text(&font_bold, xa, BAR_H + 30, "Channels", C_ORANGE);
-    char line[200], words[96];
-    plan_words(words, sizeof(words), ni, nu, nr, WILL);
-    if (waiting && !can_install && nr)
-        snprintf(line, sizeof(line), "Sync will %s. Installing needs d2x cIOS (wii.hacks.guide shows how).", words);
-    else if (waiting && !can_install)
-        snprintf(line, sizeof(line), "Installing needs d2x cIOS. wii.hacks.guide shows how to add it.");
-    else if (ni + nu + nr)
-        snprintf(line, sizeof(line), "Sync will %s to match the drive.", words);
-    else
-        snprintf(line, sizeof(line), nitems ? "The Wii matches the drive." : "");
-    gfx_text_fit(&font_small, xa, BAR_H + 52, line, w, waiting && !can_install ? C_ORANGE : C_MUTED);
-    ui_button(B_SYNC, xa, BAR_H + 66, "Sync", ni + nu + nr > 0);
-
-    // table: header, rows, and the rest of its background
-    int ty = table_y(), bottom = ty + ROW_H + visible_rows() * ROW_H;
-    gfx_rect(xa, ty, w, ROW_H, C_HEAD);
-    gfx_text(&font_small_bold, xa + 24, ty + 17, "Title", C_TEXT);
-    gfx_text(&font_small_bold, c_id(), ty + 17, "ID", C_TEXT);
-    gfx_text(&font_small_bold, c_status(), ty + 17, "Status", C_TEXT);
-    gfx_text(&font_small_bold, c_size() - gfx_text_width(&font_small_bold, "Size"), ty + 17, "Size", C_TEXT);
-    gfx_rect(xa, ty + ROW_H, w, bottom - ty - ROW_H, C_ROW_A);
-    for (int i = 0; i < visible_rows() && scroll + i < ntrows; i++) draw_row(scroll + i, ty + ROW_H + i * ROW_H);
-    if (ntrows == 0) {
-        const char *empty = have_wad_dir ? "No channels on the drive yet. Make them in ReWii on your computer."
-                                         : "There's no wad folder on the drive. Make channels in ReWii first.";
-        gfx_text_wrap(&font_small, xa + w / 2, ty + 70, empty, w - 40, 20, C_MUTED, 1);
-    }
-    if (ntrows > visible_rows()) {  // scrollbar
-        int track = bottom - ty - ROW_H, th = track * visible_rows() / ntrows;
-        int tpos = ty + ROW_H + (track - th) * scroll / (ntrows - visible_rows());
-        gfx_rect(xb - 3, tpos, 3, th, C_MUTED);
-    }
-
-    // status line
     char status[128];
+    if (section == S_SAVES) {
+        draw_plan("Saves");
+        int backed = 0;
+        for (int i = 0; i < nsaves; i++) backed += saves[i].same;
+        snprintf(status, sizeof(status), "%d save%s · %d up to date on the drive", nsaves, nsaves == 1 ? "" : "s", backed);
+        draw_table(nsaves, sscroll, draw_save_row, "No saves on the Wii or the drive yet.", status);
+        return;
+    }
+    draw_plan("Channels");
     int o = snprintf(status, sizeof(status), nitems == 1 ? "1 channel" : "%d channels", nitems);
     if (info.free_blocks >= 0) {
         char free[16];
         thousands(free, sizeof(free), info.free_blocks);
         snprintf(status + o, sizeof(status) - o, " · %s blocks free on the Wii", free);
     }
-    gfx_text(&font_small, xa, gfx_h - FOOT_H - 12, status, C_TEXT);
+    draw_table(ntrows, scroll, draw_row,
+               have_wad_dir ? "No channels on the drive yet. Make them in ReWii on your computer."
+                            : "There's no wad folder on the drive. Make channels in ReWii first.",
+               status);
 }
 
 // ------------------------------------------------------------------ the Wii page
@@ -535,16 +590,13 @@ static void progress(u64 done, u64 total) {
 }
 
 // What happened ("Removed 1 channel."), then what failed and why
-static void report(int ni, int nu, int nr, int failed, char fails[][160], int nf) {
-    const char *title = !failed ? "Done" : failed == 1 ? "1 channel didn't sync" : "Some channels didn't sync";
+static void report(const int done[P_COUNT], int failed, char fails[][160], int nf) {
+    const char *title = !failed ? "Done" : failed == 1 ? "1 thing didn't sync" : "Some things didn't sync";
     char body[800] = "";
     int o = 0;
-    if (ni + nu + nr) {
-        char words[96];
-        // "Installed" leads only when installing happened; otherwise the first verb is capitalised here
-        static const char *DID_FIRST[3] = {"Installed", "Updated", "Removed"};
-        const char *verbs[3] = {DID[0], ni ? DID[1] : DID_FIRST[1], ni || nu ? DID[2] : DID_FIRST[2]};
-        plan_words(words, sizeof(words), ni, nu, nr, verbs);
+    if (plan_total(done)) {
+        char words[120];
+        plan_words(words, sizeof(words), done, DID);
         o += snprintf(body, sizeof(body), "%s.", words);
     }
     for (int i = 0; i < nf && i < 4; i++) o += snprintf(body + o, sizeof(body) - o, "%s%s", o ? "  " : "", fails[i]);
@@ -553,10 +605,11 @@ static void report(int ni, int nu, int nr, int failed, char fails[][160], int nf
     ask(title, body, NULL, ids, labels, 1, B_OK);
 }
 
-// Removes first (that frees space), then installs and updates, saying what it does.
+// Removes first (that frees space), then installs and updates, then backs up saves,
+// saying what it does.
 static void do_sync(void) {
-    int ni, nu, nr, need = 0;
-    plan(&ni, &nu, &nr);
+    int p[P_COUNT], need = 0;
+    plan(p);
     for (int i = 0; i < nitems; i++) {
         const item *it = &items[i];
         int a = will(it);
@@ -573,9 +626,9 @@ static void do_sync(void) {
         static const char *labels[] = {"Cancel", "Sync anyway"};
         if (ask("Not enough space", body, NULL, ids, labels, 2, B_CANCEL) != B_CONFIRM) return;
     }
-    int done[4] = {0}, failed = 0;
+    int done[P_COUNT] = {0}, failed = 0;
     static char fails[8][160];
-    busy_title = "Syncing", busy_n = ni + nu + nr, busy_k = 0;
+    busy_title = "Syncing", busy_n = plan_total(p), busy_k = 0;
     for (int pass = 0; pass < 2; pass++)
         for (int i = 0; i < nitems; i++) {
             item *it = &items[i];
@@ -589,10 +642,57 @@ static void do_sync(void) {
             char err[96];
             int r = a == A_REMOVE ? title_remove(it->tid, err, sizeof(err))
                                   : wad_install(&wads[it->wad], progress, err, sizeof(err));
-            if (r == 0) done[a]++;
+            int k = a == A_REMOVE ? P_REMOVE : a == A_UPDATE ? P_UPDATE : P_INSTALL;
+            if (r == 0) done[k]++;
             else if (failed++ < 8) snprintf(fails[failed - 1], sizeof(fails[0]), "%s: %s.", it->name, err);
         }
-    report(done[A_INSTALL], done[A_UPDATE], done[A_REMOVE], failed, fails, failed);
+    for (int i = 0; i < nsaves; i++) {
+        save_item *s = &saves[i];
+        if (!will_back_up(s)) continue;
+        busy_k++;
+        snprintf(busy_name, sizeof(busy_name), "Backing up %s", s->name);
+        busy_pct = -1;
+        progress(0, 1);
+        char err[96];
+        if (save_backup(drive_root, s->tid, err, sizeof(err)) == 0) done[P_BACKUP]++;
+        else if (failed++ < 8) snprintf(fails[failed - 1], sizeof(fails[0]), "%s: %s.", s->name, err);
+    }
+    report(done, failed, fails, failed);
+    refresh();
+}
+
+// Puts a save's backup back on the Wii, after asking
+static void do_restore(save_item *s) {
+    static const int ok_id[] = {B_OK};
+    static const char *ok_label[] = {"OK"};
+    if (!s->on_drive) {
+        ask("No backup yet", "Press Sync to back this save up to the drive.", NULL, ok_id, ok_label, 1, B_OK);
+        return;
+    }
+    if (s->same) {
+        ask("Already the same", "The save on the Wii is the same as the backup.", NULL, ok_id, ok_label, 1, B_OK);
+        return;
+    }
+    char title[96];
+    snprintf(title, sizeof(title), "Put back %s?", s->name);
+    static const int ids[] = {B_CANCEL, B_CONFIRM};
+    static const char *labels[] = {"Cancel", "Put back"};
+    const char *body = s->on_wii ? "The backup on the drive replaces the save on the Wii. Sync keeps the replaced save "
+                                   "in rewii/replaced-saves on the drive."
+                                 : "The backup on the drive goes onto the Wii.";
+    if (ask(title, body, NULL, ids, labels, 2, B_CANCEL) != B_CONFIRM) return;
+    busy_title = "Putting back", busy_n = 1, busy_k = 1;
+    snprintf(busy_name, sizeof(busy_name), "%s", s->name);
+    busy_pct = -1;
+    progress(0, 1);
+    char err[160];
+    if (save_restore(drive_root, s->tid, err, sizeof(err)) == 0)
+        ask("Done", "The save is back on the Wii.", NULL, ok_id, ok_label, 1, B_OK);
+    else {
+        char body2[200];
+        snprintf(body2, sizeof(body2), "It wasn't put back: %s.", err);
+        ask("Couldn't put it back", body2, NULL, ok_id, ok_label, 1, B_OK);
+    }
     refresh();
 }
 
@@ -657,27 +757,29 @@ int main(int argc, char **argv) {
         draw_page();
         if (first) gfx_present_fade(8);
         else gfx_present();
-        int fk = ui_focus_kind(), fi = ui_focus_id();
+        int fk = ui_focus_kind(), fi = ui_focus_id(), *sc = page_scroll();
         ui_ev ev = ui_wait();
         // up from the first row shown scrolls, rather than jumping to the button
-        if (ev == EV_REDRAW && fk == W_ROW && fi == scroll && scroll > 0 && ui_focus_kind() == W_BUTTON)
+        if (ev == EV_REDRAW && fk == W_ROW && fi == *sc && *sc > 0 && ui_focus_kind() == W_BUTTON)
             ev = EV_EDGE_UP, ui_focus(W_ROW, fi);
         switch (ev) {
             case EV_EDGE_UP:
-                if (ui_focus_kind() == W_ROW && scroll > 0) scroll--, ui_focus(W_ROW, ui_focus_id() - 1);
+                if (ui_focus_kind() == W_ROW && *sc > 0) --*sc, ui_focus(W_ROW, ui_focus_id() - 1);
                 break;
             case EV_EDGE_DOWN:
-                if (ui_focus_kind() == W_ROW && ui_focus_id() + 1 < ntrows)
-                    scroll++, ui_focus(W_ROW, ui_focus_id() + 1);
+                if (ui_focus_kind() == W_ROW && ui_focus_id() + 1 < page_rows())
+                    ++*sc, ui_focus(W_ROW, ui_focus_id() + 1);
                 break;
             case EV_HOME: fatUnmount(drive_root); return 0;
             case EV_ACTIVATE:
                 if (ui_focus_kind() == W_SECTION) {
                     section = ui_focus_id();
                 } else if (ui_focus_kind() == W_BUTTON && ui_focus_id() == B_SYNC) {
-                    int ni, nu, nr;
-                    plan(&ni, &nu, &nr);
-                    if (ni + nu + nr) do_sync();
+                    int p[P_COUNT];
+                    plan(p);
+                    if (plan_total(p)) do_sync();
+                } else if (ui_focus_kind() == W_ROW && section == S_SAVES && ui_focus_id() < nsaves) {
+                    do_restore(&saves[ui_focus_id()]);
                 }
                 break;
             default: break;

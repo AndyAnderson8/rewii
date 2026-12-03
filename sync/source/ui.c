@@ -95,15 +95,12 @@ ui_ev ui_wait(void) {
             if (npx < 0 && ir.valid) npx = ir.x, npy = ir.y;
         }
         px = npx, py = npy;
-        // A first, so a press isn't lost while the pointer is still moving: with the pointer
-        // on the screen, A acts on what it points at (or nothing), else on the focus
+        // A first, so a press isn't lost while the pointer is still moving: A acts on what
+        // the pointer points at, else on the focus (D-pad users point anywhere)
         if ((w & WPAD_BUTTON_A) || (p & PAD_BUTTON_A)) {
-            if (px < 0) return EV_ACTIVATE;
-            int i = hit(px, py);
-            if (i >= 0) {
-                fkind = ws[i].kind, fid = ws[i].id;
-                return EV_ACTIVATE;
-            }
+            int i = px >= 0 ? hit(px, py) : -1;
+            if (i >= 0) fkind = ws[i].kind, fid = ws[i].id;
+            return EV_ACTIVATE;
         }
         // the pointer moves the focus to what it is over, when it moves: resting on a
         // widget, it mustn't undo the D-pad
