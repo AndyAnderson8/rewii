@@ -223,6 +223,25 @@ def test_rows_pair_games_with_their_channels_and_list_other_wads():
     assert extra[0].wad_game_id == "RZZE01" and extra[1].wad_game_id is None
 
 
+def test_rows_say_which_channels_sync_saw_on_the_wii():
+    from rewii.core.wiirecord import WiiRecord
+
+    games = [_game("RAAE01", "/d/a.wbfs"), _game("RBBE01", "/d/b.wbfs"), _game("RCCE01", "/d/c.wbfs")]
+    wads = [_wad("/d/wad/A.wad", "RAAE01", "UAAE"), _wad("/d/wad/Zelda VC.wad", None, "NACE")]
+    wii = WiiRecord("", "USA", "4.3U", True, 100, {"UAAE": 1, "NACE": 1, "UBBE": 2})
+    rows = build_rows(games, wads, known={"RBBE01": "UBBE", "RCCE01": "UCCE"}, wii=wii)
+    by = {r.game.game_id: r for r in rows if r.game}
+    assert by["RAAE01"].channel == "on the Wii" and by["RAAE01"].wads_on_wii == 1  # its WAD can go
+    assert by["RBBE01"].channel == "on the Wii"  # made earlier, and Sync saw it installed
+    assert by["RCCE01"].channel == "made earlier"  # not on the Wii, as far as Sync knows
+    vc = next(r for r in rows if r.wad is not None)
+    assert vc.channel == "on the Wii"
+    # an older copy on the Wii: the WAD is still waiting
+    wii_old = WiiRecord("", "USA", "4.3U", True, 100, {"UAAE": 0})
+    rows = build_rows(games, wads, wii=wii_old)
+    assert next(r for r in rows if r.game and r.game.game_id == "RAAE01").channel == "ready"
+
+
 async def test_delete_failure_is_reported_not_fatal(tmp_path, monkeypatch):
     drive_game(tmp_path, "RAAE01", "Alpha")
 

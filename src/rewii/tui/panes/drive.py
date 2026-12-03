@@ -16,6 +16,7 @@ from textual.widgets import Button, Label, ListItem, ListView, Static
 from ...core import drives as DR
 from ...core import formatting as FM
 from ...core import health as H
+from ...core import wiirecord as WR
 from ...core.findings import Fix, Severity
 from ...core.layout import DriveLayout
 from ..base import FAILED, SEVERITY_STYLE, SEVERITY_WORD, Pane, action, severity_icon
@@ -185,8 +186,11 @@ class DrivePane(Pane):
             t.move_cursor(row=ids.index(want))
         lay = self.layout_
         # a Text, not markup: a Windows root ("E:\\") would escape a closing tag
+        record = WR.read(lay) if lay else None
+        when = f" ({record.written})" if record and record.written else ""
+        wii_line = f"\nThe Wii, as ReWii Sync last saw it{when}: {record.summary()}" if record else ""
         self.query_one("#current", Label).update(
-            Text.assemble("Drive in use: ", (str(lay.root), "bold"))
+            Text.assemble("Drive in use: ", (str(lay.root), "bold"), wii_line)
             if lay
             else "No drive in use yet. Highlight the Wii's USB drive above and press Use drive."
             if rows

@@ -5,6 +5,15 @@ while the version is 0.x, releases are marked as pre-releases.
 
 ## [Unreleased]
 
+### Added
+- ReWii Sync (in `sync/`), a Wii app that makes the Wii's channels match the drive with
+  one button: it installs and updates the drive's channel WADs and removes channels ReWii
+  made for games deleted from the drive. It also saves the Wii's details to
+  `rewii/wii.json`. Not released yet: it still has to be tested on a real Wii.
+- When Sync has run, Games marks channels it saw on the Wii as "on the Wii" and counts
+  the WADs that are safe to delete, and Drive shows the Wii's menu version, cIOS and
+  free space.
+
 ### Fixed
 - Wii channels with the "Cover art and title" loading screen showed black and white
   stripes on a real Wii. The loader inside a channel can't read palette PNGs, which is
