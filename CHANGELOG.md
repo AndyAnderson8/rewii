@@ -5,6 +5,10 @@ while the version is 0.x, releases are marked as pre-releases.
 
 ## [Unreleased]
 
+### Changed
+- When the drive check finds nothing, "Everything looks good" shows in the box where
+  problems are listed, not on its own above it.
+
 ## [0.2.0] - 2026-12-02
 
 ReWii is now a tool for the Wii's USB drive only, and nearly every screen was reworked

@@ -1867,3 +1867,20 @@ def test_damage_verdicts_from_an_older_check_are_forgotten(tmp_path):
         del rec["v"]  # as written before the check had a version
     path.write_text(json.dumps(data), "utf-8")
     assert G.damaged_games(lay, games) == {}
+
+
+async def test_a_clean_drive_check_says_so_in_the_findings_box(tmp_path):
+    from textual.widgets import ListView
+
+    app = make_app(tmp_path)
+    async with app.run_test(size=SIZE) as pilot:
+        app.action_section("drive")
+        pane = app.pane("drive")
+        await settle(pilot)
+        pane._fill_findings([])
+        await settle(pilot)
+        lv = pane.query_one("#findings", ListView)
+        assert [c.id for c in lv.children] == ["all-ok"]
+        assert "Everything looks good" in str(lv.query_one("#all-ok .text", Static).render())
+        head = str(pane.query_one("#checked", Label).render())
+        assert head.startswith("Drive check for") and "good" not in head and not head.rstrip().endswith(":")
