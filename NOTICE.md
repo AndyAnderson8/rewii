@@ -4,14 +4,14 @@
 
 ReWii ships these files unmodified in `src/rewii/assets/forwarder/` (modified copies are generated
 at run time when a channel is built). The SHA-256 of each file as shipped is given so the exact
-binary can be identified. The two loader DOLs are byte for byte the ones in CRAP v3.0b and v3.2b by
-WiiCrazy (the tool later renamed WiiGSC), and the NAND loader is the program inside CRAP's
-`NandLoaders/marcan-base.wxd`.
+binary can be identified. The two loader DOLs are oggzee's own v55 release builds (`cfg55.dol` and
+`cfg55-222.dol` from the project's Google Code downloads), unchanged. The NAND loader is the
+program inside `NandLoaders/marcan-base.wxd` of CRAP by WiiCrazy (the tool later renamed WiiGSC).
 
 | File | What | License | SHA-256 |
 |---|---|---|---|
-| `ConfUsbLoader.dol` | Configurable USB Loader (cfg-loader) by oggzee and contributors, version **55b2** (beta 2 of v55, 7 March 2010), standard build | GPLv2 | `6f97f62a693ad3ce8fbf959e84f27232fe8bd0c9e6a559599c086fa3591a20c9` |
-| `ConfUsbLoaderFat.dol` | The same loader and version, `-222` build (`BUILD_222=1`, default partition FAT1) | GPLv2 | `21d6d3ab198205effd2ea4567c60dbfe35a8c3dceeaf67352ed24b8d8d6699b7` |
+| `ConfUsbLoader.dol` | Configurable USB Loader (cfg-loader) by oggzee and contributors, version **55** (9 March 2010), standard build (`cfg55.dol`) | GPLv2 | `14689f65d52cf9e2b8df731b66a5ab642dca1f439a22aefd5545b84fdd708831` |
+| `ConfUsbLoaderFat.dol` | The same loader and version, `-222` build (`cfg55-222.dol`, `BUILD_222=1`, default partition FAT1) | GPLv2 | `e4202d2b0f79f938e28b9dcddef1b7e26b2f07a22cfd88f0ed1bad85d3fe9835` |
 | `nand_loader.app` | NAND loader that boots the channel's DOL, the one CRAP calls `marcan-base` (by marcan, built with libogc 1.5.0 in April 2008) | **unknown**, see below | `b2034ac3b46bc10d8de702830d7c3f79ffd0d6cfd78f4548a73ca20e65ae1fd8` |
 | `gc_banner_template.bnr` | GameCube channel banner template, `data/binary/custom_banner.bnr` from USB Loader GX by Dimok and contributors (unchanged there since commit `070b775`, May 2012) | GPLv3 | `40ff3bb76cca1d7c0e9c9c9cc13250f9dca1c62263b18be57bbd800a71b8b31c` |
 | `ticket_template.tik`, `tmd_template.tmd` | Fakesigned ticket and TMD templates in the layout of CRAP's base WADs (data structures, no program code) | no license stated | `e4e9285cd760b411472491f9d2ae67f9bb661dca29da2532d58b2910d6d27f90`, `237121d170b07a323bf744ef53879263865da87685a418788ff06e8cd4c4aa36` |
@@ -25,8 +25,8 @@ Every ReWii release on GitHub has these archives attached next to the apps, fetc
   its Makefile, libraries and the GPLv2 text). Upstream copy:
   https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/cfg-loader/cfg55-src.zip
   (SHA-1 `53a23f3603ebbdb7f4e95fbce6d5944108589a70`, as recorded by the Google Code Archive).
-- `cfg-loader-dip-plugin-v55b2-src.zip`: oggzee's source for the DIP plugin built into 55b2
-  (`dip-plugin-cfg55b2.zip`, same place).
+- `cfg-loader-dip-plugin-v55b2-src.zip`: oggzee's source for the DIP plugin built into these
+  loaders (`dip-plugin-cfg55b2.zip`, same place). v55 carries the plugin from 55b2 unchanged.
 
 The same source is in the project's history at https://github.com/jayfen7/cfg-loader (an export of
 the Google Code repository). Its commit `b2693cf` ("v55 src") has the same source as
@@ -37,31 +37,27 @@ https://github.com/wiidev/usbloadergx.
 
 ### How the versions were identified
 
-- The version string inside the files is `55b2` and `55b2-222`, and their DIP plugin carries the
-  build stamp `Mar  7 2010 11:54:26`. oggzee published 55b2 on 7 March 2010 (commits `44f651e` and
-  `af8b427` in the repository above); 55b3 followed the same evening and v55 two days later.
-- Compared with oggzee's own `cfg55b3.dol` (from the Wayback Machine) and `cfg55.dol` (from the
-  Google Code Archive), the data sections are the same apart from the version string and addresses
-  that moved, and the code section is 32 bytes shorter. Every embedded data file of the v55 source
-  (fonts, images, DIP plugins, the EHC module) is present byte for byte. Nothing suggests CRAP
-  changed the files after oggzee built them.
+ReWii first shipped the loaders that came with CRAP v3.0b and v3.2b. Their version strings are
+`55b2` and `55b2-222` (beta 2 of v55, 7 March 2010; build stamp `Mar  7 2010 11:54:26`), and
+oggzee published source only for releases, so no source existed for exactly those files. ReWii now
+ships oggzee's v55 release builds instead, whose source is `cfg55-src.zip` exactly. By oggzee's
+changelog, v55 differs from 55b2 only by 55b3's fix for an occasional hang when starting games from
+FAT/NTFS with cIOS 249 rev19. The embedded data files (fonts, images, the DIP plugin, the EHC
+module) are the same in both.
 
 ### What is not verified, stated plainly
 
-- **No source archive exists for exactly 55b2.** oggzee committed source only for releases, so
-  the published source closest to these binaries is v55. By oggzee's changelog, the only change
-  between 55b2 and v55 is 55b3's fix for an occasional hang when starting games from FAT/NTFS with
-  cIOS 249 rev19, plus the version number. Nobody has rebuilt either version to compare byte for byte (it needs the 2010
-  devkitPPC and libogc 1.7.1). Replacing the two DOLs with oggzee's v55 release builds
-  (`cfg55.dol`, `cfg55-222.dol`, same archive) would make `cfg-loader-v55-src.zip` their exact
-  source; that hasn't been done yet because it would need testing on a Wii.
+- **The v55 loaders haven't been tested on a Wii as ReWii channels yet**, though they are the
+  same loader one release later than the ones CRAP channels used.
+- Nobody has rebuilt cfg-loader from `cfg55-src.zip` to compare byte for byte (it needs the 2010
+  devkitPPC and libogc 1.7.1). The binaries are the ones oggzee published with that source.
 - **`nand_loader.app` has no known source or license.** It is byte for byte the file CRAP calls
   `marcan-base` and ModMii calls `marcan.app`, and CRAP thanks "Comex, Marcan (for their nand
   loaders)". No source for it has been found (it is not in the Homebrew Channel's published
   source), so it is not known to be GPL, and no corresponding source can be offered. Open NAND
   loaders with published GPLv2 source exist (for example
   https://github.com/OpenShopChannel/nandloader and https://github.com/FIX94/tiny-vwii-nand-loader)
-  and could replace it.
+  and could replace it once one is tested on a Wii.
 - **The ticket and TMD templates** carry no license statement of their own.
 - CRAP and WiiGSC bundled these loaders without their source or license texts, and no source for
   CRAP or WiiGSC themselves has been found. ReWii uses none of CRAP's own code.
