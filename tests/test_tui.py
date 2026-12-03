@@ -1721,3 +1721,43 @@ async def test_drive_sections_are_read_in_the_background_and_shown_at_once(tmp_p
         app.action_section("games")
         await settle(pilot)
         assert reads == [1, 1]
+
+
+async def test_a_wii_mini_only_offers_the_regions_it_was_sold_in(tmp_path):
+    from textual.widgets import RadioButton
+    from rewii.tui.panes._welcome import Welcome
+
+    app = make_app(tmp_path, first_run_done=False)
+    async with app.run_test(size=SIZE) as pilot:
+        dlg = await dialog(pilot, Welcome)
+        dlg.query_one("#rg-2", RadioButton).value = True  # Japan
+        await settle(pilot)
+        dlg.query_one("#ct-mini", RadioButton).value = True
+        await settle(pilot)
+        shown = [dlg.query_one(f"#rg-{n}", RadioButton).display for n in range(4)]
+        assert shown == [True, True, False, False] and dlg.wii_region == ""  # Japan was dropped
+        assert dlg.query_one("#ok", Button).disabled
+        dlg.dismiss(None)
+        await closed(pilot)
+        app.action_section("settings")
+        pane = app.pane("settings")
+        await settle(pilot)
+        pane.query_one("#ctype", Select).value = "mini"
+        await settle(pilot)
+        assert [v for _label, v in pane.query_one("#region", Select)._options if v != Select.NULL] == ["NTSC-U", "PAL"]
+
+
+async def test_the_drive_is_not_watched_while_rewii_is_in_the_background(tmp_path, monkeypatch):
+    from textual import events
+
+    looks = []
+    monkeypatch.setattr(ReWiiApp, "_poll_drive_thread", lambda self, root: looks.append(root))
+    app = make_app(tmp_path)
+    async with app.run_test(size=SIZE) as pilot:
+        app.post_message(events.AppBlur())
+        await settle(pilot)
+        app._poll_drive()
+        assert looks == []  # in the background: no looking
+        app.post_message(events.AppFocus())
+        await settle(pilot)
+        assert looks == [tmp_path / "drive"]  # back in front: one look straight away

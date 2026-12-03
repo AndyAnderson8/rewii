@@ -85,10 +85,15 @@ to be simpler. Everything below is compared with 0.1.0.
   games, WiiWare, Virtual Console and other channels waiting in wad/) instead of a Type
   column, and Homebrew lists the core apps first under their own heading. Sorting sorts
   within each group, and the keyboard cursor steps over the headings.
+- When ReWii sets up a drive, USB Loader GX opens in its Channel grid, which shows games
+  as channels with their banner animations like the Wii Menu (a layout you already chose is
+  kept).
+- Cheats also come from the Internet Archive's copy of GeckoCodes.org (what USB Loader GX
+  uses) when codes.rc24.xyz can't be reached.
 - Changes made to the drive outside ReWii (e.g., files copied, renamed or deleted in
   Explorer or Finder) show up by themselves: the section on screen is read again a moment
-  after the drive changes. ReWii looks every few seconds without keeping anything on the
-  drive open, so it can still be ejected safely.
+  after the drive changes. ReWii looks every few seconds, only while its window is in front,
+  and without keeping anything on the drive open, so it can still be ejected safely.
 - After a drive is chosen, Games, Saves, Cheats, Mods and Homebrew are read in the
   background, so switching to them shows them at once; they're only read again when the
   drive has changed since.
@@ -150,6 +155,10 @@ to be simpler. Everything below is compared with 0.1.0.
   channel loading screen, and the Korean-console setting.
 
 ### Fixed
+- The damage check flagged healthy games (e.g., Wii Sports Resort) as damaged: copying
+  tools keep whole 2 MB blocks, and unused parts of them may hold junk. Only the data the
+  game uses is checked now. Run the check again to clear a wrong "damaged".
+- The Wii mini is only offered the regions it was sold in (Americas and Europe).
 - On Windows a FAT16 drive (often an old SD card or small stick) was taken for FAT32, so
   the drive check didn't say the Wii can't use it. The same for a FAT16 card on a Mac.
 - Backups made on Windows were all named "drive"; they're named after the drive's volume.

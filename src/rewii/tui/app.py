@@ -6,7 +6,7 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
-from textual import on, work
+from textual import events, on, work
 from textual.app import App, ComposeResult
 from textual.notifications import SeverityLevel
 from textual.binding import Binding
@@ -311,8 +311,21 @@ class ReWiiApp(App):
     def _poll_drive(self) -> None:
         lay = self.drive_layout
         busy = self.job_bar.busy or any(w.group == "drive-poll" and not w.is_finished for w in self.workers)
-        if lay is not None and not busy:  # a job's own changes are dealt with when it ends
+        # not while ReWii's window is in the background (a USB hard drive can spin down), and
+        # a job's own changes are dealt with when it ends
+        if lay is not None and not busy and self._in_front:
             self._poll_drive_thread(lay.root)
+
+    #: Whether ReWii's window has the focus. Terminals that don't report focus changes never
+    #: send AppBlur, so ReWii then keeps looking as before.
+    _in_front = True
+
+    def on_app_blur(self, _event: events.AppBlur) -> None:
+        self._in_front = False
+
+    def on_app_focus(self, _event: events.AppFocus) -> None:
+        self._in_front = True
+        self._poll_drive()  # catch up at once on what changed while it was in the background
 
     def _drive_polled(self, root: Path, state: Optional[str]) -> None:
         lay = self.drive_layout

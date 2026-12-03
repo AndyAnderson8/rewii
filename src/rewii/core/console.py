@@ -23,6 +23,12 @@ from typing import Optional
 CONSOLE_TYPES = ("wii", "vwii", "mini", "family")
 REGIONS = ("NTSC-U", "PAL", "NTSC-J", "NTSC-K")
 
+
+def regions_for(console_type: str) -> tuple[str, ...]:
+    """The regions a console was sold in (the Wii mini only in the Americas and Europe)."""
+    return ("NTSC-U", "PAL") if console_type == "mini" else REGIONS
+
+
 PLATFORM_WII, PLATFORM_VWII, PLATFORM_MINI = "wii", "vwii", "mini"
 
 #: console type -> platform

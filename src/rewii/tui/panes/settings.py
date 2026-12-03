@@ -5,12 +5,13 @@ from __future__ import annotations
 from typing import Any
 from collections.abc import Callable
 
+from textual import on
 from textual.app import ComposeResult
 from textual.containers import Horizontal, VerticalScroll
 from textual.widgets import Button, Label, Select, Static, Switch
 
-from ...core.config import CONSOLE_TYPES, COVER_LANGS, FORWARDER_STYLE_LABELS, FORWARDER_STYLES, REGIONS
-from ...core.console import CONSOLE_CHOICE_LABELS, REGION_CHOICE_LABELS
+from ...core.config import CONSOLE_TYPES, COVER_LANGS, FORWARDER_STYLE_LABELS, FORWARDER_STYLES
+from ...core.console import CONSOLE_CHOICE_LABELS, REGION_CHOICE_LABELS, regions_for
 from ... import __version__
 from ..base import FAILED, Pane, action
 
@@ -72,8 +73,8 @@ class SettingsPane(Pane):
             with Horizontal(classes="row"):
                 yield Label("Region")
                 yield Select(
-                    [(REGION_CHOICE_LABELS[r], r) for r in REGIONS],
-                    value=s.console_region if s.console_region in REGIONS else Select.NULL,
+                    [(REGION_CHOICE_LABELS[r], r) for r in regions_for(s.console_type)],
+                    value=s.console_region if s.console_region in regions_for(s.console_type) else Select.NULL,
                     prompt="Not set",
                     compact=True,
                     id="region",
@@ -192,13 +193,23 @@ class SettingsPane(Pane):
             return v
         return "" if blank_ok else None
 
+    @on(Select.Changed, "#ctype")
+    def _console_changed(self, ev: Select.Changed) -> None:
+        """Only the regions that console was sold in (a Wii mini: Americas, Europe)."""
+        allowed = regions_for(ev.value if isinstance(ev.value, str) else "")
+        sel = self.query_one("#region", Select)
+        keep = sel.value if sel.value in allowed else Select.NULL
+        with sel.prevent(Select.Changed):
+            sel.set_options([(REGION_CHOICE_LABELS[r], r) for r in allowed])
+            sel.value = keep
+
     def _save(self) -> None:
         s = self.settings
         # read and check everything first; settings are only touched once it is all valid
         style = self._choice(self.query_one("#style", Select), FORWARDER_STYLES)
         lang = self._choice(self.query_one("#lang", Select), COVER_LANGS)
         ctype = self._choice(self.query_one("#ctype", Select), CONSOLE_TYPES, blank_ok=True)
-        region = self._choice(self.query_one("#region", Select), REGIONS, blank_ok=True)
+        region = self._choice(self.query_one("#region", Select), regions_for(ctype or ""), blank_ok=True)
         if style is None or lang is None or ctype is None or region is None:
             self.app.notify("Pick a value for every setting first", severity="error")
             return

@@ -11,7 +11,14 @@ from textual.widgets import Button, Label, OptionList, RadioButton, RadioSet, St
 from textual.widgets.option_list import Option
 
 from ...core import drives as DR
-from ...core.console import CONSOLE_CHOICE_LABELS, CONSOLE_HINTS, CONSOLE_TYPES, REGION_CHOICE_LABELS, REGIONS
+from ...core.console import (
+    CONSOLE_CHOICE_LABELS,
+    CONSOLE_HINTS,
+    CONSOLE_TYPES,
+    REGION_CHOICE_LABELS,
+    REGIONS,
+    regions_for,
+)
 from ..widgets import Dialog, human_size
 
 
@@ -79,6 +86,8 @@ class Welcome(Dialog[tuple[str, str, Optional[DR.Drive]]]):
 
     def on_mount(self) -> None:
         self.query_one("#drives", OptionList).display = False
+        if self.console_type:
+            self._show_regions()
         self._scan()
         self.set_interval(3, self._rescan)  # drives plugged in while it's open show up
 
@@ -129,9 +138,20 @@ class Welcome(Dialog[tuple[str, str, Optional[DR.Drive]]]):
         bid = ev.pressed.id or ""
         if bid.startswith("ct-"):
             self.console_type = bid[3:]
+            self._show_regions()
         elif bid.startswith("rg-"):
             self.wii_region = REGIONS[int(bid[3:])]
         self.query_one("#ok", Button).disabled = not self.ready
+
+    def _show_regions(self) -> None:
+        """Only the regions the chosen console was sold in (a Wii mini: Americas, Europe)."""
+        allowed = regions_for(self.console_type)
+        for n, r in enumerate(REGIONS):
+            self.query_one(f"#rg-{n}", RadioButton).display = r in allowed
+        if self.wii_region not in allowed:
+            self.wii_region = ""
+            for n in range(len(REGIONS)):
+                self.query_one(f"#rg-{n}", RadioButton).value = False
 
     @on(Button.Pressed)
     def _pressed(self, ev: Button.Pressed) -> None:

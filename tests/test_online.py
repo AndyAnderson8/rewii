@@ -77,3 +77,13 @@ def test_rewrite_keeps_non_utf8_bytes_in_other_lines(tmp_path):
     assert not list(layout.gx_config.parent.glob("*.tmp"))
     with pytest.raises(ValueError):
         O.write_gx_config(layout, {"#comment": "1"})
+
+
+def test_setup_picks_the_channel_grid_once(tmp_path):
+    layout = DriveLayout(tmp_path)
+    layout.gx_config.parent.mkdir(parents=True)
+    O.apply_loader_defaults(layout)
+    assert O.read_gx_config(layout)["gameDisplay"] == "3"  # games as channels, like the Wii Menu
+    O.write_gx_config(layout, {"gameDisplay": 1})  # the user picks the grid in USB Loader GX
+    O.apply_loader_defaults(layout)
+    assert O.read_gx_config(layout)["gameDisplay"] == "1"  # their choice is kept
