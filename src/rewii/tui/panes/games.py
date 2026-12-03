@@ -29,8 +29,8 @@ from .. import glyphs
 GAME_EXTS = set(PICKABLE_EXTS)
 
 #: what the Channel column says
-CH_READY = "ready to install"  # its WAD is in wad/, waiting for YAWMME
-CH_MADE = "made before"  # ReWii made one (probably installed on the Wii); no WAD in wad/
+CH_READY = "ready"  # its WAD is in wad/, waiting to be installed with YAWMME
+CH_MADE = "made earlier"  # ReWii made one (probably installed on the Wii); no WAD in wad/
 CH_MOVED = "needs rebuild"  # GameCube channel whose game was renamed or moved
 CH_NONE = "none"
 CH_NOT_POSSIBLE = "not possible"

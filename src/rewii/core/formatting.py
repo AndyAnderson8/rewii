@@ -342,11 +342,6 @@ def plan_format(
             f"The drive is small, so it will use {geo.cluster_size // 1024 or 0.5} KB "
             f"clusters instead of {cluster_size // 1024} KB."
         )
-    if drive.looks_like_flash:
-        warnings.append(
-            "This looks like a USB flash stick. It works, but a hard drive or SSD "
-            "is faster and more reliable for games."
-        )
     mounted = [v for v in drive.volumes if v.mount_points]
     if drive.volumes:
         warnings.append("Everything on this drive will be erased. Copy off anything you want to keep.")

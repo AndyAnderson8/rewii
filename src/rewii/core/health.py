@@ -166,15 +166,6 @@ def check_drive(drive: Drive) -> list[Finding]:
                 data={"size": drive.size},
             )
         )
-    if drive.looks_like_flash:
-        what = "an SD card in a card reader" if drive.looks_like_card else "a USB flash stick"
-        out.append(
-            Finding(
-                "flash_stick",
-                INFO,
-                f"Looks like {what}: it works, but a hard drive or SSD is faster and more reliable.",
-            )
-        )
     free = drive.free
     if free is not None:
         if free < 1024**3:

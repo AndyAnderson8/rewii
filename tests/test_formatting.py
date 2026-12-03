@@ -57,7 +57,6 @@ def test_linux_plan(monkeypatch):
     assert plan.steps[1].command == ["blockdev", "--rereadpt", "/dev/sdb"]
     assert plan.raw_device == "/dev/sdb" and plan.requires_admin and not plan.is_image
     assert plan.cluster_size == 32768 and plan.label == "REWII"
-    assert any("flash stick" in w for w in plan.warnings)
     assert "32 KB clusters" in plan.summary
 
 

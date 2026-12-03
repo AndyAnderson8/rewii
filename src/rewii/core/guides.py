@@ -51,7 +51,6 @@ Then everything lives on **one USB drive**:
 3. Optional: **Games → Create channels** so games show up on the Wii Menu.
 
 Plug the drive into the **back USB port closest to the edge of the Wii** (port 0).
-Hard drives and SSDs are more reliable than flash sticks. 3.5" drives need their own power.
 """,
         essential=True,
         link="https://wii.hacks.guide",

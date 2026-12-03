@@ -19,8 +19,8 @@ class Severity(StrEnum):
     * ERROR - the Wii can't use the drive at all (wrong format, GPT, write-protected).
     * WARNING - something on it won't work until fixed: a game won't load, an app won't
       show, a core app is missing.
-    * INFO - everything works; good to know or could be better (a slow flash stick, missing
-      cover art, games that could take less space).
+    * INFO - everything works; good to know or could be better (missing cover art, games
+      that could take less space).
     """
 
     INFO = "info"
