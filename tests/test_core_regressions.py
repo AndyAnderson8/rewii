@@ -546,7 +546,7 @@ def test_existing_channels_keep_their_ids_and_block_others(tmp_path, monkeypatch
     from test_wad import CERTS  # a structurally valid (unsigned) certificate chain
     from rewii.core.layout import DriveLayout
 
-    s = Settings()
+    s = Settings(forwarder_style="black")  # no cover art to fetch
     lay = DriveLayout(tmp_path / "drive")
     lay.root.mkdir()
     old = F.make_channel(
@@ -682,7 +682,7 @@ def test_channel_registry_only_reads_wad_headers_for_known_channels(tmp_path, mo
     from test_wad import CERTS
     from rewii.core.layout import DriveLayout
 
-    s = Settings()
+    s = Settings(forwarder_style="black")  # no cover art to fetch
     lay = DriveLayout(tmp_path / "drive")
     lay.root.mkdir()
     for i, gid in enumerate(("RAAE01", "RBBE01", "RCCE01")):

@@ -24,7 +24,7 @@ from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.content import Content
 from textual.message import Message as TMessage
 from textual.screen import ModalScreen
-from textual.widgets import Button, DataTable, Input, Label, ProgressBar, Static
+from textual.widgets import Button, DataTable, Input, Label, ProgressBar, Select, Static
 
 from ..core.fileops import user_path
 from ..core.drives import human_size  # noqa: F401 - the one human_size; panes import it from here
@@ -543,6 +543,76 @@ class Choice(Dialog[str]):
     @on(Button.Pressed)
     def _pressed(self, ev: Button.Pressed) -> None:
         self.dismiss(ev.button.id if ev.button.id in ("a", "b") else None)
+
+
+class ChannelSetup(Dialog[tuple[str, str]]):
+    """Create channels: what will be made, the loading screen to give them (a dropdown that
+    starts on the last one used) and Create / Preview / Cancel. Returns ``("create", style)``
+    or ``("preview", style)``, or None when cancelled. ``notes`` maps a style to a line shown
+    under the dropdown while it is chosen (e.g. that cover art will be downloaded)."""
+
+    DEFAULT_CSS = """
+    ChannelSetup { align: center middle; }
+    ChannelSetup > Vertical { width: 76; max-width: 95%; height: auto; max-height: 95%; border: thick $primary; background: $surface; padding: 1 2; }
+    ChannelSetup VerticalScroll { height: auto; max-height: 24; margin-bottom: 1; }
+    ChannelSetup .row { height: auto; margin-bottom: 1; }
+    ChannelSetup .row Label { width: 17; color: $text-muted; }
+    ChannelSetup Select { width: 34; }
+    ChannelSetup #note { color: $text-muted; margin-bottom: 1; }
+    ChannelSetup #buttons { height: auto; align-horizontal: right; }
+    ChannelSetup Button { margin-left: 1; }
+    """
+
+    def __init__(
+        self,
+        body: str,
+        styles: Sequence[tuple[str, str]] = (),
+        style: str = "",
+        notes: dict[str, str] | None = None,
+        previewable: Sequence[str] = (),
+    ) -> None:
+        super().__init__()
+        self.body, self.style_choices, self.style = body, list(styles), style
+        self.notes, self.previewable = notes or {}, set(previewable)
+        if self.style_choices and self.style not in {k for _l, k in self.style_choices}:
+            self.style = self.style_choices[0][1]
+
+    def compose(self) -> ComposeResult:
+        with Vertical():
+            yield Label(title("Create channels"))
+            with VerticalScroll():
+                yield Static(self.body, id="body", markup=False)
+            if self.style_choices:
+                with Horizontal(classes="row"):
+                    yield Label("Loading screen")
+                    yield Select(self.style_choices, value=self.style, allow_blank=False, compact=True, id="style")
+            yield Static(self.notes.get(self.style, ""), id="note", markup=False)
+            with Horizontal(id="buttons"):
+                yield Button("Cancel", id="cancel")
+                if self.previewable:
+                    yield Button("Preview…", id="preview", disabled=self.style not in self.previewable)
+                yield Button("Create", id="create", variant="primary")
+
+    def on_mount(self) -> None:
+        self._show_note()
+
+    def _show_note(self) -> None:
+        note = self.notes.get(self.style, "")
+        n = self.query_one("#note", Static)
+        n.update(note)
+        n.display = bool(note)
+        for b in self.query("#preview").results(Button):
+            b.disabled = self.style not in self.previewable
+
+    @on(Select.Changed, "#style")
+    def _style(self, ev: Select.Changed) -> None:
+        if isinstance(ev.value, str):
+            self.style = ev.value
+            self._show_note()
+
+    @on(Button.Pressed)
+    def _pressed(self, ev: Button.Pressed) -> None:
+        self.dismiss((ev.button.id, self.style) if ev.button.id in ("create", "preview") else None)
 
 
 class Options(Dialog[str]):

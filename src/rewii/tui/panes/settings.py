@@ -10,7 +10,7 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal, VerticalScroll
 from textual.widgets import Button, Label, Select, Static, Switch
 
-from ...core.config import CONSOLE_TYPES, COVER_LANGS, FORWARDER_STYLE_LABELS, FORWARDER_STYLES
+from ...core.config import CONSOLE_TYPES, COVER_LANGS
 from ...core.console import CONSOLE_CHOICE_LABELS, REGION_CHOICE_LABELS, regions_for
 from ... import __version__
 from ..base import FAILED, Pane, action
@@ -34,16 +34,6 @@ class SettingsPane(Pane):
         with VerticalScroll():
             yield Label("Games and channels", classes="group")
             with Horizontal(classes="row"):
-                yield Label("Channel loading screen")
-                yield Select(
-                    [(FORWARDER_STYLE_LABELS[x], x) for x in FORWARDER_STYLES],
-                    value=s.forwarder_style if s.forwarder_style in FORWARDER_STYLES else "cover",
-                    allow_blank=False,
-                    compact=True,
-                    id="style",
-                )
-                yield Static("For channels you create from now on.", classes="note")
-            with Horizontal(classes="row"):
                 yield Label("Cover art language")
                 yield Select(
                     [(x, x) for x in COVER_LANGS],
@@ -52,6 +42,10 @@ class SettingsPane(Pane):
                     compact=True,
                     id="lang",
                 )
+            with Horizontal(classes="row"):
+                yield Label("Download cover art")
+                yield Switch(s.auto_covers, id="autocovers")
+                yield Static("For every game on the drive that has none, as soon as ReWii sees it.", classes="note")
             with Horizontal(classes="row"):
                 yield Label("Shrink games")
                 yield Switch(s.scrub_games, id="scrub")
@@ -152,14 +146,14 @@ class SettingsPane(Pane):
             await self.message("Updated", f"ReWii {info.latest} is installed. Quit and start ReWii again to use it.")
 
     def focus_main(self) -> None:
-        self.query_one("#style", Select).focus()
+        self.query_one("#lang", Select).focus()
 
     def _current(self) -> dict[str, Any]:
         s = self.settings
         return {
-            "#style": s.forwarder_style,
             "#lang": s.cover_lang,
             "#scrub": bool(s.scrub_games),
+            "#autocovers": bool(s.auto_covers),
             "#ctype": s.console_type,
             "#region": s.console_region,
         }
@@ -206,15 +200,15 @@ class SettingsPane(Pane):
     def _save(self) -> None:
         s = self.settings
         # read and check everything first; settings are only touched once it is all valid
-        style = self._choice(self.query_one("#style", Select), FORWARDER_STYLES)
         lang = self._choice(self.query_one("#lang", Select), COVER_LANGS)
         ctype = self._choice(self.query_one("#ctype", Select), CONSOLE_TYPES, blank_ok=True)
         region = self._choice(self.query_one("#region", Select), regions_for(ctype or ""), blank_ok=True)
-        if style is None or lang is None or ctype is None or region is None:
+        if lang is None or ctype is None or region is None:
             self.app.notify("Pick a value for every setting first", severity="error")
             return
-        s.forwarder_style, s.cover_lang = style, lang
+        s.cover_lang = lang
         s.scrub_games = self.query_one("#scrub", Switch).value
+        s.auto_covers = self.query_one("#autocovers", Switch).value
         s.console_type, s.console_region = ctype, region
         self._shown = self._current()
         if self.rapp.save_settings():

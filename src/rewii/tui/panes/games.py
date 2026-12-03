@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any, Optional
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from rich.text import Text
 from textual import on, work
@@ -16,12 +16,13 @@ from textual.widgets import Button, DataTable, Input, Label, Static
 from ...core import channels as CH
 from ...core import games as G
 from ...core import wad as W
-from ...core.config import FORWARDER_STYLE_LABELS
+from ...core.config import FORWARDER_STYLE_LABELS, FORWARDER_STYLES
 from ...core.disc import PICKABLE_EXTS, cleanrip_part
 from ...core.forwarder import brick_risk
 from ...core.layout import DriveLayout
 from ...core.progress import UNIT_STEPS, Cancelled, ProgressEvent, Reporter
 from ..base import FAILED, Pane, action, titles
+from .. import widgets as Wd
 from ..widgets import MarkTable, human_size
 from ._channels import build_channels
 from .. import glyphs
@@ -211,10 +212,11 @@ class GamesPane(Pane):
     def _scan(self) -> None:
         self.scan("Reading the game list", self._read, lambda found: self._fill(*found))
 
-    def _read(self, lay: Optional[DriveLayout]) -> tuple[list[Row], str]:
-        """The rows to show and the free-space note (runs in the scan thread)."""
+    def _read(self, lay: Optional[DriveLayout]) -> tuple[list[Row], str, list[str]]:
+        """The rows to show, the free-space note and the games without cover art (runs in
+        the scan thread)."""
         if lay is None:
-            return [], ""
+            return [], "", []
         games = G.scan_drive(lay, self.rapp.title_lookup)
         known = CH.ChannelIdRegistry.open(lay).ids
         moved = {m.game_id for m in CH.find_moved_gamecube_channels(lay, games)}
@@ -228,13 +230,35 @@ class GamesPane(Pane):
             free = f" · {human_size(G.free_space(lay.root))} free on the drive"
         except OSError:
             free = ""
-        return rows, free
+        from ...core.health import check_covers
 
-    def _fill(self, rows: list[Row], free: str = "") -> None:
+        no_cover = [g for f in check_covers(lay) for g in f.data.get("game_ids", [])]
+        return rows, free, no_cover
+
+    def _fill(self, rows: list[Row], free: str = "", no_cover: Sequence[str] = ()) -> None:
         self.rows = {r.key: r for r in rows}
         self._free = free
         self._scanned = True
         self._render_rows()
+        self._auto_covers(list(no_cover))
+
+    #: games whose cover art was already tried this session (offline, or a download failed):
+    #: not tried again on every re-read of the list. F5 tries them again.
+    _covers_tried: set[str] = set()
+
+    def _auto_covers(self, ids: list[str]) -> None:
+        """Settings → Download cover art: get the cover art games on the drive don't have yet,
+        in the background, as soon as they're seen (added in ReWii or copied on elsewhere)."""
+        lay = self.layout_
+        todo = [g for g in ids if g not in self._covers_tried]
+        if not todo or lay is None or not self.settings.auto_covers or self.rapp.job_bar.busy:
+            return
+        self._covers_tried = self._covers_tried | set(todo)
+        self.run_worker(self._fetch_covers(lay, todo), group="games-covers")
+
+    def refresh_data(self) -> None:
+        self._covers_tried = set()
+        super().refresh_data()
 
     def _status(self, r: Row) -> str:
         if r.wad is not None:
@@ -402,7 +426,7 @@ class GamesPane(Pane):
                 error=not only_dups,
             )
         if ok:
-            await self._fetch_covers(layout, sorted(set(ok)))
+            self._auto_covers(sorted(set(ok)))  # in the background, if Settings says so
 
     async def _add_wads(self, layout: DriveLayout, paths: list[Path]) -> None:
         """Check channel WADs (Virtual Console, WiiWare…) and copy them to the drive's wad/."""
@@ -442,7 +466,7 @@ class GamesPane(Pane):
 
     async def _fetch_covers(self, layout: DriveLayout, ids: list[str]) -> None:
         """Get the cover art USB Loader GX shows, without asking. Offline is fine: the drive
-        check offers to download missing covers later."""
+        check lists the games still without it."""
         from ...core import covers
 
         s = self.settings
@@ -538,28 +562,40 @@ class GamesPane(Pane):
         s, rapp = self.settings, self.rapp
         wii = [g for g in games if g.is_wii]
         n_gc = len(games) - len(wii)
-        cover = s.forwarder_style == "cover"
-        need_art = [g for g in wii if CH.cached_channel_cover(g.game_id) is None] if cover else []
+        replacing = sum(1 for r in rows if r.channel_wads and r.any in games)
+        need_art = [g for g in wii if CH.cached_channel_cover(g.game_id) is None]
         body = (
             f"Create {len(games)} channel(s) in the drive's wad/ folder:\n"
             + titles([g.title for g in games])
+            + ("\n\nGameCube games start straight in Nintendont." if n_gc else "")
             + (
-                f"\n\nLoading screen: {FORWARDER_STYLE_LABELS.get(s.forwarder_style, s.forwarder_style).lower()}"
-                if wii
+                f"\n\n{replacing} of them already have a channel. It's replaced by the new one, "
+                "and installing it on the Wii replaces the one there."
+                if replacing
                 else ""
             )
-            + ("\nGameCube games start straight in Nintendont." if n_gc else "")
-            + (f"\n\nCover art for {len(need_art)} game(s) will be downloaded from GameTDB." if need_art else "")
             + ("\n\nThe Wii Menu holds about 48 channels." if len(games) > 20 else "")
         )
+        notes = (
+            {
+                "cover": f"Cover art for {len(need_art)} game(s) will be downloaded from GameTDB. A game "
+                "without any gets no channel, and you'll be told which."
+            }
+            if need_art
+            else {}
+        )
+        styles = [(FORWARDER_STYLE_LABELS[x], x) for x in FORWARDER_STYLES] if wii else []
         while True:
-            if wii and cover:
-                ch = await self.choose("Create channels", body, a="Create", b="Preview…")
-            else:
-                ch = "a" if await self.confirm("Create channels", body, yes="Create") else None
-            if ch is None:
+            ans = await self.app.push_screen_wait(
+                Wd.ChannelSetup(body, styles, s.forwarder_style, notes, previewable=("cover",) if wii else ())
+            )
+            if ans is None:
                 return
-            if ch == "a":
+            what, style = ans
+            if wii and style != s.forwarder_style:
+                s.forwarder_style = style  # remembered for next time
+                rapp.save_settings()
+            if what == "create":
                 break
             await self._preview_loading_screen(wii[0])
         res = await self.job("Making channels", lambda p, c: build_channels(games, s, layout, rapp.game_info, p, c))

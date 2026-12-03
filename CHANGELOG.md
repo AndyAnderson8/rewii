@@ -121,19 +121,23 @@ to be simpler. Everything below is compared with 0.1.0.
   one. Games' Channel column says "ready" for a channel waiting to be installed.
 - A guide that needs an app on the drive (CleanRip) shows it in a banner at the top, with an
   "Install CleanRip" button.
-- The channel setting is "Channel loading screen": "Cover art and title", "Black" or
-  "Original (the loader's own)", the loader's start-up screen as CRAP and WiiGSC channels
-  show it.
+- The channel loading screen is picked in the "Create channels" dialog ("Cover art and
+  title", "Black" or "Original (the loader's own)", the loader's start-up screen as CRAP and
+  WiiGSC channels show it). It starts on the one you picked last time, and is no longer in
+  Settings. Creating a game's channel again replaces the old one.
 - Regions are named with the letter Wii Settings shows after the version: Americas (U),
   Europe, Australia (E), Japan (J) and Korea (K).
 - "Shrink games" (on by default) now covers GameCube games too: they're stored as CISO,
   which Nintendont plays, leaving out the unused part of the disc (Kirby Air Ride: 1.46 GB
   to 0.70 GB). The drive check offers to shrink full-size GameCube images already on the
   drive, then to rebuild any GameCube channels that pointed at the old file.
-- Games has no Cover column any more (cover art is still downloaded when games are added,
-  and the drive check offers any that are missing).
-- "Create channels" names the loading screen the channels get, has a Preview… button that
-  opens it in the computer's image viewer, and says when cover art will be downloaded.
+- Games has no Cover column any more. Cover art is downloaded by itself for every game on
+  the drive that has none, including games copied on outside ReWii (Settings → "Download
+  cover art", on by default).
+- "Create channels" has a Preview… button that opens the cover art loading screen in the
+  computer's image viewer, and says when cover art will be downloaded.
+- A "Cover art and title" channel is never made without the cover art. The game gets no
+  channel and you're told why (it used to get a title-only screen without a word).
 - In the classic Windows console window (Windows 10, or started from cmd) ReWii shows its own
   icon, and symbols the console's font lacks (they showed as "?" boxes) are drawn with
   ones it has.
