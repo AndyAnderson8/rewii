@@ -132,6 +132,9 @@ void wad_inspect(const char *path, const char *name, wad_info *out) {
     tmd *t = SIGNATURE_PAYLOAD((signed_blob *)w.tmd);
     out->title_id = t->title_id;
     out->version = t->title_version;
+    u64 bytes = 0;
+    for (u32 i = 0; i < t->num_contents; i++) bytes += t->contents[i].size;
+    out->blocks = (bytes + 128 * 1024 - 1) / (128 * 1024);
     if ((u32)(t->title_id >> 32) != TITLE_TYPE_CHANNEL) {
         // system menu, IOS, hidden and system channels: the ones that can brick
         out->state = WAD_REFUSED;

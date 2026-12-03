@@ -1,15 +1,23 @@
 # ReWii Sync
 
-A Wii homebrew app that installs the channel WADs ReWii puts in the USB drive's `wad/`
-folder, so YAWMME isn't needed for them.
+A Wii homebrew app for the parts of ReWii that need the Wii itself. It looks like ReWii
+(sections down the side, buttons over a table, key hints along the bottom) and works with
+the Wii Remote pointer or the D-pad.
 
-It shows a plan first (what is new, what changed, what is already on the Wii) and installs
-after one press of A. It only installs ordinary channels (title type `00010001`: game
-channels, Virtual Console, WiiWare). System titles such as the Wii Menu and IOS are always
-refused. This version never removes anything.
+**Channels** lists the channel WADs ReWii put in the USB drive's `wad/` folder alongside
+the channels already on the Wii, grouped like ReWii groups them. Check channels with A (or
+all of them with +), then:
 
-Needs d2x cIOS in slot 249, like ReWii's channels. With no USB drive it reads `wad/` on
-the SD card instead.
+- **Install** puts checked channels on the Wii, or updates older copies.
+- **Remove from Wii** deletes checked channels after asking first. Their saves stay, as
+  with the Wii Menu's own erase.
+
+Sync only touches ordinary channels (title type `00010001`: game channels, Virtual
+Console, WiiWare). System titles such as the Wii Menu and IOS are never installed or
+removed, and the Homebrew Channel and Sync itself can't be removed.
+
+Installing needs d2x cIOS in slot 249, like ReWii's channels. Without it Sync still lists
+and removes channels. With no USB drive it reads `wad/` on the SD card instead.
 
 ## Building
 
@@ -24,16 +32,15 @@ USB drive.
 
 ## Testing in Dolphin
 
-Dolphin has no USB drives or cIOS. Sync reads `wad/` from the SD card when there's no USB
-drive, and without cIOS it shows the plan but doesn't install, as on any Wii without
-d2x. So in Dolphin, put WADs in its SD image with mtools
-(`mcopy -i WiiSD.raw X.wad ::/wad/`) and boot `boot.dol` to check the plan.
+Dolphin has no USB drives or cIOS, so Sync reads `wad/` from the SD card and can't
+install, as on any Wii without d2x. Put WADs in Dolphin's SD image with mtools
+(`mcopy -i WiiSD.raw X.wad ::/wad/`) and boot `boot.dol`.
 
 ## Status
 
-Tested in Dolphin: the plan (install, update, already installed, system title refused)
-and leaving without changes. Installing still has to be tested on a
-real Wii. Don't use it until it has been.
+Tested in Dolphin: the list, checking with the pointer and +, and removing a channel
+(its save stays and it shows as not installed after). Installing still has to be tested
+on a real Wii. Don't use it until it has been.
 
 ## Pictures and fonts
 

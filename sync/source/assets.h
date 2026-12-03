@@ -9,7 +9,7 @@ typedef struct { u16 w, h; const u8 *rgba; } image;
 typedef struct { u8 w, h; s8 x, y; u8 adv; u32 off; } glyph;
 typedef struct { u8 ascent, descent, first, last; const glyph *g; const u8 *px; } font;
 
-extern const image logo;
+extern const image logo, logo_small, pointer;
 extern const font font_body;
 extern const font font_bold;
 extern const font font_small;

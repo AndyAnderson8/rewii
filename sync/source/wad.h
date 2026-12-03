@@ -21,6 +21,7 @@ typedef struct {
     char name[64];  // file name, cut to fit the screen
     u64 title_id;
     u16 version;
+    u32 blocks;     // Wii Menu blocks (128 KB) its contents take
     wad_state state;
     char why[96];   // for WAD_REFUSED: what's wrong
 } wad_info;

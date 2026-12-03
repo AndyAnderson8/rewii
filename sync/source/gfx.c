@@ -30,20 +30,23 @@ void gfx_init(void) {
 }
 
 // RGB to the TV's Y'CbCr (BT.601), two pixels per 32-bit word
+static inline u32 pair(u32 a, u32 b) {
+    int r1 = (a >> 16) & 255, g1 = (a >> 8) & 255, b1 = a & 255;
+    int r2 = (b >> 16) & 255, g2 = (b >> 8) & 255, b2 = b & 255;
+    int y1 = (16 << 8) + 66 * r1 + 129 * g1 + 25 * b1;
+    int y2 = (16 << 8) + 66 * r2 + 129 * g2 + 25 * b2;
+    int r = r1 + r2, g = g1 + g2, bb = b1 + b2;
+    int cb = (128 << 9) - 38 * r - 74 * g + 112 * bb;
+    int cr = (128 << 9) + 112 * r - 94 * g - 18 * bb;
+    return ((u32)(y1 >> 8) << 24) | ((u32)(cb >> 9) << 16) | ((u32)(y2 >> 8) << 8) | (u32)(cr >> 9);
+}
+
 static void to_tv(const u32 *in) {
     cur ^= 1;
     u32 *out = xfb[cur];
     int pairs = gfx_w * gfx_h / 2;
     for (int i = 0; i < pairs; i++) {
-        u32 a = in[2 * i], b = in[2 * i + 1];
-        int r1 = (a >> 16) & 255, g1 = (a >> 8) & 255, b1 = a & 255;
-        int r2 = (b >> 16) & 255, g2 = (b >> 8) & 255, b2 = b & 255;
-        int y1 = (16 << 8) + 66 * r1 + 129 * g1 + 25 * b1;
-        int y2 = (16 << 8) + 66 * r2 + 129 * g2 + 25 * b2;
-        int r = r1 + r2, g = g1 + g2, bb = b1 + b2;
-        int cb = (128 << 9) - 38 * r - 74 * g + 112 * bb;
-        int cr = (128 << 9) + 112 * r - 94 * g - 18 * bb;
-        out[i] = ((u32)(y1 >> 8) << 24) | ((u32)(cb >> 9) << 16) | ((u32)(y2 >> 8) << 8) | (u32)(cr >> 9);
+        out[i] = pair(in[2 * i], in[2 * i + 1]);
     }
     DCFlushRange(out, gfx_w * gfx_h * 2);
     VIDEO_SetNextFramebuffer(out);
@@ -100,6 +103,42 @@ static inline void blend(int x, int y, u32 c, int a) {
     *p = RGB(r, g, b);
 }
 
+static u32 *saved;
+void gfx_save(void) {
+    if (!saved) saved = memalign(32, gfx_w * gfx_h * 4);
+    memcpy(saved, canvas, gfx_w * gfx_h * 4);
+}
+void gfx_restore(void) {
+    if (saved) memcpy(canvas, saved, gfx_w * gfx_h * 4);
+}
+
+static void clip(int *x, int *y, int *w, int *h) {
+    if (*x < 0) *w += *x, *x = 0;
+    if (*y < 0) *h += *y, *y = 0;
+    if (*x + *w > gfx_w) *w = gfx_w - *x;
+    if (*y + *h > gfx_h) *h = gfx_h - *y;
+    *x &= ~1, *w = (*w + 2) & ~1;  // whole pixel pairs
+    if (*x + *w > gfx_w) *w = gfx_w - *x;
+}
+
+void gfx_restore_rect(int x, int y, int w, int h) {
+    if (!saved) return;
+    clip(&x, &y, &w, &h);
+    for (int j = y; j < y + h; j++) memcpy(&canvas[j * gfx_w + x], &saved[j * gfx_w + x], w * 4);
+}
+
+void gfx_present_rect(int x, int y, int w, int h) {
+    clip(&x, &y, &w, &h);
+    if (w <= 0 || h <= 0) return;
+    u32 *out = xfb[cur];  // straight onto the frame being shown
+    for (int j = y; j < y + h; j++) {
+        const u32 *in = &canvas[j * gfx_w + x];
+        u32 *o = &out[(j * gfx_w + x) / 2];
+        for (int i = 0; i < w / 2; i++) o[i] = pair(in[2 * i], in[2 * i + 1]);
+        DCFlushRange(o, w * 2);
+    }
+}
+
 void gfx_clear(u32 color) {
     for (int i = 0; i < gfx_w * gfx_h; i++) canvas[i] = color;
 }
@@ -107,6 +146,11 @@ void gfx_clear(u32 color) {
 void gfx_rect(int x, int y, int w, int h, u32 color) {
     for (int j = y; j < y + h; j++)
         for (int i = x; i < x + w; i++) blend(i, j, color, 255);
+}
+
+void gfx_shade(int x, int y, int w, int h, u32 color, int alpha) {
+    for (int j = y; j < y + h; j++)
+        for (int i = x; i < x + w; i++) blend(i, j, color, alpha);
 }
 
 // coverage of a pixel at distance d from a circle's centre, radius r (smooth edge)
@@ -196,7 +240,7 @@ int gfx_text_fit(const font *f, int x, int y, const char *s, int max_w, u32 colo
     return gfx_text(f, x, y, buf, color);
 }
 
-int gfx_text_wrap(const font *f, int x, int y, const char *s, int max_w, int line_h, u32 color, int center) {
+static int wrap(const font *f, int x, int y, const char *s, int max_w, int line_h, u32 color, int center, int draw) {
     char line[256];
     while (*s) {
         // take as many words as fit
@@ -215,12 +259,20 @@ int gfx_text_wrap(const font *f, int x, int y, const char *s, int max_w, int lin
         if (!best) best = strlen(s) < 250 ? strlen(s) : 250;
         memcpy(line, s, best);
         line[best] = 0;
-        gfx_text(f, center ? x - gfx_text_width(f, line) / 2 : x, y, line, color);
+        if (draw) gfx_text(f, center ? x - gfx_text_width(f, line) / 2 : x, y, line, color);
         y += line_h;
         s += best;
         while (*s == ' ') s++;
     }
     return y;
+}
+
+int gfx_text_wrap(const font *f, int x, int y, const char *s, int max_w, int line_h, u32 color, int center) {
+    return wrap(f, x, y, s, max_w, line_h, color, center, 1);
+}
+
+int gfx_text_wrap_height(const font *f, const char *s, int max_w, int line_h) {
+    return wrap(f, 0, 0, s, max_w, line_h, 0, 0, 0);
 }
 
 void gfx_arc(int cx, int cy, int r, int thick, float start, float len, u32 color) {
