@@ -415,11 +415,11 @@ class Pane(Vertical):
         lay = self.rapp.drive_layout
         if lay is not None and history:  # the drive's own record of what was done to it
             await asyncio.to_thread(lay.note_history, f"{title}: {outcome}")
-        self.rapp.job_done()
         if not self.is_attached:
             # the app closed while the job ran: stop the action quietly instead of carrying on
-            # with a section that is gone
+            # with sections that are gone
             raise asyncio.CancelledError()
+        self.rapp.job_done()
         if isinstance(res, JobFailed):
             self.rapp.log_error(title, res)
             await self.message(f"{title} failed", self.explain(res), error=True)
