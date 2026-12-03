@@ -53,6 +53,7 @@ def _no_real_drives(monkeypatch):
 def make_app(tmp_path: Path, drive: bool = True, **settings) -> ReWiiApp:
     (tmp_path / "drive").mkdir(exist_ok=True)
     settings.setdefault("first_run_done", True)
+    settings.setdefault("auto_covers", False)  # no background downloads unless a test wants them
     s = Settings(**settings)
     return ReWiiApp(settings=s, drive=(tmp_path / "drive") if drive else None)
 
@@ -1761,3 +1762,88 @@ async def test_the_drive_is_not_watched_while_rewii_is_in_the_background(tmp_pat
         app.post_message(events.AppFocus())
         await settle(pilot)
         assert looks == [tmp_path / "drive"]  # back in front: one look straight away
+
+
+# --------------------------------------------------------------------------- cover art and channels
+async def test_missing_cover_art_is_downloaded_once_when_the_setting_is_on(tmp_path, monkeypatch):
+    from rewii.core import covers
+
+    got: list[list[str]] = []
+
+    def fetch(layout, ids, *a, **k):
+        got.append(sorted(ids))
+        return covers.CoverReport({})
+
+    monkeypatch.setattr(covers, "fetch_covers", fetch)
+    drive_game(tmp_path, "RAAE01", "Alpha")
+    app = make_app(tmp_path, auto_covers=True)
+    async with app.run_test(size=SIZE) as pilot:
+        pane = await open_games(pilot, tmp_path, 1)
+        await until(pilot, lambda: got == [["RAAE01"]], "the cover download")
+        await until(pilot, lambda: not app.job_bar.busy, "the job to end")
+        pane.reload()  # seen again in the same session: not tried again
+        await settle(pilot)
+        assert got == [["RAAE01"]]
+
+
+async def test_missing_cover_art_is_left_alone_when_the_setting_is_off(tmp_path, monkeypatch):
+    from rewii.core import covers
+
+    got: list[object] = []
+    monkeypatch.setattr(covers, "fetch_covers", lambda *a, **k: got.append(a) or covers.CoverReport({}))
+    drive_game(tmp_path, "RAAE01", "Alpha")
+    app = make_app(tmp_path, auto_covers=False)
+    async with app.run_test(size=SIZE) as pilot:
+        await open_games(pilot, tmp_path, 1)
+        await settle(pilot, 8)
+    assert got == []
+
+
+async def test_create_channels_picks_the_loading_screen_and_remembers_it(tmp_path, monkeypatch):
+    """The loading screen is chosen in the Create channels dialog (starting on the last one
+    used), and a game that already has a channel is said to get it replaced."""
+    from types import SimpleNamespace
+
+    from rewii.core import channels as CH
+
+    styles: list[str] = []
+
+    def build(path, settings, **k):
+        styles.append(settings.forwarder_style)
+        out = tmp_path / "drive" / "wad" / "Alpha - X - RAAE01.wad"
+        out.parent.mkdir(exist_ok=True)
+        out.write_bytes(b"wad")
+        return SimpleNamespace(path=out)
+
+    monkeypatch.setattr(CH, "build_channel", build)
+    monkeypatch.setattr(CH, "cached_channel_cover", lambda gid: b"png")
+    drive_game(tmp_path, "RAAE01", "Alpha")
+    app = make_app(tmp_path, forwarder_style="black")
+    async with app.run_test(size=SIZE) as pilot:
+        pane = await open_games(pilot, tmp_path, 1)
+        await pilot.press("space")
+        pane.query_one("#channel", Button).press()
+        d = await dialog(pilot, Wd.ChannelSetup)
+        sel = d.query_one("#style", Select)
+        assert sel.value == "black" and d.query_one("#preview", Button).disabled  # only covers preview
+        sel.value = "original"
+        await settle(pilot)
+        d.query_one("#create", Button).press()
+        msg = await dialog(pilot, Wd.Message)
+        assert msg.t == "Channels ready"
+        msg.query_one("#ok", Button).press()
+        await closed(pilot)
+        assert styles == ["original"] and app.settings.forwarder_style == "original"
+        # again: starts on the remembered style, and says the channel is replaced
+        await settle(pilot, 8)
+        row = next(iter(pane.rows.values()))
+        row.channel_wads = [tmp_path / "drive" / "wad" / "Alpha - X - RAAE01.wad"]
+        pane.table.marked = {next(iter(pane.rows))}
+        pane.table.focus()
+        await pilot.press("w")  # Create channels
+        d = await dialog(pilot, Wd.ChannelSetup)
+        assert d.query_one("#style", Select).value == "original"
+        assert "already have a channel" in d.body
+        d.query_one("#cancel", Button).press()
+        await closed(pilot)
+    assert styles == ["original"]

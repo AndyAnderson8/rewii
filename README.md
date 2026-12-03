@@ -5,7 +5,7 @@
 **ReWii** is an all-in-one terminal toolkit for softmodded Wiis. Everything you do on the computer side once your Wii has the Homebrew Channel and the d2x cIOS ([wii.hacks.guide](https://wii.hacks.guide) covers both):
 
 - **Games**: add Wii and GameCube games (ISO, WBFS, CISO, RVZ, WIA, NKit, CleanRip dumps) straight onto the drive in the right layout, with cover art; each new game is checked for damage.
-- **Channels**: put any Wii or GameCube game on the Wii Menu, right from the Games list. For Wii games, choose the loading screen it shows while the game starts: the **cover art and title**, or plain **black**. GameCube channels start the game straight in Nintendont.
+- **Channels**: put any Wii or GameCube game on the Wii Menu, right from the Games list. For Wii games, pick the loading screen it shows while the game starts when you create it (**cover art and title**, plain **black**, or the loader's **original** one). ReWii remembers your pick, and creating a channel again replaces the old one. GameCube channels start the game straight in Nintendont.
 - **WADs**: add Virtual Console, WiiWare and other channel WADs to the drive for YAWMME; ReWii inspects each one and blocks dangerous ones (another console's system files).
 - **Saves**: back up Wii and GameCube saves into a folder you choose (every version kept) and restore them.
 - **Cheats** and **Mods**: pick Ocarina/Gecko cheat codes per game, and add Riivolution mods.

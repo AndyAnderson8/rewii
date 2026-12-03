@@ -65,7 +65,8 @@ class Settings:
     scrub_games: bool = True  # "Shrink games": Wii scrubbed WBFS, GameCube CISO
     # channels (forwarders): "cover" shows the cover art while loading, "black" is a blank screen
     forwarder_style: str = "cover"
-    # covers
+    # covers: fetched by themselves for games on the drive that have none (when on)
+    auto_covers: bool = True
     cover_lang: str = "EN"
     cover_types: list[str] = field(default_factory=lambda: ["cover3D", "cover", "disc", "coverfullHQ"])
     # online play server written to USB Loader GX: "off" | "wiimmfi" | "altwfc"

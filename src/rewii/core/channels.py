@@ -195,12 +195,22 @@ def _details(info: Any) -> str:
     return " · ".join(str(x) for x in (getattr(info, "publisher", ""), getattr(info, "year", "")) if x)
 
 
+#: Why a "cover art" channel can't be made: never a loading screen without the cover
+NO_COVER = (
+    "there's no cover art for it (GameTDB doesn't have it, or it couldn't be downloaded). "
+    "Try again when you're online, or pick another loading screen when you create the channel."
+)
+
+
 def loading_screen_preview(game_id: str, title: str, settings: Settings, info: Any = None) -> bytes:
     """The "cover" loading screen a Wii game's channel would get, as a PNG (fetches the
     cover art the same way building the channel does)."""
     from .forwarder import splash_png
 
-    return splash_png(cover_for_channel(game_id, settings.cover_lang), title=title, details=_details(info))
+    cov = cover_for_channel(game_id, settings.cover_lang)
+    if cov is None:
+        raise ForwarderError(NO_COVER)
+    return splash_png(cov, title=title, details=_details(info))
 
 
 def fetch_cert_chain() -> bytes:
@@ -265,6 +275,8 @@ def build_channel(
         if settings.forwarder_style == "cover":
             rep.note("Getting the cover art")
             cov = cover_for_channel(di.game_id, settings.cover_lang)
+            if cov is None:
+                raise ForwarderError(NO_COVER)
         rep.note("Building the channel")
         cid = assign_channel_id(di.game_id, "wii", layout)
         details = _details(info)
