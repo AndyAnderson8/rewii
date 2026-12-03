@@ -231,3 +231,11 @@ def test_banner():
     _gain, ps = struct.unpack(">hH", body[coef_off + 32 : coef_off + 36])
     (data_at,) = struct.unpack(">I", bns[0x18:0x1C])
     assert any(coefs) and ps == bns[data_at + 8]  # the first frame's predictor and scale
+
+
+def test_selftest_builds_the_channel(tmp_path, monkeypatch):
+    """The packaged app's self-test builds Sync's channel with stub certificates."""
+    from rewii.core import selftest
+
+    monkeypatch.setattr(S, "bundled", lambda: app("1.2"))
+    assert "ReWii Sync 1.2 and its channel WAD built and verified" in selftest.check_sync_channel(tmp_path)

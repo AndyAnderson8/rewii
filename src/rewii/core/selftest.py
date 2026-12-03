@@ -130,9 +130,12 @@ def check_sync_channel(tmp: Path) -> str:
     ok, why = forwarder.verify_wad(path)
     _need(ok, f"Sync's channel failed verification: {why}")
     _need(forwarder.verify_unpack(wad)["title_id"] == syncapp.SYNC_CHANNEL_ID, "Sync's channel has the wrong ID")
-    from .wad import inspect_wad
-
-    _need(inspect_wad(path, verify_hashes=False).version == app.title_version, "Sync's channel has the wrong version")
+    with open(path, "rb") as f:  # the TMD only: the stub certificates aren't a chain libWiiPy reads
+        prelude = forwarder._read_prelude(f)
+    _need(prelude is not None, "Sync's channel has no readable TMD")
+    assert prelude is not None
+    version = int.from_bytes(prelude[1][0x1DC:0x1DE], "big")
+    _need(version == app.title_version, "Sync's channel has the wrong version")
     return f"ReWii Sync {app.version} and its channel WAD built and verified ({len(wad)} B)"
 
 
