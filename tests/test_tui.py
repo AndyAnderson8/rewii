@@ -1761,3 +1761,23 @@ async def test_the_drive_is_not_watched_while_rewii_is_in_the_background(tmp_pat
         app.post_message(events.AppFocus())
         await settle(pilot)
         assert looks == [tmp_path / "drive"]  # back in front: one look straight away
+
+
+def test_damage_verdicts_from_an_older_check_are_forgotten(tmp_path):
+    """A game flagged by an earlier, stricter damage check (stored clusters the game never
+    reads used to count) isn't shown as damaged any more, though its file is unchanged."""
+    import json
+
+    from rewii.core.layout import DriveLayout
+
+    drive_game(tmp_path, "RAAE01", "Alpha")
+    lay = DriveLayout(tmp_path / "drive")
+    games = G.scan_drive(lay)
+    G.record_check(lay, games[0], G.VerifyResult(False, message="36 damaged clusters"))
+    assert G.damaged_games(lay, games)
+    path = lay.rewii / G.CHECKS_NAME
+    data = json.loads(path.read_text("utf-8"))
+    for rec in data.values():
+        del rec["v"]  # as written before the check had a version
+    path.write_text(json.dumps(data), "utf-8")
+    assert G.damaged_games(lay, games) == {}
