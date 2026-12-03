@@ -8,8 +8,9 @@ while the version is 0.x, releases are marked as pre-releases.
 ### Added
 - ReWii Sync (in `sync/`), a Wii app that makes the Wii's channels match the drive with
   one button: it installs and updates the drive's channel WADs and removes channels ReWii
-  made for games deleted from the drive. It also saves the Wii's details to
-  `rewii/wii.json`. Not released yet: it still has to be tested on a real Wii.
+  made for games deleted from the drive. Each sync also backs up the Wii's saves to the
+  drive's `savegames/` folder, and a save can be put back from the Saves page. It saves
+  the Wii's details to `rewii/wii.json` too. Not released yet: it still has to be tested on a real Wii.
 - When Sync has run, Games marks channels it saw on the Wii as "on the Wii" and counts
   the WADs that are safe to delete, and Drive shows the Wii's menu version, cIOS and
   free space.

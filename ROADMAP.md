@@ -15,15 +15,14 @@ Sync makes the Wii match the drive and says what it does.
 1. **Channels** (replaces YAWMME). The drive's channels grouped like ReWii's Games list,
    and one Sync button: install new channels, update older ones, and remove channels
    ReWii made for games deleted from the drive. Never the Homebrew Channel, Sync or
-   channels ReWii didn't make. Started in PR #62.
-2. **Wii.** Region, Wii Menu version, whether d2x cIOS is there, and free blocks counted
-   the way the Wii Menu counts them. The Channels status line then shows free blocks too
-   and warns before an install that won't fit. Sync also
-   writes this to the drive, so ReWii can show which channels are on the Wii (and which
-   WADs are safe to delete, if someone wants the space back).
+   channels ReWii didn't make. Done in PR #62.
+2. **Wii.** Region, Wii Menu version, whether d2x cIOS works, and free blocks (also on
+   the Channels page, with a warning before a sync that won't fit). Sync writes this to
+   `rewii/wii.json`, and ReWii shows it on the Drive page and marks channels "on the
+   Wii", so it's clear which WADs are safe to delete. Done in PR #62.
 3. **Saves** (replaces SaveGame Manager GX). Every sync also backs up the Wii's saves to
    the drive in the format ReWii reads. Putting one back is the one choice, kept on its
-   own page.
+   own page. Done in PR #62.
 4. **A channel of its own**, with an animated tile and banner and a short music loop,
    tested on Dolphin's Wii Menu first. ReWii puts Sync on the drive during setup. Opened
    from the Homebrew Channel, Sync offers to add itself to the Wii Menu (Add, Not now,
