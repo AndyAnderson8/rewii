@@ -124,3 +124,35 @@ def test_drive_check(lay, monkeypatch):
     assert "channel isn't on the drive" in f.message
     monkeypatch.setattr(S, "bundled", lambda: None)  # a checkout without Sync built: no finding
     assert sync_findings() == []
+
+
+def test_banner():
+    """The committed banner (sync/tools/mkbanner.py) is a channel banner the Wii Menu
+    reads: IMET with the name and the parts' sizes, then the tile, banner and music."""
+    import hashlib
+
+    from rewii.core import gcforwarder as G
+
+    bnr = S.build_banner(app())
+    imet = bnr[0x40:0x640]
+    assert imet[0x40:0x44] == b"IMET"
+    md5 = imet[0x5F0:0x600]
+    assert hashlib.md5(imet[:0x5F0] + bytes(16)).digest() == md5
+    assert imet[0x5C : 0x5C + 20].decode("utf-16-be") == "ReWii Sync"
+    outer = G._u8_files(bnr[0x640:])
+    assert sorted(outer) == ["banner.bin", "icon.bin", "sound.bin"]
+    sizes = struct.unpack(">3I", imet[0x4C:0x58])
+    parts = {}
+    for name in outer:
+        o, n = outer[name]
+        raw = bnr[0x640 + o : 0x640 + o + n]
+        body = raw[0x20:]
+        assert raw[:4] == b"IMD5" and hashlib.md5(body).digest() == raw[0x10:0x20]
+        parts[name] = G._imd5_unwrap(raw)
+    assert sizes == (len(parts["icon.bin"]), len(parts["banner.bin"]), len(parts["sound.bin"]))
+    assert {"icon.brlyt", "icon.brlan"} <= set(G._u8_files(parts["icon.bin"]))
+    assert {"banner.brlyt", "banner_Start.brlan", "banner_Loop.brlan"} <= set(G._u8_files(parts["banner.bin"]))
+    bns = parts["sound.bin"]
+    assert bns[:4] == b"BNS " and bns[0x20:0x24] == b"INFO"
+    codec, loop, channels, _, rate = struct.unpack(">BBBBH", bns[0x28:0x2E])
+    assert (codec, loop, channels, rate) == (0, 1, 1, 32000)

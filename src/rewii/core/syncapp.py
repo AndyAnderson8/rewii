@@ -27,6 +27,7 @@ SYNC_CHANNEL_ID = "RWSY"
 APP_FOLDER = "ReWiiSync"
 CHANNEL_WAD = "channel.wad"
 APP_FILES = ("boot.dol", "meta.xml", "icon.png")
+BANNER = "banner.bnr"  # committed; sync/tools/mkbanner.py makes it
 _VERSION = re.compile(r"<version>\s*(\d+)\.(\d+)\s*</version>")
 
 
@@ -72,25 +73,12 @@ def read_app(folder: Traversable) -> Optional[SyncApp]:
 
 
 def build_banner(app: SyncApp) -> bytes:
-    """The channel's banner: its Wii Menu tile, banner and sound."""
-    from PIL import Image
-    import io
-
-    from .gcforwarder import build_channel_banner
-
-    icon = Image.open(io.BytesIO(app.files["icon.png"])).convert("RGBA")
-    return build_channel_banner(
-        "ReWii Sync",
-        icon,
-        subtitle="Keeps this Wii in step with ReWii",
-        platform="Homebrew",
-        made_by_label="Made by",
-        made_by="ReWii",
-        version_label="Version:",
-        version=app.version,
-        description="Installs the channels ReWii made for your games, removes the ones you took off "
-        "the drive, and backs up your saves.",
-    )
+    """The channel's banner: its Wii Menu tile, banner and music, made by
+    ``sync/tools/mkbanner.py`` (the same for every version)."""
+    try:
+        return resources.files("rewii.assets.sync").joinpath(BANNER).read_bytes()
+    except OSError as e:
+        raise SyncAppError(f"ReWii Sync's banner is missing from this copy of ReWii ({e})") from e
 
 
 def build_channel(app: SyncApp, cert_chain: bytes) -> bytes:

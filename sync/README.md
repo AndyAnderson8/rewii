@@ -67,13 +67,25 @@ install, as on any Wii without d2x. Put WADs in Dolphin's SD image with mtools
 ## Status
 
 Tested in Dolphin: grouping, statuses, the pointer and D-pad, syncing a removal (the
-channel's contents go and its save stays), backing up a save and putting it back, the
-Wii page and `rewii/wii.json`, the channel on the Wii Menu (its tile shows and it starts),
-the offers to add and update the channel, and "Don't ask again". Installing still has to be tested
-on a real Wii. Don't use it until it has been.
+channel's contents go and its save stays), backing up a save and putting it back, the Wii
+page and `rewii/wii.json`, the channel on the Wii Menu (its tile shows and animates, and
+it starts), the offers to add and update the channel, and "Don't ask again". Installing,
+and the banner and music (Dolphin's Wii Menu takes no input, so the tile can't be opened
+there), still have to be tested on a real Wii. Don't use it until it has been.
 
 ## Pictures and fonts
 
 `source/assets.c` and `apps/ReWiiSync/icon.png` are made by `tools/mkassets.py` from
 ReWii's logo (`packaging/icon.png`) and DejaVu Sans, whose Bitstream Vera license allows
 embedding it. Run it again after changing either, and commit what it writes.
+
+The channel's banner (`src/rewii/assets/sync/banner.bnr`: the Wii Menu tile, the banner
+and its music) is made by `tools/mkbanner.py` from the same logo and font. The music is
+written in the script too, so everything in it is original. From the repo root:
+
+```
+PYTHONPATH=src uv run --with numpy python sync/tools/mkbanner.py
+```
+
+It also writes previews to `/tmp/rewii-banner` (the tile, the banner and the music as a WAV).
+Commit the new `banner.bnr`.

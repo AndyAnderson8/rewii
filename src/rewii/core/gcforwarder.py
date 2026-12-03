@@ -340,36 +340,6 @@ def build_gc_banner(
     template's own picture is kept."""
     from PIL import Image
 
-    pic = Image.frombytes("RGBA", (96, 32), banner.rgba) if banner is not None else None
-    return build_channel_banner(
-        title,
-        pic,
-        subtitle="GameCube game · starts in Nintendont",
-        platform="GameCube",
-        made_by_label="Publisher",
-        made_by=publisher,
-        released=year,
-        version_label="Game ID:",
-        version=game_id,
-        description=synopsis,
-    )
-
-
-def build_channel_banner(
-    title: str,
-    pic,
-    *,
-    subtitle: str = "",
-    platform: str = "",
-    made_by_label: str = "",
-    made_by: str = "",
-    released: str = "",
-    version_label: str = "",
-    version: str = "",
-    description: str = "",
-) -> bytes:
-    """Channel banner (content 0) from ReWii's template: ``pic`` (a PIL image, or None
-    to keep the template's) on the tile and the banner, and the banner's text slots."""
     tpl = bytearray(asset("gc_banner_template.bnr"))
     i = tpl.find(b"IMET")
     if i != 0x80:
@@ -381,6 +351,8 @@ def build_channel_banner(
         o, n = files_outer[name]
         return bytes(body[o : o + n])
 
+    pic = Image.frombytes("RGBA", (96, 32), banner.rgba) if banner is not None else None
+
     # --- banner.bin: picture + text slots
     raw = bytearray(_imd5_unwrap(part("banner.bin")))
     files = _u8_files(bytes(raw))
@@ -388,15 +360,15 @@ def build_channel_banner(
         _set_tpl(raw, files, "HBPic.tpl", _image_on_black(pic, 128, 48))
     texts = {
         "T_name": title,
-        "T_short_descript": subtitle,
-        "T_PF": platform,
-        "T_Coded_by": made_by_label,
-        "T_coder": made_by,
-        "T_Released": "Released:" if released else "",
-        "T_release_date": released,
-        "T_versiontext": version_label,
-        "T_version": version,
-        "T_long_descripti": description,
+        "T_short_descript": "GameCube game · starts in Nintendont",
+        "T_PF": "GameCube",
+        "T_Coded_by": "Publisher",
+        "T_coder": publisher,
+        "T_Released": "Released:",
+        "T_release_date": year,
+        "T_versiontext": "Game ID:",
+        "T_version": game_id,
+        "T_long_descripti": synopsis,
     }
     for pane, text in texts.items():
         _set_text(raw, files, "banner.brlyt", pane, text)

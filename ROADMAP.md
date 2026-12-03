@@ -27,8 +27,8 @@ Sync makes the Wii match the drive and says what it does.
    tested on Dolphin's Wii Menu first. ReWii puts Sync on the drive during setup. Opened
    from the Homebrew Channel, Sync offers to add itself to the Wii Menu (Add, Not now,
    Don't ask again, saved on the drive) and to update its channel when the drive has a
-   newer one; the Wii page keeps an "Add Sync to the Wii Menu" button. The channel, the
-   setup step and the offers are done in PR #62; the animated banner and music are next.
+   newer one; the Wii page keeps an "Add Sync to the Wii Menu" button. Done in PR #62,
+   with the tile, banner and music still to be seen and heard on a real Wii.
 
 Out of scope: launching games or mods (that's a loader's job), and managing files on the
 drive (ReWii on the PC does that). Written in C (devkitPPC and libogc), needs d2x cIOS to
