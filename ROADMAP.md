@@ -13,9 +13,11 @@ hints along the bottom) and works with the Wii Remote's pointer as well as the D
 
 1. **Channels** (replaces YAWMME). Every channel on the drive and on the Wii, grouped like
    ReWii's tables, with Install / Update and Remove from Wii. Removing is only for
-   ordinary channels, after a confirmation, and never the Homebrew Channel or Sync. The
-   status line shows the Wii's free blocks and warns before an install that won't fit.
-2. **Wii.** Region, Wii Menu version, whether d2x cIOS is there, and free space. Sync also
+   ordinary channels, after a confirmation, and never the Homebrew Channel or Sync.
+   Started in PR #62.
+2. **Wii.** Region, Wii Menu version, whether d2x cIOS is there, and free blocks counted
+   the way the Wii Menu counts them. The Channels status line then shows free blocks too
+   and warns before an install that won't fit. Sync also
    writes this to the drive, so ReWii can show which channels are on the Wii (and which
    WADs are safe to delete, if someone wants the space back).
 3. **Saves** (replaces SaveGame Manager GX). Back up Wii saves to the drive in the format
