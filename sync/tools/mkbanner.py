@@ -30,7 +30,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from rewii.core import lz77
+from rewii.core import gcforwarder as G
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "src" / "rewii" / "assets" / "sync" / "banner.bnr"
@@ -152,16 +152,7 @@ def tpl_ia4(im: Image.Image) -> tuple[int, bytes]:
 
 def tpl_rgb5a3(im: Image.Image) -> tuple[int, bytes]:
     rgba = im.convert("RGBA")
-    px = rgba.load()
-    out = bytearray()
-    for x, y in _blocks(rgba.width, rgba.height, 4, 4):
-        r, g, b, a = px[x, y]
-        if a >= 0xE0:
-            v = 0x8000 | (r >> 3) << 10 | (g >> 3) << 5 | (b >> 3)
-        else:
-            v = (a >> 5) << 12 | (r >> 4) << 8 | (g >> 4) << 4 | (b >> 4)
-        out += struct.pack(">H", v)
-    return 5, bytes(out)
+    return 5, G.rgb5a3_encode(rgba.tobytes(), rgba.width, rgba.height)  # the GameCube banners' encoder
 
 
 def tpl_rgb565(im: Image.Image) -> tuple[int, bytes]:
@@ -353,8 +344,11 @@ def u8(tree: dict) -> bytes:
 
 
 def imd5(data: bytes, compress: bool) -> bytes:
-    body = lz77.compress(data) if compress else data
-    return b"IMD5" + struct.pack(">I", len(body)) + bytes(8) + hashlib.md5(body).digest() + body
+    """A banner part: LZ77-compressed for the layouts (as the GameCube banners'), as it is
+    for the sound."""
+    if compress:
+        return G._imd5_wrap(data)
+    return b"IMD5" + struct.pack(">I", len(data)) + bytes(8) + hashlib.md5(data).digest() + data
 
 
 # --------------------------------------------------------------------------- music
@@ -411,7 +405,6 @@ def render_music() -> np.ndarray:
     reps = 3  # render three times and keep the middle: its start carries the end's echoes
     total = LENGTH * reps
     out = np.zeros(total + RATE * 3)
-    t_cache = np.arange(RATE * 3) / RATE
 
     def add(start: float, sig: np.ndarray) -> None:
         i = round(start * RATE)
@@ -419,7 +412,7 @@ def render_music() -> np.ndarray:
 
     def marimba(freq: float, dur: float, amp: float) -> np.ndarray:
         n = int((dur + 1.2) * RATE)
-        t = t_cache[:n]
+        t = np.arange(n) / RATE
         env = np.exp(-t / 0.42) * np.minimum(1, t / 0.003)
         s = np.sin(2 * np.pi * freq * t) + 0.25 * np.exp(-t / 0.08) * np.sin(2 * np.pi * freq * 3.98 * t)
         s += 0.08 * np.exp(-t / 0.03) * np.sin(2 * np.pi * freq * 9.2 * t)
@@ -427,7 +420,7 @@ def render_music() -> np.ndarray:
 
     def pad(freq: float, dur: float, amp: float) -> np.ndarray:
         n = int((dur + 0.6) * RATE)
-        t = t_cache[:n]
+        t = np.arange(n) / RATE
         env = np.minimum(1, t / 0.06) * np.where(t < dur, 0.55 + 0.45 * np.exp(-t / 0.5), 0)
         rel = np.where(t >= dur, np.exp(-(t - dur) / 0.18) * (0.55 + 0.45 * math.exp(-dur / 0.5)), 0)
         env = env + rel
@@ -439,7 +432,7 @@ def render_music() -> np.ndarray:
 
     def bass(freq: float, dur: float, amp: float) -> np.ndarray:
         n = int((dur + 0.3) * RATE)
-        t = t_cache[:n]
+        t = np.arange(n) / RATE
         env = np.minimum(1, t / 0.01) * np.exp(-t / 0.5) * np.where(t < dur, 1, np.exp(-(t - dur) / 0.06))
         return amp * env * (np.sin(2 * np.pi * freq * t) + 0.2 * np.sin(4 * np.pi * freq * t))
 
@@ -447,20 +440,20 @@ def render_music() -> np.ndarray:
 
     def shaker(amp: float) -> np.ndarray:
         n = int(0.06 * RATE)
-        t = t_cache[:n]
+        t = np.arange(n) / RATE
         noise = rng.standard_normal(n)
         noise = np.diff(noise, prepend=0)  # brighter
         return amp * noise * np.exp(-t / 0.012) * np.minimum(1, t / 0.004)
 
     def kick(amp: float) -> np.ndarray:
         n = int(0.25 * RATE)
-        t = t_cache[:n]
+        t = np.arange(n) / RATE
         f = 50 + 70 * np.exp(-t / 0.03)
         return amp * np.sin(2 * np.pi * np.cumsum(f) / RATE) * np.exp(-t / 0.09)
 
     def click(amp: float) -> np.ndarray:
         n = int(0.08 * RATE)
-        t = t_cache[:n]
+        t = np.arange(n) / RATE
         return amp * (
             np.sin(2 * np.pi * 1800 * t) * np.exp(-t / 0.01) + 0.4 * rng.standard_normal(n) * np.exp(-t / 0.006)
         )
@@ -579,7 +572,7 @@ def bns(pcm: np.ndarray) -> tuple[bytes, np.ndarray]:
     info = struct.pack(">BBBBHHII", 0, 1, 1, 0, RATE, 0, 0, n)
     info += struct.pack(">II", 0x18, 0)  # channel table at 0x18
     info += struct.pack(">I", 0x1C)  # channel 0's entry
-    info += struct.pack(">III", 0, 0, 0x28)  # its data (from DATA) and coefficients (from INFO)
+    info += struct.pack(">III", 0, 0x28, 0)  # its data (from DATA) and its coefficients (from INFO+8)
     info += struct.pack(">16h", *coefs.flatten().tolist())
     info += struct.pack(">HHhhHhh", 0, data[0], 0, 0, data[0], 0, 0) + bytes(2)
     info_chunk = b"INFO" + struct.pack(">I", 8 + len(info)) + info

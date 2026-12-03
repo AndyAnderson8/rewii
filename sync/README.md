@@ -13,19 +13,26 @@ with each one's status. One press of **Sync** then:
 - installs every channel WAD in the drive's `wad/` folder that isn't on the Wii, and
   updates older copies;
 - removes channels ReWii made whose game and WAD are both gone from the drive (the game
-  was deleted in ReWii). Their saves stay, as with the Wii Menu's own erase.
+  was deleted in ReWii), after listing them and asking. Their saves stay, as with the Wii
+  Menu's own erase.
 
 It knows which channels ReWii made from `rewii/channel-ids.json`, and which games are on
 the drive from the folders in `wbfs/` and `games/`. A WAD deleted from the drive after
 installing is no reason to remove a channel, and Sync never removes Virtual Console,
 WiiWare or other channels. System titles such as the Wii Menu and IOS are never installed
-or removed, and the Homebrew Channel and Sync itself are never removed.
+or removed, and the Homebrew Channel and Sync itself are never removed. Sync only removes
+anything when it could read all of `wbfs/`, `games/`, `wad/` and `channel-ids.json`; if one
+of them is unreadable or damaged, a sync installs but removes nothing. Selecting a channel
+says why it has its status.
 
 **Saves** lists the Wii's saves and their backups. Every press of Sync also backs up the
 saves that changed, to `savegames/<title ID>/` on the drive (SaveGame Manager GX's
 "extract" layout, which ReWii reads). Selecting a save puts its backup back on the Wii,
-after asking. The save it replaces is kept in `rewii/replaced-saves/` on the drive. A
-game has to have been played once before its save can go back.
+after asking. The save it replaces is kept in `rewii/replaced-saves/` on the drive, and if
+putting the backup back fails, the old save goes back. A backup is written beside the old
+one and swapped in only once it's complete, so a failed backup leaves the last good one. A
+game has to have been played once before its save can go back. Only the saves of games and
+channels are touched, never the Wii Menu's or other system saves.
 
 **Wii** shows the region, Wii Menu version, whether d2x cIOS works, free space in blocks and
 how many channels are installed. Sync saves the same details and the list of installed
@@ -57,6 +64,26 @@ That makes `boot.dol`. Put it with `apps/ReWiiSync/meta.xml` and `icon.png` in
 `apps/ReWiiSync/` on the USB drive. ReWii's CI builds it the same way and bundles the
 three files in ReWii (`src/rewii/assets/sync/`), which puts them on drives it sets up and
 builds the channel from them. To try that from a checkout, copy the three files there.
+
+## Checking the code
+
+Before committing, run from the repo root:
+
+```
+sync/tools/lint.sh --fix
+```
+
+It formats the C code with clang-format (style in `.clang-format`), then checks it with
+GCC's stricter warnings and static analyser (`-fanalyzer`), clang-tidy (checks in
+`.clang-tidy`) and cppcheck, each as an error. It runs in the devkitPPC Docker image and
+gets the clang tools through uv, at fixed versions. CI runs it without `--fix`, and builds
+with `make WERROR=1`.
+
+`source/parse.c` reads the files ReWii writes on the drive (`channel-ids.json`,
+`sync.json`, game folder and WAD names), which anyone can edit. It doesn't depend on the
+Wii, so `tests/test_sync_parse.py` (in ReWii's tests) builds it with `tests/parse_test.c`
+on the computer, with AddressSanitizer and UBSan, and checks it with ordinary, damaged and
+cut-off input.
 
 ## Testing in Dolphin
 

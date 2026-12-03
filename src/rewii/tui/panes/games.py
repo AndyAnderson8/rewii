@@ -69,7 +69,7 @@ class Row:
         self.channel_wads: list[Path] = []  # this game's channel WAD(s) in wad/
         self.damaged = ""  # what the last damage check found ("" = fine/unchecked)
         self.wad_game_id: Optional[str] = None  # the game a WAD row's channel boots, if any
-        self.wads_on_wii = 0  # how many of this row's WADs ReWii Sync saw installed
+        self.wads_on_wii: list[Path] = []  # this row's WADs ReWii Sync saw installed, exactly
 
     @property
     def any(self) -> G.Game:
@@ -119,25 +119,26 @@ def build_rows(
         if w.path is None:
             continue
         gid = w.forwarder_game_id
-        installed = wii is not None and wii.has(w.title_ascii, w.version)
+        installed = wii is not None and wii.has_wad(w.title_id, w.version, w.content_hashes)
         if gid and gid in by_id:
             for r in by_id[gid]:
                 r.channel_wads.append(w.path)
-                r.wads_on_wii += installed
+                if installed:
+                    r.wads_on_wii.append(w.path)
             continue
         row = Row(f"wad:{w.path}", wad=w)
         row.wad_game_id = gid
         row.channel = CH_ON_WII if installed else CH_READY
-        row.wads_on_wii = int(installed)
+        row.wads_on_wii = [w.path] if installed else []
         extra.append(row)
     for r in rows:
         g = r.any
         if g.game_id in moved and not g.is_wii:
             r.channel = CH_MOVED
         elif r.channel_wads:
-            r.channel = CH_ON_WII if r.wads_on_wii == len(r.channel_wads) else CH_READY
+            r.channel = CH_ON_WII if len(r.wads_on_wii) == len(r.channel_wads) else CH_READY
         elif g.game_id in known:
-            r.channel = CH_ON_WII if wii is not None and wii.has(known[g.game_id]) else CH_MADE
+            r.channel = CH_ON_WII if wii is not None and wii.has_channel(known[g.game_id]) else CH_MADE
         elif CH.channel_problem(g.platform, g.disc_number, g.game_id, True):
             r.channel = CH_NOT_POSSIBLE
     extra.sort(key=lambda r: r.title.lower())
@@ -317,7 +318,7 @@ class GamesPane(Pane):
         n_games = sum(1 for r in rows if r.game is not None)
         ready = sum(1 for r in rows if r.channel == CH_READY)
         dups = sum(1 for r in rows if r.duplicate)
-        installed = sum(r.wads_on_wii for r in rows)
+        installed = len({p for r in rows for p in r.wads_on_wii})  # a game on the drive twice shares its WAD
         self.query_one("#summary", Static).update(
             f"{n_games} games on the drive{self._free}"
             + (f" · {ready} channel(s) ready to install with YAWMME" if ready else "")

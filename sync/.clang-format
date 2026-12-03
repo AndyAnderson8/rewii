@@ -1,0 +1,21 @@
+# Sync's C style (sync/tools/lint.sh checks it): 4 spaces, 120 columns, short things on one line.
+BasedOnStyle: Google
+IndentWidth: 4
+ColumnLimit: 120
+AllowShortFunctionsOnASingleLine: All
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: true
+AllowShortCaseLabelsOnASingleLine: true
+AllowShortBlocksOnASingleLine: Empty
+IndentCaseLabels: true
+PointerAlignment: Right
+DerivePointerAlignment: false
+SortIncludes: Never
+SpacesBeforeTrailingComments: 2
+AlignTrailingComments:
+  Kind: Leave
+AlignConsecutiveAssignments: None
+AlignConsecutiveDeclarations: None
+AlignConsecutiveMacros: None
+BreakBeforeTernaryOperators: true
+AlignOperands: Align

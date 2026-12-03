@@ -25,12 +25,8 @@ void gfx_present_rect(int x, int y, int w, int h);
 void gfx_clear(u32 color);
 void gfx_rect(int x, int y, int w, int h, u32 color);
 void gfx_shade(int x, int y, int w, int h, u32 color, int alpha);  // see-through
-void gfx_round_rect(int x, int y, int w, int h, int r, u32 color);
-void gfx_circle(int cx, int cy, int r, u32 color);
-void gfx_gradient(int y, int h, u32 top, u32 bottom);  // full width
 // part of a ring: start and length in degrees, clockwise from 12 o'clock
 void gfx_arc(int cx, int cy, int r, int thick, float start, float len, u32 color);
-void gfx_line(int x0, int y0, int x1, int y1, int thick, u32 color);  // round ends
 void gfx_image(const image *im, int x, int y);
 
 // Text with its baseline at y. Returns the width drawn.

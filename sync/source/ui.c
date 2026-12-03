@@ -33,12 +33,6 @@ void ui_focus(int kind, int id) { fkind = kind, fid = id; }
 int ui_focus_kind(void) { return fkind; }
 int ui_focus_id(void) { return fid; }
 
-int ui_has(int kind, int id) {
-    for (int i = 0; i < nws; i++)
-        if (ws[i].kind == kind && ws[i].id == id) return 1;
-    return 0;
-}
-
 static widget *focused(void) {
     for (int i = 0; i < nws; i++)
         if (ws[i].kind == fkind && ws[i].id == fid) return &ws[i];
@@ -106,15 +100,14 @@ ui_ev ui_wait(void) {
         // widget, it mustn't undo the D-pad
         static int hover_x = -100, hover_y = -100;
         int moved = px >= 0 && (abs(px - hover_x) > 3 || abs(py - hover_y) > 3);
-        if (moved) hover_x = px, hover_y = py;
         if (moved) {
+            hover_x = px, hover_y = py;
             int i = hit(px, py);
             if (i >= 0 && !(ws[i].kind == fkind && ws[i].id == fid)) {
                 fkind = ws[i].kind, fid = ws[i].id;
                 return EV_REDRAW;
             }
         }
-        if ((w & WPAD_BUTTON_PLUS) || (p & PAD_BUTTON_X)) return EV_PLUS;
         if ((w & WPAD_BUTTON_B) || (p & PAD_BUTTON_B)) return EV_BACK;
         if ((w & WPAD_BUTTON_HOME) || (p & PAD_BUTTON_START)) return EV_HOME;
         int dx = 0, dy = 0;
@@ -183,20 +176,6 @@ int ui_button(int id, int x, int y, const char *label, int enabled) {
     gfx_text(&font_small_bold, x + 14, y + 19, label, fg);
     ui_add(W_BUTTON, id, x, y, w, h);
     return w;
-}
-
-void ui_checkbox(int x, int y, int checked, int enabled, u32 on_color) {
-    u32 edge = enabled ? C_MUTED : C_DIM;
-    if (checked) {
-        gfx_rect(x, y, 14, 14, on_color);
-        gfx_line(x + 3, y + 7, x + 6, y + 10, 2, C_ON_BLUE);
-        gfx_line(x + 6, y + 10, x + 11, y + 4, 2, C_ON_BLUE);
-    } else {
-        gfx_rect(x, y, 14, 1, edge);
-        gfx_rect(x, y + 13, 14, 1, edge);
-        gfx_rect(x, y, 1, 14, edge);
-        gfx_rect(x + 13, y, 1, 14, edge);
-    }
 }
 
 int ui_dialog(int w, int h, const char *title, int *y) {

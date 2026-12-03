@@ -4,7 +4,8 @@ ReWii ships Sync's built files in ``rewii/assets/sync/`` (CI builds them). Setti
 drive up copies them to ``apps/ReWiiSync/`` so the Homebrew Channel lists Sync, and
 builds Sync's own channel next to them as ``apps/ReWiiSync/channel.wad``. Opened from
 the Homebrew Channel, Sync offers to install that channel (and to update it when the
-drive's copy is newer).
+drive's copy is newer). A newer Sync already on the drive (put there by a newer ReWii) is
+never replaced by an older one.
 
 The channel WAD is kept out of ``wad/`` on purpose: Sync installs everything in
 ``wad/``, which would add the channel without asking.
@@ -65,14 +66,20 @@ def bundled() -> Optional[SyncApp]:
 
 
 def read_app(folder: Traversable) -> Optional[SyncApp]:
-    """Sync's files from ``folder``, or None if any is missing."""
+    """Sync's files from ``folder``, or None if any is missing or its version can't be
+    read (a channel can't be made without one)."""
     try:
-        return SyncApp({name: folder.joinpath(name).read_bytes() for name in APP_FILES})
+        app = SyncApp({name: folder.joinpath(name).read_bytes() for name in APP_FILES})
     except OSError:
         return None
+    try:
+        channel_version(app.version)
+    except SyncAppError:
+        return None
+    return app
 
 
-def build_banner(app: SyncApp) -> bytes:
+def build_banner() -> bytes:
     """The channel's banner: its Wii Menu tile, banner and music, made by
     ``sync/tools/mkbanner.py`` (the same for every version)."""
     try:
@@ -87,7 +94,7 @@ def build_channel(app: SyncApp, cert_chain: bytes) -> bytes:
     from .gcforwarder import IOS58, TMD_ACCESS_AHB_DVD
 
     return build_wad(
-        build_banner(app),
+        build_banner(),
         app.files["boot.dol"],
         SYNC_CHANNEL_ID,
         cert_chain=cert_chain,
@@ -124,54 +131,82 @@ def older(version: str, than: str) -> bool:
         return True
 
 
+def channel_current(layout: DriveLayout, app: SyncApp) -> bool:
+    """The drive's ``channel.wad`` is ``app``'s channel: its version, its program and the
+    banner this ReWii carries. Read from the WAD's TMD, without decrypting anything."""
+    import hashlib
+    import struct
+
+    from .forwarder import _read_prelude
+
+    try:
+        with open(app_dir(layout) / CHANNEL_WAD, "rb") as f:
+            prelude = _read_prelude(f)
+        banner = build_banner()
+    except (OSError, SyncAppError):
+        return False
+    if prelude is None:
+        return False
+    tmd = prelude[1]
+    n = struct.unpack(">H", tmd[0x1DE:0x1E0])[0]
+    if len(tmd) < 0x1E4 + 36 * n or struct.unpack(">H", tmd[0x1DC:0x1DE])[0] != app.title_version:
+        return False
+    hashes = {
+        struct.unpack(">H", tmd[r + 4 : r + 6])[0]: tmd[r + 16 : r + 36] for r in range(0x1E4, 0x1E4 + 36 * n, 36)
+    }
+    return (
+        hashes.get(0) == hashlib.sha1(banner).digest() and hashes.get(1) == hashlib.sha1(app.files["boot.dol"]).digest()
+    )
+
+
 def put_on_drive(
     layout: DriveLayout, app: Optional[SyncApp] = None, cert_chain: Optional[bytes] = None
 ) -> tuple[bool, str]:
     """Copy Sync to the drive and build its channel there. Returns whether that worked
     and a line for the user ("" when there was nothing to do). Never raises for a
-    failure; it is reported."""
+    failure; it is reported.
+
+    A newer Sync on the drive stays, and its channel is made from its own files. The
+    channel is only built (which needs the certificate chain, from the internet the first
+    time) when the drive's isn't already the right one."""
     app = app or bundled()
     if app is None:
         return False, "ReWii Sync isn't part of this copy of ReWii, so it wasn't put on the drive."
     folder = app_dir(layout)
+    on_drive = drive_version(layout)
+    newer = None
+    if on_drive and older(app.version, on_drive):
+        newer = read_app(folder)
+        if newer is None:
+            return False, (
+                f"The drive has a newer ReWii Sync ({on_drive}) with files missing. Update ReWii, then set the drive "
+                "up again."
+            )
     changed = False
-    try:
-        for name, data in app.files.items():
-            p = folder / name
-            if not (p.is_file() and p.read_bytes() == data):
-                write_atomic(p, data, fsync=True)
-                changed = True
-    except OSError as e:
-        return False, f"ReWii Sync wasn't put on the drive: {explain_os_error(e, layout.root)}"
-    try:
-        if cert_chain is None:
-            from .nus import cert_chain as get_chain
+    if newer is None:
+        try:
+            for name, data in app.files.items():
+                p = folder / name
+                if not (p.is_file() and p.read_bytes() == data):
+                    write_atomic(p, data, fsync=True)
+                    changed = True
+        except OSError as e:
+            return False, f"ReWii Sync wasn't put on the drive: {explain_os_error(e, layout.root)}"
+    source = newer or app
+    if not channel_current(layout, source):
+        try:
+            if cert_chain is None:
+                from .nus import cert_chain as get_chain
 
-            cert_chain = get_chain()
-        wad = build_channel(app, cert_chain)
-        p = folder / CHANNEL_WAD
-        if not (p.is_file() and _same_channel(p.read_bytes(), wad)):
-            write_atomic(p, wad, fsync=True)
+                cert_chain = get_chain()
+            write_atomic(folder / CHANNEL_WAD, build_channel(source, cert_chain), fsync=True)
             changed = True
-    except ReWiiError as e:
-        return False, f"ReWii Sync is on the drive, but its channel couldn't be made: {e}"
-    except OSError as e:
-        return False, (
-            f"ReWii Sync is on the drive, but its channel couldn't be saved: {explain_os_error(e, layout.root)}"
-        )
-    return True, f"ReWii Sync {app.version} is on the drive." if changed else ""
-
-
-def _same_channel(a: bytes, b: bytes) -> bool:
-    """Two Sync WADs hold the same channel (they differ only in the build time stamp
-    in the footer, and in the encrypted contents' padding, which is identical)."""
-    import struct
-
-    def body(w: bytes) -> bytes:
-        if len(w) < 0x20:
-            return w
-        hdr = struct.unpack(">I2sHIIIIII", w[:0x20])
-        footer = hdr[8]
-        return w[: len(w) - footer] if footer and footer < len(w) else w
-
-    return body(a) == body(b)
+        except ReWiiError as e:
+            return False, f"ReWii Sync is on the drive, but its channel couldn't be made: {e}"
+        except OSError as e:
+            return False, (
+                f"ReWii Sync is on the drive, but its channel couldn't be saved: {explain_os_error(e, layout.root)}"
+            )
+    if not changed:
+        return True, ""
+    return True, f"ReWii Sync {source.version} is on the drive."

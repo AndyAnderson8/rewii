@@ -25,7 +25,11 @@ INCLUDES	:=
 # options for code generation
 #---------------------------------------------------------------------------------
 
-CFLAGS	= -g -O2 -Wall -Wextra -Wno-unused-parameter $(MACHDEP) $(INCLUDE)
+# more warnings than libogc's examples use; CI builds with WERROR=1 so any warning fails it
+# (tools/lint.sh checks more still)
+WARNINGS	= -Wall -Wextra -Wno-unused-parameter -Wshadow -Wformat=2 -Wmissing-prototypes -Wvla \
+		  -Wlogical-op -Wduplicated-cond -Wnull-dereference $(if $(WERROR),-Werror)
+CFLAGS	= -g -O2 $(WARNINGS) $(MACHDEP) $(INCLUDE)
 CXXFLAGS	=	$(CFLAGS)
 
 LDFLAGS	=	-g $(MACHDEP) -Wl,-Map,$(notdir $@).map

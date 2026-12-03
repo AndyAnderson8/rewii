@@ -26,12 +26,8 @@ FONTS = {
     "font_bold": ("DejaVuSans-Bold.ttf", 17),
     "font_small": ("DejaVuSans.ttf", 14),
     "font_small_bold": ("DejaVuSans-Bold.ttf", 14),
-    "font_name": ("DejaVuSans-Bold.ttf", 18),
-    "font_heading": ("DejaVuSans-Bold.ttf", 21),
-    "font_title": ("DejaVuSans-Bold.ttf", 28),
 }
 FIRST, LAST = 32, 255  # Latin-1, so "·" and accented names work
-LOGO_SIZE = 52
 
 
 def c_bytes(data: bytes) -> str:
@@ -65,7 +61,7 @@ def font_c(name: str, path: Path, size: int) -> str:
 
 
 def logo(size: int) -> Image.Image:
-    return Image.open(LOGO).convert("RGBA").resize((size, size), Image.LANCZOS)
+    return Image.open(LOGO).convert("RGBA").resize((size, size), Image.Resampling.LANCZOS)
 
 
 def pointer() -> Image.Image:
@@ -75,8 +71,10 @@ def pointer() -> Image.Image:
     big = Image.new("RGBA", (26 * k, 34 * k), (0, 0, 0, 0))
     d = ImageDraw.Draw(big)
     d.polygon([((x + 1.5) * k, (y + 2) * k) for x, y in pts], fill=(0, 0, 0, 90))
-    d.polygon([(x * k, y * k) for x, y in pts], fill=(255, 255, 255, 255), outline=(18, 18, 18, 255), width=int(1.6 * k))
-    return big.resize((26, 34), Image.LANCZOS)
+    d.polygon(
+        [(x * k, y * k) for x, y in pts], fill=(255, 255, 255, 255), outline=(18, 18, 18, 255), width=int(1.6 * k)
+    )
+    return big.resize((26, 34), Image.Resampling.LANCZOS)
 
 
 def image_c(name: str, im: Image.Image) -> str:
@@ -100,16 +98,14 @@ def hbc_icon() -> None:
 
 
 def main() -> None:
-    lg = logo(LOGO_SIZE)
     out = [
         "// Made by tools/mkassets.py from packaging/icon.png and DejaVu Sans. Don't edit.",
         '#include "assets.h"',
         "",
-        image_c("logo", lg),
         image_c("logo_small", logo(24)),
         image_c("pointer", pointer()),
     ]
-    for name, (file, size) in FONTS.items():
+    for name, (file, size) in FONTS.items():  # only the ones Sync draws with: each is ~30 KB
         out.append(font_c(name, FONT_DIR / file, size))
     (SYNC / "source" / "assets.c").write_text("\n".join(out))
     header = [
@@ -124,7 +120,7 @@ def main() -> None:
         "typedef struct { u8 w, h; s8 x, y; u8 adv; u32 off; } glyph;",
         "typedef struct { u8 ascent, descent, first, last; const glyph *g; const u8 *px; } font;",
         "",
-        "extern const image logo, logo_small, pointer;",
+        "extern const image logo_small, pointer;",
         *[f"extern const font {n};" for n in FONTS],
         "",
         "#endif",

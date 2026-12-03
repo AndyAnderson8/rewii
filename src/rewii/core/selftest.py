@@ -10,7 +10,6 @@ with synthetic discs, a stand-in Nintendont and a stand-in certificate chain.
 from __future__ import annotations
 
 import io
-import struct
 import sys
 import tempfile
 from collections.abc import Callable
@@ -131,12 +130,9 @@ def check_sync_channel(tmp: Path) -> str:
     ok, why = forwarder.verify_wad(path)
     _need(ok, f"Sync's channel failed verification: {why}")
     _need(forwarder.verify_unpack(wad)["title_id"] == syncapp.SYNC_CHANNEL_ID, "Sync's channel has the wrong ID")
-    from libWiiPy.title import wad as W
+    from .wad import inspect_wad
 
-    w = W.WAD()
-    w.load(wad)
-    version = struct.unpack(">H", w.get_tmd_data()[0x1DC:0x1DE])[0]
-    _need(version == app.title_version, "Sync's channel has the wrong version")
+    _need(inspect_wad(path, verify_hashes=False).version == app.title_version, "Sync's channel has the wrong version")
     return f"ReWii Sync {app.version} and its channel WAD built and verified ({len(wad)} B)"
 
 

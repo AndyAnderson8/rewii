@@ -2,6 +2,7 @@
 
 #include <malloc.h>
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 int gfx_w = 640, gfx_h = 480;
@@ -10,6 +11,7 @@ static GXRModeObj *rmode;
 static u32 *xfb[2];
 static int cur;
 static u32 *canvas, *shown;  // what is drawn, and what is on the TV
+static u32 *saved, *mix;     // gfx_save's copy, and gfx_present_fade's frames
 
 void gfx_init(void) {
     VIDEO_Init();
@@ -17,9 +19,12 @@ void gfx_init(void) {
     gfx_w = rmode->fbWidth;
     gfx_h = rmode->xfbHeight;
     for (int i = 0; i < 2; i++) xfb[i] = MEM_K0_TO_K1(SYS_AllocateFramebuffer(rmode));
-    canvas = memalign(32, gfx_w * gfx_h * 4);
-    shown = memalign(32, gfx_w * gfx_h * 4);
-    memset(shown, 0, gfx_w * gfx_h * 4);
+    u32 **bufs[] = {&canvas, &shown, &saved, &mix};
+    for (size_t i = 0; i < sizeof(bufs) / sizeof(*bufs); i++) {
+        *bufs[i] = memalign(32, gfx_w * gfx_h * 4);
+        if (!*bufs[i]) exit(1);  // without them there's no picture to say so with
+        memset(*bufs[i], 0, gfx_w * gfx_h * 4);
+    }
     VIDEO_Configure(rmode);
     VIDEO_ClearFrameBuffer(rmode, xfb[0], COLOR_BLACK);
     VIDEO_SetNextFramebuffer(xfb[0]);
@@ -60,8 +65,6 @@ void gfx_present(void) {
 }
 
 void gfx_present_fade(int frames) {
-    static u32 *mix;
-    if (!mix) mix = memalign(32, gfx_w * gfx_h * 4);
     int n = gfx_w * gfx_h;
     for (int f = 1; f < frames; f++) {
         u32 a = f * 256 / frames, b = 256 - a;
@@ -75,18 +78,6 @@ void gfx_present_fade(int frames) {
         to_tv(mix);
     }
     gfx_present();
-}
-
-void gfx_gradient(int y, int h, u32 top, u32 bottom) {
-    for (int j = 0; j < h; j++) {
-        int a = j * 255 / (h > 1 ? h - 1 : 1);
-        int r = (((top >> 16) & 255) * (255 - a) + ((bottom >> 16) & 255) * a) / 255;
-        int g = (((top >> 8) & 255) * (255 - a) + ((bottom >> 8) & 255) * a) / 255;
-        int b = ((top & 255) * (255 - a) + (bottom & 255) * a) / 255;
-        u32 c = RGB(r, g, b), *p = &canvas[(y + j) * gfx_w];
-        if (y + j < 0 || y + j >= gfx_h) continue;
-        for (int i = 0; i < gfx_w; i++) p[i] = c;
-    }
 }
 
 static inline void blend(int x, int y, u32 c, int a) {
@@ -103,14 +94,8 @@ static inline void blend(int x, int y, u32 c, int a) {
     *p = RGB(r, g, b);
 }
 
-static u32 *saved;
-void gfx_save(void) {
-    if (!saved) saved = memalign(32, gfx_w * gfx_h * 4);
-    memcpy(saved, canvas, gfx_w * gfx_h * 4);
-}
-void gfx_restore(void) {
-    if (saved) memcpy(canvas, saved, gfx_w * gfx_h * 4);
-}
+void gfx_save(void) { memcpy(saved, canvas, gfx_w * gfx_h * 4); }
+void gfx_restore(void) { memcpy(canvas, saved, gfx_w * gfx_h * 4); }
 
 static void clip(int *x, int *y, int *w, int *h) {
     if (*x < 0) *w += *x, *x = 0;
@@ -122,8 +107,8 @@ static void clip(int *x, int *y, int *w, int *h) {
 }
 
 void gfx_restore_rect(int x, int y, int w, int h) {
-    if (!saved) return;
     clip(&x, &y, &w, &h);
+    if (w <= 0 || h <= 0) return;
     for (int j = y; j < y + h; j++) memcpy(&canvas[j * gfx_w + x], &saved[j * gfx_w + x], w * 4);
 }
 
@@ -159,25 +144,6 @@ static int cover(float d, float r) {
     if (a <= 0) return 0;
     if (a >= 1) return 255;
     return (int)(a * 255);
-}
-
-void gfx_round_rect(int x, int y, int w, int h, int r, u32 color) {
-    for (int j = 0; j < h; j++) {
-        for (int i = 0; i < w; i++) {
-            int dx = 0, dy = 0;
-            if (i < r) dx = r - i;
-            else if (i >= w - r) dx = i - (w - r - 1);
-            if (j < r) dy = r - j;
-            else if (j >= h - r) dy = j - (h - r - 1);
-            if (dx && dy) blend(x + i, y + j, color, cover(sqrtf((dx - 0.5f) * (dx - 0.5f) + (dy - 0.5f) * (dy - 0.5f)), r));
-            else blend(x + i, y + j, color, 255);
-        }
-    }
-}
-
-void gfx_circle(int cx, int cy, int r, u32 color) {
-    for (int j = -r - 1; j <= r + 1; j++)
-        for (int i = -r - 1; i <= r + 1; i++) blend(cx + i, cy + j, color, cover(sqrtf(i * i + j * j), r));
 }
 
 void gfx_image(const image *im, int x, int y) {
@@ -236,7 +202,7 @@ int gfx_text_fit(const font *f, int x, int y, const char *s, int max_w, u32 colo
         while (n > 0 && (s[n] & 0xC0) == 0x80);
     }
     while (n > 0 && buf[n - 1] == ' ') buf[--n] = 0;
-    strcpy(buf + n, "...");
+    memcpy(buf + n, "...", 4);  // n <= 250, buf holds 256
     return gfx_text(f, x, y, buf, color);
 }
 
@@ -290,19 +256,5 @@ void gfx_arc(int cx, int cy, int r, int thick, float start, float len, u32 color
             while (rel < 0) rel += 360;
             while (rel >= 360) rel -= 360;
             if (rel <= len) blend(cx + i, cy + j, color, a);
-        }
-}
-
-void gfx_line(int x0, int y0, int x1, int y1, int thick, u32 color) {
-    float r = thick / 2.0f, dx = x1 - x0, dy = y1 - y0, len2 = dx * dx + dy * dy;
-    int minx = (x0 < x1 ? x0 : x1) - thick, maxx = (x0 > x1 ? x0 : x1) + thick;
-    int miny = (y0 < y1 ? y0 : y1) - thick, maxy = (y0 > y1 ? y0 : y1) + thick;
-    for (int y = miny; y <= maxy; y++)
-        for (int x = minx; x <= maxx; x++) {
-            float t = len2 ? ((x - x0) * dx + (y - y0) * dy) / len2 : 0;
-            if (t < 0) t = 0;
-            if (t > 1) t = 1;
-            float ex = x - (x0 + t * dx), ey = y - (y0 + t * dy);
-            blend(x, y, color, cover(sqrtf(ex * ex + ey * ey), r));
         }
 }

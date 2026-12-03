@@ -9,7 +9,9 @@
 // (rewii/wii.json) whenever they change, so ReWii can show what's on the Wii.
 #include <ctype.h>
 #include <dirent.h>
+#include <errno.h>
 #include <fat.h>
+#include <stdarg.h>
 #include <gccore.h>
 #include <ogc/usbstorage.h>
 #include <ogc/wiilaunch.h>
@@ -18,9 +20,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <ogc/lwp_watchdog.h>
 
+#include "parse.h"
 #include "titles.h"
 #include "ui.h"
 #include "saves.h"
@@ -28,20 +32,20 @@
 #include "wiiinfo.h"
 
 #define CIOS 249
-#define MAX_ITEMS 300
-#define MAX_GAMES 600
-#define MAX_SAVES 300
+#define MAX_ITEMS 600
+#define MAX_GAMES 3000
+#define MAX_SAVES 600
 #define ROW_H 24
 
 // ------------------------------------------------------------------ what's on the drive and the Wii
 // ReWii's groups, in ReWii's order
 enum { G_WII, G_GC, G_WIIWARE, G_VC, G_NO_GAME, G_OTHER, G_COUNT };
-static const char *GROUP_NAMES[G_COUNT] = {"Wii games",       "GameCube games",
-                                           "WiiWare",         "Virtual Console",
-                                           "Channels for games not on the drive", "Other channels"};
+static const char *GROUP_NAMES[G_COUNT] = {
+    "Wii games",     "GameCube games", "WiiWare", "Virtual Console", "Channels for games not on the drive",
+    "Other channels"};
 
-// what Sync does with a channel
-enum { A_NONE, A_INSTALL, A_UPDATE, A_REMOVE, A_REFUSED };
+// what Sync does with a channel (A_OLDER: the Wii's copy is newer, so it's left alone)
+enum { A_NONE, A_INSTALL, A_UPDATE, A_REMOVE, A_REFUSED, A_OLDER };
 
 typedef struct {
     u64 tid;
@@ -70,12 +74,11 @@ typedef struct {
 } drive_game;
 static drive_game games[MAX_GAMES];
 static int ngames;
+// Sync read every game folder and WAD and the whole registry, so a channel whose game
+// and WAD it didn't see really is gone. Anything less and nothing is removed.
+static int sure_what_is_gone;
 
 // ReWii's record of the channels it made (rewii/channel-ids.json: game ID -> channel ID)
-typedef struct {
-    char game[8];
-    char channel[5];
-} made_channel;
 static made_channel made[MAX_GAMES];
 static int nmade;
 
@@ -103,76 +106,69 @@ static int self_state;  // CH_NONE: no channel on the drive
 static int self_installed = -1;  // the version on the Wii, or -1
 static wad_info self_wad;
 
-// "Mario Kart Wii - UMCE - RMCE01.wad" (how ReWii names channels) -> "Mario Kart Wii",
-// and the game ID. Returns 1 if the name was in ReWii's form.
-static int display_name(const char *file, char *out, size_t n, char game[8]) {
-    game[0] = 0;
-    snprintf(out, n, "%s", file);
-    size_t len = strlen(out);
-    if (len > 4 && strcasecmp(out + len - 4, ".wad") == 0) out[len -= 4] = 0;
-    char *a = strstr(out, " - ");
-    if (!a) return 0;
-    char *b = strstr(a + 3, " - ");
-    if (!b || b - (a + 3) != 4 || strlen(b + 3) != 6) return 0;
-    for (char *c = a + 3; c < b; c++)
-        if (!isalnum((unsigned char)*c)) return 0;
-    snprintf(game, 8, "%s", b + 3);
-    *a = 0;
-    return 1;
-}
-
-static void read_games(const char *folder, int gc) {
+// Adds the games in a folder. Returns 0 if the folder was read to the end (or isn't there:
+// ReWii makes both, so a missing one has no games), -1 if not.
+static int read_games(const char *folder, int gc) {
     char path[64];
     snprintf(path, sizeof(path), "%s/%s", drive_root, folder);
     DIR *dir = opendir(path);
+    if (!dir) return errno == ENOENT ? 0 : -1;
     struct dirent *e;
-    while (dir && (e = readdir(dir)) != NULL && ngames < MAX_GAMES) {
-        char *l = strrchr(e->d_name, '['), *r = l ? strchr(l, ']') : NULL;
-        if (!l || !r || r - l < 5 || r - l > 7) continue;
+    int ok = 0;
+    errno = 0;
+    while ((e = readdir(dir)) != NULL) {
+        char id[7];
+        int at = id_in_brackets(e->d_name, id);
+        if (at < 0) continue;
+        if (ngames >= MAX_GAMES) {
+            ok = -1;  // more than Sync can hold: it can't be sure about the rest
+            break;
+        }
         drive_game *g = &games[ngames++];
-        snprintf(g->id, sizeof(g->id), "%.*s", (int)(r - l - 1), l + 1);
-        int tl = l - e->d_name;
+        snprintf(g->id, sizeof(g->id), "%s", id);
+        int tl = at;
         while (tl > 0 && e->d_name[tl - 1] == ' ') tl--;
         snprintf(g->title, sizeof(g->title), "%.*s", tl > 63 ? 63 : tl, e->d_name);
         g->gc = gc;
+        errno = 0;
     }
-    if (dir) closedir(dir);
+    if (errno) ok = -1;  // readdir stopped on an error, not at the end
+    closedir(dir);
+    return ok;
 }
 
 static const drive_game *game_on_drive(const char *id) {
     for (int i = 0; id[0] && i < ngames; i++)
-        if (strcmp(games[i].id, id) == 0) return &games[i];
+        if (strcasecmp(games[i].id, id) == 0) return &games[i];  // disc IDs can have lower case
     return NULL;
 }
 
-// The registry is a flat JSON object of strings, so reading its strings in pairs is enough.
-// Only IDs a channel can really have are kept: anyone can edit the file.
-static void read_made(void) {
+// Reads ReWii's registry (see parse_registry). Returns 0 if it was read whole (or isn't
+// there), -1 if not: then Sync removes nothing.
+static int read_made(void) {
     nmade = 0;
     char path[64];
     snprintf(path, sizeof(path), "%s/rewii/channel-ids.json", drive_root);
     FILE *f = fopen(path, "rb");
-    if (!f) return;
-    static char buf[32768];
+    if (!f) return errno == ENOENT ? 0 : -1;
+    static char buf[65536];
     size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    int whole = !ferror(f) && n < sizeof(buf) - 1;  // a registry this big isn't ReWii's
     fclose(f);
+    if (!whole) return -1;
     buf[n] = 0;
-    char str[2][16];
-    int k = 0;
-    for (char *p = buf; (p = strchr(p, '"')) != NULL && nmade < MAX_GAMES;) {
-        char *end = strchr(p + 1, '"');
-        if (!end) break;
-        snprintf(str[k], sizeof(str[k]), "%.*s", (int)(end - p - 1 < 15 ? end - p - 1 : 15), p + 1);
-        p = end + 1;
-        if (++k < 2) continue;
-        k = 0;
-        int ok = strlen(str[1]) == 4 && strlen(str[0]) >= 4 && strlen(str[0]) <= 6;
-        for (char *c = str[1]; ok && *c; c++) ok = isupper((unsigned char)*c) || isdigit((unsigned char)*c);
-        if (!ok) continue;
-        snprintf(made[nmade].game, 8, "%s", str[0]);
-        snprintf(made[nmade].channel, 5, "%s", str[1]);
-        nmade++;
-    }
+    int got = parse_registry(buf, made, MAX_GAMES);
+    nmade = got < 0 ? 0 : got;
+    return got < 0 ? -1 : 0;
+}
+
+// The first letters ReWii gives its channels (rewii.core.forwarder: Wii, then GameCube).
+// Only these are ever removed: Virtual Console (C, E, F, J, L, M, N, P, Q), WiiWare (W)
+// and others can't be ReWii's, whatever the registry says.
+static int rewii_channel(u64 tid) {
+    char code[5];
+    title_code(tid, code);
+    return strchr("UVYZGKOT", code[0]) != NULL;
 }
 
 static const char *made_for(u64 tid) {
@@ -205,41 +201,62 @@ static int by_group_then_name(const void *a, const void *b) {
 // Reads the drive and the Wii again, works out what Sync will do, and rebuilds the table.
 static void scan(void) {
     nwads = nitems = ntrows = ngames = 0;
-    read_games("wbfs", 0);
-    read_games("games", 1);
-    read_made();
+    int sure = read_games("wbfs", 0) == 0;
+    sure &= read_games("games", 1) == 0;
+    sure &= read_made() == 0;
 
     static char names[MAX_ITEMS][64], wad_games[MAX_ITEMS][8];
     char wad_dir[32];
     snprintf(wad_dir, sizeof(wad_dir), "%s/wad", drive_root);
     DIR *dir = opendir(wad_dir);
     have_wad_dir = dir != NULL;
+    if (!dir && errno != ENOENT) sure = 0;
     struct dirent *e;
-    while (dir && (e = readdir(dir)) != NULL && nwads < MAX_ITEMS) {
+    errno = 0;
+    while (dir && (e = readdir(dir)) != NULL) {
         size_t n = strlen(e->d_name);
         if (n < 5 || e->d_name[0] == '.' || strcasecmp(e->d_name + n - 4, ".wad")) continue;
+        if (nwads >= MAX_ITEMS) {
+            sure = 0;
+            break;
+        }
         char path[300];
         snprintf(path, sizeof(path), "%s/%s", wad_dir, e->d_name);
-        wad_inspect(path, e->d_name, &wads[nwads]);
+        wad_inspect(path, &wads[nwads]);
         display_name(e->d_name, names[nwads], sizeof(names[nwads]), wad_games[nwads]);
         nwads++;
+        errno = 0;
     }
+    if (dir && errno) sure = 0;
     if (dir) closedir(dir);
     nwii = titles_installed(wii, MAX_ITEMS);
+    sure_what_is_gone = sure;
 
-    // every channel WAD on the drive
-    for (int i = 0; i < nwads && nitems < MAX_ITEMS; i++) {
-        int dup = 0;
-        for (int j = 0; j < nitems; j++) dup |= wads[i].title_id && items[j].tid == wads[i].title_id;
-        if (dup) continue;
-        item *it = &items[nitems++];
+    // every channel WAD on the drive (of two with the same ID, the newer)
+    for (int i = 0; i < nwads; i++) {
+        item *it = NULL;
+        for (int j = 0; j < nitems && wads[i].title_id; j++)
+            if (items[j].tid == wads[i].title_id) it = &items[j];
+        if (it && wads[it->wad].version >= wads[i].version) continue;
+        if (!it) {
+            if (nitems >= MAX_ITEMS) break;
+            it = &items[nitems++];
+        }
         memset(it, 0, sizeof(*it));
         it->tid = wads[i].title_id;
         it->wad = i;
         it->blocks = wads[i].blocks;
-        it->action = wads[i].state == WAD_NEW      ? A_INSTALL
-                     : wads[i].state == WAD_UPDATE ? A_UPDATE
+        if (wads[i].state != WAD_REFUSED && title_protected(it->tid)) {
+            // the Homebrew Channel and Sync's own channel aren't changed from wad/
+            wads[i].state = WAD_REFUSED;
+            snprintf(wads[i].why, sizeof(wads[i].why), "%s",
+                     it->tid == SELF_TID ? "Sync's own channel is added from the Wii page"
+                                         : "Sync never replaces the Homebrew Channel");
+        }
+        it->action = wads[i].state == WAD_NEW       ? A_INSTALL
+                     : wads[i].state == WAD_UPDATE  ? A_UPDATE
                      : wads[i].state == WAD_REFUSED ? A_REFUSED
+                     : wads[i].state == WAD_OLDER   ? A_OLDER
                                                     : A_NONE;
         const char *g = wads[i].state == WAD_REFUSED ? NULL : made_for(it->tid);
         snprintf(it->game, sizeof(it->game), "%.7s", g ? g : wad_games[i]);
@@ -261,7 +278,9 @@ static void scan(void) {
             snprintf(it->game, sizeof(it->game), "%s", g);
             title_code(it->tid, it->name);
             // its game is gone and so is its WAD: ReWii deleted the game
-            it->action = !game_on_drive(g) && !title_protected(it->tid) ? A_REMOVE : A_NONE;
+            it->action = sure_what_is_gone && !game_on_drive(g) && rewii_channel(it->tid) && !title_protected(it->tid)
+                             ? A_REMOVE
+                             : A_NONE;
         }
         it->on_wii = 1;
         it->wii_blocks = wii[i].blocks;
@@ -278,7 +297,6 @@ static void scan(void) {
         if (i == 0 || items[i].group != items[i - 1].group) trows[ntrows++] = (trow){items[i].group, -1};
         trows[ntrows++] = (trow){items[i].group, i};
     }
-    if (scroll > ntrows) scroll = 0;
 }
 
 static save_item saves[MAX_SAVES];
@@ -296,33 +314,49 @@ static void self_check(void) {
     for (int i = 0; i < nwii; i++)
         if (wii[i].title_id == SELF_TID) self_installed = wii[i].version;
     if (access(path, F_OK) != 0) return;
-    wad_inspect(path, "ReWii Sync", &self_wad);
+    wad_inspect(path, &self_wad);
     if (self_wad.state == WAD_REFUSED || self_wad.title_id != SELF_TID) return;
     self_state = self_installed < 0 ? CH_ADD : self_wad.version > self_installed ? CH_UPDATE : CH_OK;
 }
 
-static const char *CHOICE_FILE = "%s/rewii/sync.json";
-
 static int never_ask(void) {
-    char path[64], buf[256] = "";
-    snprintf(path, sizeof(path), CHOICE_FILE, drive_root);
+    char path[64], buf[512];
+    snprintf(path, sizeof(path), "%s/rewii/sync.json", drive_root);
     FILE *f = fopen(path, "rb");
     if (!f) return 0;
     size_t n = fread(buf, 1, sizeof(buf) - 1, f);
     fclose(f);
     buf[n] = 0;
-    return strstr(buf, "\"ask_to_add_channel\": false") != NULL;
+    return parse_never_ask(buf);
 }
 
-static void save_never_ask(void) {
-    char path[64];
-    snprintf(path, sizeof(path), CHOICE_FILE, drive_root);
-    FILE *f = fopen(path, "wb");
-    if (!f) return;
-    fputs("{\n  \"ask_to_add_channel\": false\n}\n", f);
-    fflush(f);
-    fsync(fileno(f));
-    fclose(f);
+// Saves "Don't ask again" in rewii/sync.json. Returns 0, or -1 if it couldn't be saved
+static int save_never_ask(void) {
+    char dir[32], path[64], tmp[64];
+    snprintf(dir, sizeof(dir), "%s/rewii", drive_root);
+    snprintf(path, sizeof(path), "%s/sync.json", dir);
+    snprintf(tmp, sizeof(tmp), "%s/.sync.json.new", dir);
+    mkdir(dir, 0777);
+    FILE *f = fopen(tmp, "wb");
+    if (!f) return -1;
+    int bad = fputs("{\n  \"ask_to_add_channel\": false\n}\n", f) < 0;
+    bad |= fflush(f) != 0;
+    bad |= fsync(fileno(f)) != 0;  // libfat keeps writes in its cache until a flush
+    bad |= fclose(f) != 0;
+    if (bad || (unlink(path) != 0 && errno != ENOENT) || rename(tmp, path) != 0) {
+        unlink(tmp);
+        return -1;
+    }
+    return 0;
+}
+
+static int visible_rows(void);
+
+// Keeps a list's scroll inside it after it changed
+static void clamp_scroll(int *sc, int rows) {
+    int top = rows - visible_rows();
+    if (*sc > top) *sc = top;
+    if (*sc < 0) *sc = 0;
 }
 
 // Everything again, after a change: the channels, the saves, the Wii's details, and the
@@ -331,23 +365,36 @@ static void refresh(void) {
     scan();
     nsaves = saves_list(drive_root, saves, MAX_SAVES);
     qsort(saves, nsaves, sizeof(save_item), by_save_name);
-    if (sscroll > nsaves) sscroll = 0;
+    clamp_scroll(&scroll, ntrows);
+    clamp_scroll(&sscroll, nsaves);
     wii_info_read(&info);
     record_err[0] = 0;
     wii_record_write(drive_root, &info, wii, nwii, record_err, sizeof(record_err));
     self_check();
 }
 
+// Adds to the end of a string, cut to fit its buffer
+__attribute__((format(printf, 3, 4))) static void append(char *buf, size_t n, const char *fmt, ...) {
+    size_t used = strlen(buf);
+    if (used + 1 >= n) return;
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf + used, n - used, fmt, ap);
+    va_end(ap);
+}
+
 // "1,234"
 static void thousands(char *out, size_t n, int v) {
-    if (v >= 1000) snprintf(out, n, "%d,%03d", v / 1000, v % 1000);
-    else snprintf(out, n, "%d", v);
+    if (v >= 1000)
+        snprintf(out, n, "%d,%03d", v / 1000, v % 1000);
+    else
+        snprintf(out, n, "%d", v);
 }
 
 // what a press of Sync would do (installing only with cIOS)
 static int will(const item *it) {
-    if ((it->action == A_INSTALL || it->action == A_UPDATE) && !can_install) return A_NONE;
-    return it->action == A_REFUSED ? A_NONE : it->action;
+    if (it->action == A_INSTALL || it->action == A_UPDATE) return can_install ? it->action : A_NONE;
+    return it->action == A_REMOVE ? A_REMOVE : A_NONE;
 }
 static int will_back_up(const save_item *s) { return s->on_wii && !s->same; }
 
@@ -371,20 +418,27 @@ static void plan_words(char *out, size_t n, const int p[P_COUNT], const char *ve
     for (int i = 0; i < P_COUNT; i++) {
         if (!p[i]) continue;
         const char *noun = "";
-        if (i == P_BACKUP) noun = p[i] == 1 ? " save" : " saves";
-        else if (!channel_noun++) noun = p[i] == 1 ? " channel" : " channels";
-        snprintf(out + strlen(out), n - strlen(out), "%s%s %d%s", k == 0 ? "" : k == total - 1 ? " and " : ", ",
-                 k == 0 ? verbs[i] : verbs[i + P_COUNT], p[i], noun);
+        if (i == P_BACKUP)
+            noun = p[i] == 1 ? " save" : " saves";
+        else if (!channel_noun++)
+            noun = p[i] == 1 ? " channel" : " channels";
+        append(out, n, "%s%s %d%s",
+               k == 0           ? ""
+               : k == total - 1 ? " and "
+                                : ", ",
+               k == 0 ? verbs[i] : verbs[i + P_COUNT], p[i], noun);
         k++;
     }
 }
 // the first verb of a sentence, then the same verbs after it
-static const char *WILL[2 * P_COUNT] = {"install", "update", "remove", "back up", "install", "update", "remove", "back up"};
+static const char *WILL[2 * P_COUNT] = {"install", "update", "remove", "back up",
+                                        "install", "update", "remove", "back up"};
 static const char *DID[2 * P_COUNT] = {"Installed", "Updated", "Removed", "Backed up",
                                        "installed", "updated", "removed", "backed up"};
 
 // ------------------------------------------------------------------ the Channels and Saves pages
-enum { B_SYNC, B_SELF, B_OK = 100, B_CANCEL, B_CONFIRM, B_NEVER };
+enum { B_SYNC, B_SELF };                              // on the pages
+enum { B_OK = 100, B_CANCEL, B_CONFIRM, B_NEVER };  // in dialogs
 
 static int x0(void) { return SIDE_W + 22; }
 static int x1(void) { return gfx_w - 22; }
@@ -435,7 +489,10 @@ static void draw_row(int r, int y) {
     u32 sc;
     switch (it->action) {
         case A_INSTALL: st = "Not installed", sc = C_ORANGE; break;
-        case A_UPDATE: st = "Older version", sc = C_ORANGE; break;
+        case A_UPDATE:
+            st = wads[it->wad].version > wads[it->wad].installed ? "Older version" : "Changed", sc = C_ORANGE;
+            break;
+        case A_OLDER: st = "Newer on the Wii", sc = C_MUTED; break;
         case A_REMOVE: st = "Game not on drive", sc = C_ORANGE; break;
         case A_REFUSED: st = "Can't install", sc = C_DIM; break;
         default: st = "Installed", sc = C_GREEN; break;
@@ -447,7 +504,10 @@ static void draw_save_row(int r, int y) {
     const save_item *s = &saves[r];
     int f = ui_focused(W_ROW, r);
     ui_add(W_ROW, r, x0(), y, x1() - x0(), ROW_H);
-    const char *st = s->same ? "Backed up" : !s->on_wii ? "Only on the drive" : s->on_drive ? "Changed" : "Not backed up";
+    const char *st = s->same       ? "Backed up"
+                     : !s->on_wii  ? "Only on the drive"
+                     : s->on_drive ? "Changed"
+                                   : "Not backed up";
     u32 sc = s->same ? C_GREEN : !s->on_wii ? C_MUTED : C_ORANGE;
     char code[5];
     title_code(s->tid, code);
@@ -480,18 +540,18 @@ static void draw_plan(const char *title) {
 
 static void draw_table(int rows, int sc, void (*row)(int, int), const char *empty, const char *status) {
     int xa = x0(), xb = x1(), w = xb - xa;
-    int ty = table_y(), bottom = ty + ROW_H + visible_rows() * ROW_H;
+    int ty = table_y(), vr = visible_rows(), bottom = ty + ROW_H + vr * ROW_H;
     gfx_rect(xa, ty, w, ROW_H, C_HEAD);
     gfx_text(&font_small_bold, xa + 24, ty + 17, "Title", C_TEXT);
     gfx_text(&font_small_bold, c_id(), ty + 17, "ID", C_TEXT);
     gfx_text(&font_small_bold, c_status(), ty + 17, "Status", C_TEXT);
     gfx_text(&font_small_bold, c_size() - gfx_text_width(&font_small_bold, "Size"), ty + 17, "Size", C_TEXT);
     gfx_rect(xa, ty + ROW_H, w, bottom - ty - ROW_H, C_ROW_A);
-    for (int i = 0; i < visible_rows() && sc + i < rows; i++) row(sc + i, ty + ROW_H + i * ROW_H);
+    for (int i = 0; i < vr && sc + i < rows; i++) row(sc + i, ty + ROW_H + i * ROW_H);
     if (rows == 0) gfx_text_wrap(&font_small, xa + w / 2, ty + 70, empty, w - 40, 20, C_MUTED, 1);
-    if (rows > visible_rows()) {  // scrollbar
-        int track = bottom - ty - ROW_H, th = track * visible_rows() / rows;
-        int tpos = ty + ROW_H + (track - th) * sc / (rows - visible_rows());
+    if (vr > 0 && rows > vr) {  // scrollbar
+        int track = bottom - ty - ROW_H, th = track * vr / rows;
+        int tpos = ty + ROW_H + (track - th) * sc / (rows - vr);
         gfx_rect(xb - 3, tpos, 3, th, C_MUTED);
     }
     gfx_text(&font_small, xa, gfx_h - FOOT_H - 12, status, C_TEXT);
@@ -511,7 +571,8 @@ static void draw_page(void) {
         draw_plan("Saves");
         int backed = 0;
         for (int i = 0; i < nsaves; i++) backed += saves[i].same;
-        snprintf(status, sizeof(status), "%d save%s · %d up to date on the drive", nsaves, nsaves == 1 ? "" : "s", backed);
+        snprintf(status, sizeof(status), "%d save%s · %d up to date on the drive", nsaves, nsaves == 1 ? "" : "s",
+                 backed);
         draw_table(nsaves, sscroll, draw_save_row, "No saves on the Wii or the drive yet.", status);
         return;
     }
@@ -536,14 +597,17 @@ static void draw_wii_page(void) {
 
     char free[32] = "Unknown", channels[32], saved[112];
     if (info.free_blocks >= 0) {
-        thousands(free, sizeof(free), info.free_blocks);
-        strcat(free, " blocks");
+        char num[16];
+        thousands(num, sizeof(num), info.free_blocks);
+        snprintf(free, sizeof(free), "%s blocks", num);
     }
     int n = 0;
     for (int i = 0; i < nwii; i++) n += !title_protected(wii[i].title_id);
     snprintf(channels, sizeof(channels), n == 1 ? "1 installed" : "%d installed", n);
-    if (record_err[0]) snprintf(saved, sizeof(saved), "No: %s", record_err);
-    else snprintf(saved, sizeof(saved), "rewii/wii.json on the %s", strcmp(source, "SD card") ? "USB drive" : "SD card");
+    if (record_err[0])
+        snprintf(saved, sizeof(saved), "No: %s", record_err);
+    else
+        snprintf(saved, sizeof(saved), "rewii/wii.json on the %s", strcmp(source, "SD card") ? "USB drive" : "SD card");
 
     char self[64];
     if (self_state == CH_UPDATE)
@@ -551,7 +615,7 @@ static void draw_wii_page(void) {
                  self_installed & 0xff, self_wad.version >> 8, self_wad.version & 0xff);
     else
         snprintf(self, sizeof(self), "On the Wii Menu (%d.%d)", self_installed >> 8, self_installed & 0xff);
-    const char *self_value = self_state == CH_ADD ? "Not added to the Wii Menu"
+    const char *self_value = self_state == CH_ADD  ? "Not added to the Wii Menu"
                              : self_installed >= 0 ? self
                                                    : "Not on the drive (set the drive up in ReWii)";
     struct {
@@ -561,7 +625,9 @@ static void draw_wii_page(void) {
         {"Region", info.region, C_TEXT},
         {"Wii Menu", info.menu, C_TEXT},
         {"d2x cIOS",
-         !info.cios ? "Not installed" : can_install ? "Installed in slot 249" : "In slot 249, but it didn't start",
+         !info.cios    ? "Not installed"
+         : can_install ? "Installed in slot 249"
+                       : "In slot 249, but it didn't start",
          info.cios && can_install ? C_GREEN : C_ORANGE},
         {"Free space", free, C_TEXT},
         {"Channels", channels, C_TEXT},
@@ -582,12 +648,14 @@ static void draw_wii_page(void) {
         y += 50;
     }
     if (!can_install)
-        gfx_text_wrap(&font_small, xa, y + 14, "Installing channels needs d2x cIOS. wii.hacks.guide shows how to add it.",
-                      w, 19, C_MUTED, 0);
+        gfx_text_wrap(&font_small, xa, y + 14,
+                      "Installing channels needs d2x cIOS. wii.hacks.guide shows how to add it.", w, 19, C_MUTED, 0);
 }
 
 // ------------------------------------------------------------------ dialogs
-static void message_lines(int x, int *y, const char *s, int w) { *y = gfx_text_wrap(&font_small, x, *y, s, w, 19, C_TEXT, 0); }
+static void message_lines(int x, int *y, const char *s, int w) {
+    *y = gfx_text_wrap(&font_small, x, *y, s, w, 19, C_TEXT, 0);
+}
 
 // Shows a dialog with buttons ({id, label}...) and returns the id chosen, or -1 for B.
 static int ask(const char *title, const char *body, const char *more, const int *ids, const char **labels, int nb,
@@ -614,8 +682,10 @@ static int ask(const char *title, const char *body, const char *more, const int 
             ui_button(ids[i], bx, by, labels[i], 1);
             bx -= 8;
         }
-        if (first) gfx_present_fade(6);
-        else gfx_present();
+        if (first)
+            gfx_present_fade(6);
+        else
+            gfx_present();
         switch (ui_wait()) {
             case EV_ACTIVATE:
                 if (ui_focus_kind() == W_BUTTON) return ui_focus_id();
@@ -625,6 +695,40 @@ static int ask(const char *title, const char *body, const char *more, const int 
             default: break;
         }
     }
+}
+
+// What Sync will do with a channel, and why (A on its row)
+static void explain(const trow *t) {
+    if (t->item < 0) return;
+    const item *it = &items[t->item];
+    const wad_info *w = it->wad >= 0 ? &wads[it->wad] : NULL;
+    char body[200];
+    switch (it->action) {
+        case A_REFUSED: snprintf(body, sizeof(body), "Sync won't install it: %s.", w ? w->why : "unknown"); break;
+        case A_OLDER:
+            snprintf(body, sizeof(body), "The Wii has a newer version (%u) than the drive (%u), so Sync leaves it.",
+                     w ? w->installed : 0, w ? w->version : 0);
+            break;
+        case A_INSTALL: snprintf(body, sizeof(body), "Sync will install it from the drive's wad folder."); break;
+        case A_UPDATE:
+            snprintf(body, sizeof(body), "The drive has a different copy. Sync will install it over the Wii's.");
+            break;
+        case A_REMOVE:
+            snprintf(body, sizeof(body),
+                     "ReWii made it for %s, which is gone from the drive, and so is its WAD. Sync will "
+                     "remove it and keep its save.",
+                     it->game);
+            break;
+        default:
+            snprintf(body, sizeof(body), "%s",
+                     !it->on_wii ? "It isn't on the Wii."
+                     : w         ? "The Wii has the same copy as the drive."
+                                 : "Sync leaves it as it is.");
+            break;
+    }
+    static const int ok_id[] = {B_OK};
+    static const char *ok_label[] = {"OK"};
+    ask(it->name, body, NULL, ok_id, ok_label, 1, B_OK);
 }
 
 static const char *busy_title;
@@ -657,13 +761,12 @@ static void progress(u64 done, u64 total) {
 static void report(const int done[P_COUNT], int failed, char fails[][160], int nf) {
     const char *title = !failed ? "Done" : failed == 1 ? "1 thing didn't sync" : "Some things didn't sync";
     char body[800] = "";
-    int o = 0;
     if (plan_total(done)) {
         char words[120];
         plan_words(words, sizeof(words), done, DID);
-        o += snprintf(body, sizeof(body), "%s.", words);
+        append(body, sizeof(body), "%s.", words);
     }
-    for (int i = 0; i < nf && i < 4; i++) o += snprintf(body + o, sizeof(body) - o, "%s%s", o ? "  " : "", fails[i]);
+    for (int i = 0; i < nf && i < 4; i++) append(body, sizeof(body), "%s%s", body[0] ? "  " : "", fails[i]);
     static const int ids[] = {B_OK};
     static const char *labels[] = {"OK"};
     ask(title, body, NULL, ids, labels, 1, B_OK);
@@ -690,6 +793,25 @@ static void do_sync(void) {
         static const char *labels[] = {"Cancel", "Sync anyway"};
         if (ask("Not enough space", body, NULL, ids, labels, 2, B_CANCEL) != B_CONFIRM) return;
     }
+    if (p[P_REMOVE]) {
+        // say which: removing is the one thing Sync does that the drive can't undo
+        char body[400] = "The games of these channels are gone from the drive: ";
+        for (int i = 0, k = 0; i < nitems; i++) {
+            if (will(&items[i]) != A_REMOVE) continue;
+            if (k == 6) {
+                append(body, sizeof(body), ", and %d more", p[P_REMOVE] - k);
+                break;
+            }
+            append(body, sizeof(body), "%s%s", k++ ? ", " : "", items[i].name);
+        }
+        append(body, sizeof(body), ".");
+        const char *more = "Their saves stay on the Wii.";
+        static const int ids[] = {B_CANCEL, B_CONFIRM};
+        static const char *labels[] = {"Cancel", "Remove and sync"};
+        char title[64];
+        snprintf(title, sizeof(title), p[P_REMOVE] == 1 ? "Remove 1 channel?" : "Remove %d channels?", p[P_REMOVE]);
+        if (ask(title, body, more, ids, labels, 2, B_CANCEL) != B_CONFIRM) return;
+    }
     int done[P_COUNT] = {0}, failed = 0;
     static char fails[8][160];
     busy_title = "Syncing", busy_n = plan_total(p), busy_k = 0;
@@ -700,15 +822,20 @@ static void do_sync(void) {
             if (a == A_NONE || (pass == 0) != (a == A_REMOVE)) continue;
             busy_k++;
             snprintf(busy_name, sizeof(busy_name), "%s %s",
-                     a == A_REMOVE ? "Removing" : a == A_UPDATE ? "Updating" : "Installing", it->name);
+                     a == A_REMOVE   ? "Removing"
+                     : a == A_UPDATE ? "Updating"
+                                     : "Installing",
+                     it->name);
             busy_pct = -1;
             progress(0, 1);
             char err[96];
             int r = a == A_REMOVE ? title_remove(it->tid, err, sizeof(err))
                                   : wad_install(&wads[it->wad], progress, err, sizeof(err));
             int k = a == A_REMOVE ? P_REMOVE : a == A_UPDATE ? P_UPDATE : P_INSTALL;
-            if (r == 0) done[k]++;
-            else if (failed++ < 8) snprintf(fails[failed - 1], sizeof(fails[0]), "%s: %s.", it->name, err);
+            if (r == 0)
+                done[k]++;
+            else if (failed++ < 8)
+                snprintf(fails[failed - 1], sizeof(fails[0]), "%s: %s.", it->name, err);
         }
     for (int i = 0; i < nsaves; i++) {
         save_item *s = &saves[i];
@@ -718,8 +845,10 @@ static void do_sync(void) {
         busy_pct = -1;
         progress(0, 1);
         char err[96];
-        if (save_backup(drive_root, s->tid, err, sizeof(err)) == 0) done[P_BACKUP]++;
-        else if (failed++ < 8) snprintf(fails[failed - 1], sizeof(fails[0]), "%s: %s.", s->name, err);
+        if (save_backup(drive_root, s->tid, err, sizeof(err)) == 0)
+            done[P_BACKUP]++;
+        else if (failed++ < 8)
+            snprintf(fails[failed - 1], sizeof(fails[0]), "%s: %s.", s->name, err);
     }
     report(done, failed, fails, failed);
     refresh();
@@ -790,8 +919,13 @@ static void self_offer(void) {
         int r = ask("Add ReWii Sync to the Wii Menu?",
                     "Then you can open Sync from the Wii Menu, without the Homebrew Channel.",
                     "The Wii page can add it later too.", ids, labels, 3, B_CONFIRM);
-        if (r == B_NEVER) save_never_ask();
-        else if (r == B_CONFIRM) self_install();
+        static const int ok_id[] = {B_OK};
+        static const char *ok_label[] = {"OK"};
+        if (r == B_NEVER && save_never_ask() < 0)
+            ask("Couldn't save that", "Sync couldn't write rewii/sync.json on the drive, so it will ask again.", NULL,
+                ok_id, ok_label, 1, B_OK);
+        else if (r == B_CONFIRM)
+            self_install();
     } else if (self_state == CH_UPDATE) {
         static const int ids[] = {B_CANCEL, B_CONFIRM};
         static const char *labels[] = {"Not now", "Update"};
@@ -856,7 +990,7 @@ int main(int argc, char **argv) {
     can_install = ios_ok >= 0 && IOS_GetVersion() == CIOS;
     gfx_init();
     ui_init();
-    ISFS_Initialize();
+    int storage_ok = ISFS_Initialize() >= 0;
 
     // the USB drive ReWii set up, or else the SD card
     if (mount_usb()) {
@@ -871,14 +1005,24 @@ int main(int argc, char **argv) {
         leave();
     }
 
+    if (!storage_ok) {
+        centered("The Wii's storage can't be read", "Open Sync again. If this keeps happening, the Wii needs a look.",
+                 1);
+        gfx_present_fade(8);
+        while (ui_wait() != EV_HOME) {}
+        leave();
+    }
     refresh();
     ui_focus(W_BUTTON, B_SYNC);
     for (int first = 1;; first = 0) {
         draw_page();
-        if (first) gfx_present_fade(8);
-        else gfx_present();
+        if (first)
+            gfx_present_fade(8);
+        else
+            gfx_present();
         if (first) {
             self_offer();
+            ui_focus(W_BUTTON, B_SYNC);
             continue;
         }
         int fk = ui_focus_kind(), fi = ui_focus_id(), *sc = page_scroll();
@@ -894,7 +1038,10 @@ int main(int argc, char **argv) {
                 if (ui_focus_kind() == W_ROW && ui_focus_id() + 1 < page_rows())
                     ++*sc, ui_focus(W_ROW, ui_focus_id() + 1);
                 break;
-            case EV_HOME: fatUnmount(drive_root); leave(); break;
+            case EV_HOME:
+                fatUnmount(drive_root);
+                leave();
+                break;
             case EV_ACTIVATE:
                 if (ui_focus_kind() == W_SECTION) {
                     section = ui_focus_id();
@@ -906,6 +1053,8 @@ int main(int argc, char **argv) {
                     if (can_install) self_install();
                 } else if (ui_focus_kind() == W_ROW && section == S_SAVES && ui_focus_id() < nsaves) {
                     do_restore(&saves[ui_focus_id()]);
+                } else if (ui_focus_kind() == W_ROW && section == S_CHANNELS && ui_focus_id() < ntrows) {
+                    explain(&trows[ui_focus_id()]);
                 }
                 break;
             default: break;

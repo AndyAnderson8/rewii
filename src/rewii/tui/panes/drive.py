@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 from collections.abc import Callable
 
 from textual import on, work
@@ -147,9 +147,17 @@ class DrivePane(Pane):
             ds = DR.list_drives()
         except Exception:
             ds = []
-        self.from_thread(self._fill_drives, ds, {d.id for d in ds if looks_like_wii_drive(d)})
+        # read here, not on the UI thread: the drive may be slow or asleep
+        lay = self.layout_
+        record = (lay.root, WR.read(lay)) if lay else None
+        self.from_thread(self._fill_drives, ds, {d.id for d in ds if looks_like_wii_drive(d)}, record)
 
-    def _fill_drives(self, ds: list[DR.Drive], wii: frozenset[str] | set[str] = frozenset()) -> None:
+    def _fill_drives(
+        self,
+        ds: list[DR.Drive],
+        wii: frozenset[str] | set[str] = frozenset(),
+        seen_record: Optional[tuple[Path, Optional[WR.WiiRecord]]] = None,
+    ) -> None:
         t = self.query_one("#drives", MarkTable)
         before = self._cur_drive()
         self.drives = ds
@@ -188,7 +196,8 @@ class DrivePane(Pane):
             t.move_cursor(row=ids.index(want))
         lay = self.layout_
         # a Text, not markup: a Windows root ("E:\\") would escape a closing tag
-        record = WR.read(lay) if lay else None
+        # (the record read for another drive, if the drive in use changed since, isn't shown)
+        record = seen_record[1] if lay and seen_record and seen_record[0] == lay.root else None
         when = f" ({record.written})" if record and record.written else ""
         wii_line = f"\nThe Wii, as ReWii Sync last saw it{when}: {record.summary()}" if record else ""
         self.query_one("#current", Label).update(
@@ -519,7 +528,9 @@ class DrivePane(Pane):
                 return
             from ...core import syncapp
 
-            res = await self.job("Putting ReWii Sync on the drive", lambda p, c: syncapp.put_on_drive(drive))
+            res = await self.job(
+                "Putting ReWii Sync on the drive", lambda p, c: syncapp.put_on_drive(drive), cancellable=False
+            )
             if res is not FAILED and res[1]:
                 self.app.notify(res[1], severity="information" if res[0] else "warning")
             self.reload()

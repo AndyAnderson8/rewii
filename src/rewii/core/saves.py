@@ -699,8 +699,12 @@ def discover_saves(
         except OSError:
             return []
 
-    # SaveGame Manager GX: savegames/<tid16>/ (extract) and any data.bin inside
+    # SaveGame Manager GX: savegames/<tid16>/ (extract) and any data.bin inside. Names
+    # starting with "." are skipped: ReWii Sync's unfinished copies (".<tid16>.new") and
+    # the files macOS adds ("._banner.bin").
     for p in children(lay.savegames):
+        if p.name.startswith("."):
+            continue
         if p.is_dir():
             if (p / "banner.bin").is_file():
                 add(p, APP_SGM)

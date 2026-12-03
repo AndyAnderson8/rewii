@@ -51,8 +51,25 @@ def test_read_app(tmp_path):
     for name, data in app("0.3").files.items():
         (tmp_path / name).write_bytes(data)
     assert S.read_app(tmp_path) == app("0.3")
+    (tmp_path / "meta.xml").write_bytes(meta("one"))  # no channel can be made without a version
+    assert S.read_app(tmp_path) is None
+    (tmp_path / "meta.xml").write_bytes(meta("0.3"))
     (tmp_path / "icon.png").unlink()
     assert S.read_app(tmp_path) is None
+
+
+def test_versions_agree():
+    """Sync's version is in two places: meta.xml (the Homebrew Channel, ReWii) and
+    wiiinfo.h (what Sync writes in wii.json)."""
+    import re
+    from pathlib import Path
+
+    sync = Path(__file__).resolve().parent.parent / "sync"
+    meta_xml = (sync / "apps" / "ReWiiSync" / "meta.xml").read_text("utf-8")
+    header = (sync / "source" / "wiiinfo.h").read_text("utf-8")
+    (in_meta,) = re.findall(r"<version>(.*?)</version>", meta_xml)
+    (in_header,) = re.findall(r'#define SYNC_VERSION "(.*?)"', header)
+    assert in_meta == in_header
 
 
 def test_channel_wad():
@@ -73,7 +90,15 @@ def test_channel_wad():
 
 def test_title_version_range():
     with pytest.raises(F.ForwarderError):
-        F.build_wad(S.build_banner(app()), b"dol", "RWSY", cert_chain=CERTS, channel_id="RWSY", title_version=0x10000)
+        F.build_wad(S.build_banner(), b"dol", "RWSY", cert_chain=CERTS, channel_id="RWSY", title_version=0x10000)
+
+
+def wad_version(path) -> int:
+    from libWiiPy.title import wad as W
+
+    w = W.WAD()
+    w.load(path.read_bytes())
+    return struct.unpack(">H", w.get_tmd_data()[0x1DC:0x1DE])[0]
 
 
 def test_put_on_drive(lay):
@@ -81,15 +106,33 @@ def test_put_on_drive(lay):
     assert ok and note == "ReWii Sync 0.1 is on the drive."
     folder = lay.apps / "ReWiiSync"
     assert sorted(p.name for p in folder.iterdir()) == ["boot.dol", "channel.wad", "icon.png", "meta.xml"]
-    assert S.drive_version(lay) == "0.1"
+    assert S.drive_version(lay) == "0.1" and S.channel_current(lay, app("0.1"))
     assert S.put_on_drive(lay, app("0.1"), CERTS) == (True, "")  # nothing to do
     assert S.put_on_drive(lay, app("0.2"), CERTS) == (True, "ReWii Sync 0.2 is on the drive.")
-    wad = (folder / "channel.wad").read_bytes()
-    from libWiiPy.title import wad as W
+    assert wad_version(folder / "channel.wad") == 2
+    assert not S.channel_current(lay, app("0.1")) and not S.channel_current(lay, app("0.2", dol=b"other"))
 
-    w = W.WAD()
-    w.load(wad)
-    assert struct.unpack(">H", w.get_tmd_data()[0x1DC:0x1DE])[0] == 2
+
+def test_a_current_drive_needs_no_certificates(lay, monkeypatch):
+    """Setting up a drive that already has this Sync and its channel works offline."""
+    S.put_on_drive(lay, app("0.2"), CERTS)
+
+    def offline() -> bytes:
+        raise F.ForwarderError("no internet")
+
+    monkeypatch.setattr("rewii.core.nus.cert_chain", offline)
+    assert S.put_on_drive(lay, app("0.2")) == (True, "")
+
+
+def test_a_newer_sync_on_the_drive_stays(lay):
+    S.put_on_drive(lay, app("0.3", dol=b"\0" * 0x100 + b"new"), CERTS)
+    (lay.apps / "ReWiiSync" / "channel.wad").unlink()
+    ok, note = S.put_on_drive(lay, app("0.2"), CERTS)  # an older ReWii
+    assert ok and note == "ReWii Sync 0.3 is on the drive."  # its channel, made from its own files
+    assert S.drive_version(lay) == "0.3" and wad_version(lay.apps / "ReWiiSync" / "channel.wad") == 3
+    (lay.apps / "ReWiiSync" / "icon.png").unlink()
+    ok, note = S.put_on_drive(lay, app("0.2"), CERTS)
+    assert not ok and "newer ReWii Sync (0.3) with files missing" in note and S.drive_version(lay) == "0.3"
 
 
 def test_put_on_drive_problems(lay, monkeypatch):
@@ -104,6 +147,10 @@ def test_put_on_drive_problems(lay, monkeypatch):
     ok, note = S.put_on_drive(lay, app())
     assert not ok and note == "ReWii Sync is on the drive, but its channel couldn't be made: no certificates"
     assert S.drive_version(lay) == "0.1"
+    from rewii.core import setup
+
+    report = setup.SetupReport(setup.osc.StarterKitReport(), sync_note=note, sync_ok=False)
+    assert report.lines()[1]  # the drive set-up says something went wrong
 
 
 def test_drive_check(lay, monkeypatch):
@@ -121,7 +168,24 @@ def test_drive_check(lay, monkeypatch):
     assert sync_findings() == []
     (lay.apps / "ReWiiSync" / "channel.wad").unlink()
     (f,) = sync_findings()
-    assert "channel isn't on the drive" in f.message
+    assert "channel on the drive is missing or out of date" in f.message
+    # the app was updated but its channel couldn't be: the old channel is noticed
+    import shutil
+
+    shutil.rmtree(lay.apps / "ReWiiSync")
+    S.put_on_drive(lay, app("0.1"), CERTS)
+    (lay.apps / "ReWiiSync" / "channel.wad").rename(lay.root / "old.wad")
+    monkeypatch.setattr("rewii.core.nus.cert_chain", lambda: (_ for _ in ()).throw(F.ForwarderError("offline")))
+    S.put_on_drive(lay, app("0.2"))
+    (lay.root / "old.wad").rename(lay.apps / "ReWiiSync" / "channel.wad")
+    (f,) = sync_findings()
+    assert "out of date" in f.message
+    (lay.apps / "ReWiiSync" / "meta.xml").write_text("<app/>")
+    (f,) = sync_findings()
+    assert "has no version in its meta.xml" in f.message
+    # a newer Sync from a newer ReWii: nothing to fix
+    S.put_on_drive(lay, app("0.3"), CERTS)
+    assert sync_findings() == []
     monkeypatch.setattr(S, "bundled", lambda: None)  # a checkout without Sync built: no finding
     assert sync_findings() == []
 
@@ -133,7 +197,7 @@ def test_banner():
 
     from rewii.core import gcforwarder as G
 
-    bnr = S.build_banner(app())
+    bnr = S.build_banner()
     imet = bnr[0x40:0x640]
     assert imet[0x40:0x44] == b"IMET"
     md5 = imet[0x5F0:0x600]
@@ -156,3 +220,14 @@ def test_banner():
     assert bns[:4] == b"BNS " and bns[0x20:0x24] == b"INFO"
     codec, loop, channels, _, rate = struct.unpack(">BBBBH", bns[0x28:0x2E])
     assert (codec, loop, channels, rate) == (0, 1, 1, 32000)
+    # the channel's entry: its data offset (from DATA+8), then its coefficients' offset
+    # (from INFO+8), as in the Wii's own banners (see the GameCube banner template)
+    body = bns[0x28:]  # INFO+8, which the offsets count from
+    (table,) = struct.unpack(">I", body[0x10:0x14])
+    (entry,) = struct.unpack(">I", body[table : table + 4])
+    data_off, coef_off, zero = struct.unpack(">III", body[entry : entry + 12])
+    assert (data_off, coef_off, zero) == (0, 0x28, 0)
+    coefs = struct.unpack(">16h", body[coef_off : coef_off + 32])
+    _gain, ps = struct.unpack(">hH", body[coef_off + 32 : coef_off + 36])
+    (data_at,) = struct.unpack(">I", bns[0x18:0x1C])
+    assert any(coefs) and ps == bns[data_at + 8]  # the first frame's predictor and scale

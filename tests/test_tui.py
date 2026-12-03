@@ -167,7 +167,7 @@ def _game(gid: str, path: str, title: str = "T", platform: str = "wii") -> G.Gam
     return G.Game(gid, title, title, platform, 0, "NTSC-U", "ISO", Path(path), [Path(path)], 1, "drive")
 
 
-def _wad(path: str, game_id: str | None, ascii_id: str = "UAAE") -> W.WadInfo:
+def _wad(path: str, game_id: str | None, ascii_id: str = "UAAE", contents: tuple[str, ...] = ()) -> W.WadInfo:
     w = W.WadInfo(
         path=Path(path),
         title_id="00010001" + ascii_id.encode().hex(),
@@ -187,6 +187,7 @@ def _wad(path: str, game_id: str | None, ascii_id: str = "UAAE") -> W.WadInfo:
         tmd_fakesigned=True,
         ticket_fakesigned=True,
         hashes_ok=None,
+        content_hashes=contents,
     )
     w.__dict__["forwarder_game_id"] = game_id  # what reading the WAD's loader would say
     return w
@@ -224,21 +225,35 @@ def test_rows_pair_games_with_their_channels_and_list_other_wads():
 
 
 def test_rows_say_which_channels_sync_saw_on_the_wii():
-    from rewii.core.wiirecord import WiiRecord
+    from rewii.core.wiirecord import Installed, WiiRecord, channel_title_id
 
-    games = [_game("RAAE01", "/d/a.wbfs"), _game("RBBE01", "/d/b.wbfs"), _game("RCCE01", "/d/c.wbfs")]
-    wads = [_wad("/d/wad/A.wad", "RAAE01", "UAAE"), _wad("/d/wad/Zelda VC.wad", None, "NACE")]
-    wii = WiiRecord("", "USA", "4.3U", True, 100, {"UAAE": 1, "NACE": 1, "UBBE": 2})
+    built, rebuilt = ("aa" * 20, "bb" * 20), ("aa" * 20, "cc" * 20)
+    games = [
+        _game("RAAE01", "/d/a.wbfs"),
+        _game("RAAE01", "/d/a2.wbfs"),  # the same game twice: one WAD
+        _game("RBBE01", "/d/b.wbfs"),
+        _game("RCCE01", "/d/c.wbfs"),
+    ]
+    wads = [_wad("/d/wad/A.wad", "RAAE01", "UAAE", built), _wad("/d/wad/Zelda VC.wad", None, "NACE")]
+
+    def record(**channels: Installed) -> WiiRecord:
+        return WiiRecord("", "USA", "4.3U", True, 100, {channel_title_id(k): v for k, v in channels.items()})
+
+    wii = record(UAAE=Installed(1, built), NACE=Installed(1), UBBE=Installed(2))
     rows = build_rows(games, wads, known={"RBBE01": "UBBE", "RCCE01": "UCCE"}, wii=wii)
+    a = [r for r in rows if r.game and r.game.game_id == "RAAE01"]
+    assert all(r.channel == "on the Wii" and r.wads_on_wii == [Path("/d/wad/A.wad")] for r in a)  # its WAD can go
     by = {r.game.game_id: r for r in rows if r.game}
-    assert by["RAAE01"].channel == "on the Wii" and by["RAAE01"].wads_on_wii == 1  # its WAD can go
     assert by["RBBE01"].channel == "on the Wii"  # made earlier, and Sync saw it installed
     assert by["RCCE01"].channel == "made earlier"  # not on the Wii, as far as Sync knows
     vc = next(r for r in rows if r.wad is not None)
-    assert vc.channel == "on the Wii"
-    # an older copy on the Wii: the WAD is still waiting
-    wii_old = WiiRecord("", "USA", "4.3U", True, 100, {"UAAE": 0})
-    rows = build_rows(games, wads, wii=wii_old)
+    assert vc.channel == "on the Wii"  # Sync didn't record its contents: its version counts
+    # the channel was rebuilt (same ID and version, new contents): the new WAD is waiting
+    wads[0] = _wad("/d/wad/A.wad", "RAAE01", "UAAE", rebuilt)
+    rows = build_rows(games, wads, wii=wii)
+    assert next(r for r in rows if r.game and r.game.game_id == "RAAE01").channel == "ready"
+    # an older copy on the Wii, recorded without contents: the WAD is still waiting
+    rows = build_rows(games, [_wad("/d/wad/A.wad", "RAAE01")], wii=record(UAAE=Installed(0)))
     assert next(r for r in rows if r.game and r.game.game_id == "RAAE01").channel == "ready"
 
 

@@ -5,29 +5,28 @@
 #include <gccore.h>
 #include <stddef.h>
 
-// Ordinary channels (Wii Shop titles, Virtual Console, WiiWare, ReWii's game channels).
-// Sync installs nothing else: system menus, IOS, BC, MIOS and hidden titles are refused.
-#define TITLE_TYPE_CHANNEL 0x00010001u
+#include "titles.h"
 
 typedef enum {
-    WAD_NEW,        // not on the Wii yet
-    WAD_UPDATE,     // on the Wii, but different
-    WAD_SAME,       // on the Wii exactly like this
-    WAD_REFUSED,    // not an ordinary channel, or not a WAD Sync understands
+    WAD_NEW,      // not on the Wii yet
+    WAD_UPDATE,   // on the Wii, but different (and not older)
+    WAD_SAME,     // on the Wii exactly like this
+    WAD_OLDER,    // the Wii has a newer version: left alone
+    WAD_REFUSED,  // not an ordinary channel, or not a WAD Sync understands
 } wad_state;
 
 typedef struct {
     char path[256];
-    char name[64];  // file name, cut to fit the screen
     u64 title_id;
     u16 version;
+    u16 installed;  // the version on the Wii, for WAD_UPDATE, WAD_SAME and WAD_OLDER
     u32 blocks;     // Wii Menu blocks (128 KB) its contents take
     wad_state state;
-    char why[96];   // for WAD_REFUSED: what's wrong
+    char why[96];  // for WAD_REFUSED: what's wrong
 } wad_info;
 
 // Read a WAD's header and TMD and compare it with what is installed.
-void wad_inspect(const char *path, const char *name, wad_info *out);
+void wad_inspect(const char *path, wad_info *out);
 
 // Install a WAD. Returns 0, or a negative error with a message in err.
 // progress is called with bytes written so far and the total.

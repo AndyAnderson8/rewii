@@ -29,10 +29,12 @@ class SetupReport:
     kit: osc.StarterKitReport
     online_note: str = ""  # why the loader's online server wasn't set ("" = it was, or n/a)
     sync_note: str = ""  # what happened to ReWii Sync ("" = it was already there)
+    sync_ok: bool = True  # Sync and its channel are on the drive
 
     def lines(self) -> tuple[list[str], bool]:
         """Plain-language lines for the user and whether anything went wrong."""
         lines, bad = osc.kit_lines(self.kit)
+        bad = bad or not self.sync_ok
         if self.sync_note:
             lines.append(self.sync_note)
         if self.online_note:
@@ -59,7 +61,8 @@ def setup_drive(
     kit = osc.install_starter_kit(layout, settings.console_type, which, progress, cancel)
     if cancel is not None:
         cancel.check()
-    _ok, sync_note = syncapp.put_on_drive(layout)
+    # (a copy of ReWii run from source may not have built Sync: then there's nothing to put)
+    sync_ok, sync_note = syncapp.put_on_drive(layout) if syncapp.bundled() is not None else (True, "")
     note = ""
     try:
         from .online import apply_loader_defaults
@@ -70,4 +73,4 @@ def setup_drive(
         raise
     except Exception as e:  # noqa: BLE001 - reported; the apps are installed anyway
         note = f"USB Loader GX's settings weren't set: {explain_os_error(e, layout.root)}"
-    return SetupReport(kit, note, sync_note)
+    return SetupReport(kit, note, sync_note, sync_ok)

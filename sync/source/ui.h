@@ -28,13 +28,12 @@
 #define SIDE_W 0  // sections are tabs in the title bar, so pages get the full width
 
 // What the pointer and the D-pad can land on
-enum { W_SECTION, W_BUTTON, W_ROW, W_DIALOG };
+enum { W_SECTION, W_BUTTON, W_ROW };
 
 // Things ui_wait reports
 typedef enum {
     EV_REDRAW,    // the focus moved: draw again
     EV_ACTIVATE,  // A on the focused widget
-    EV_PLUS,      // + (select all)
     EV_BACK,      // B
     EV_HOME,      // HOME
     EV_EDGE_UP,   // D-pad up/down with nothing further that way (scroll a list)
@@ -50,17 +49,15 @@ int ui_focused(int kind, int id);
 void ui_focus(int kind, int id);  // move the focus (e.g. after scrolling)
 int ui_focus_kind(void);
 int ui_focus_id(void);
-int ui_has(int kind, int id);  // is that widget on screen now
 
 // Waits for something to happen, drawing the pointer over the screen drawn last.
 ui_ev ui_wait(void);
 
 // ReWii's frame: title bar (with the sections as tabs and where Sync reads from), and key hints
-// ({"A", "Select", "+", "Select all", NULL}).
+// ({"A", "Select", "HOME", "Leave", NULL}).
 void ui_frame(const char *source, const char **sections, int current, const char **hints);
 // A button; returns its width. Disabled buttons can still be focused, as in ReWii.
 int ui_button(int id, int x, int y, const char *label, int enabled);
-void ui_checkbox(int x, int y, int checked, int enabled, u32 on_color);
 // A dialog box in the middle of the screen over a dimmed background; returns its inside x.
 int ui_dialog(int w, int h, const char *title, int *y);
 

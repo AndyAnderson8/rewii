@@ -14,9 +14,10 @@ while the version is 0.x, releases are marked as pre-releases.
 - Setting up a drive puts ReWii Sync on it, with Sync's own channel. Opened from the
   Homebrew Channel, Sync offers to add that channel to the Wii Menu, and to update it
   later. The channel has an animated tile and banner in ReWii's colours and a short music
-  loop. The drive check notices when Sync is missing or older than ReWii's copy.
+  loop. The drive check notices when Sync is missing or older than ReWii's copy, or its
+  channel on the drive is out of date.
 - When Sync has run, Games marks channels it saw on the Wii as "on the Wii" and counts
-  the WADs that are safe to delete, and Drive shows the Wii's menu version, cIOS and
+  the WADs that are safe to delete (the Wii has exactly what's in them), and Drive shows the Wii's menu version, cIOS and
   free space.
 
 ### Fixed

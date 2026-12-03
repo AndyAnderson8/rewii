@@ -1,0 +1,29 @@
+# Sync's clang-tidy checks (sync/tools/lint.sh runs them): bugs, security and the
+# analyser. Left out: checks that fight C on the Wii (no Annex K _s functions in newlib,
+# narrowing on a 32-bit CPU, swappable int parameters) or that only restate style.
+Checks: >
+  -*,
+  bugprone-*,
+  cert-*,
+  clang-analyzer-*,
+  misc-redundant-expression,
+  misc-misleading-identifier,
+  performance-*,
+  portability-*,
+  readability-misleading-indentation,
+  readability-duplicate-include,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-narrowing-conversions,
+  -bugprone-implicit-widening-of-multiplication-result,
+  -bugprone-reserved-identifier,
+  -bugprone-assignment-in-if-condition,
+  -bugprone-casting-through-void,
+  -bugprone-suspicious-string-compare,
+  -bugprone-multi-level-implicit-pointer-conversion,
+  -cert-dcl37-c,
+  -cert-err33-c,
+  -cert-err34-c,
+  -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling,
+  -performance-no-int-to-ptr
+WarningsAsErrors: '*'
+HeaderFilterRegex: 'source/.*'
