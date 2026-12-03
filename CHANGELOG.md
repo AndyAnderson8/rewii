@@ -5,6 +5,8 @@ while the version is 0.x, releases are marked as pre-releases.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-02
+
 ReWii is now a tool for the Wii's USB drive only, and nearly every screen was reworked
 to be simpler. Everything below is compared with 0.1.0.
 
@@ -289,5 +291,6 @@ Single-file apps for Windows (x86-64), macOS (Apple silicon and Intel) and Linux
 (x86-64). `SHA256SUMS.txt` lists their checksums. On macOS the first launch needs
 right-click → Open (the app isn't signed).
 
-[Unreleased]: https://github.com/AndyAnderson8/rewii/compare/v0.1.0...dev
+[Unreleased]: https://github.com/AndyAnderson8/rewii/compare/v0.2.0...dev
+[0.2.0]: https://github.com/AndyAnderson8/rewii/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/AndyAnderson8/rewii/releases/tag/v0.1.0
