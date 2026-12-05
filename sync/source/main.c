@@ -27,6 +27,7 @@
 #include "parse.h"
 #include "titles.h"
 #include "ui.h"
+#include "usb.h"
 #include "saves.h"
 #include "wad.h"
 #include "wiiinfo.h"
@@ -438,7 +439,7 @@ static const char *DID[2 * P_COUNT] = {"Installed", "Updated", "Removed", "Backe
 
 // ------------------------------------------------------------------ the Channels and Saves pages
 enum { B_SYNC, B_SELF };                              // on the pages
-enum { B_OK = 100, B_CANCEL, B_CONFIRM, B_NEVER };  // in dialogs
+enum { B_OK = 100, B_CANCEL, B_CONFIRM, B_NEVER, B_RETRY };  // in dialogs and messages
 
 static int x0(void) { return SIDE_W + 22; }
 static int x1(void) { return gfx_w - 22; }
@@ -951,13 +952,35 @@ static void leave(void) {
 
 static int cx_main(void) { return SIDE_W + (gfx_w - SIDE_W) / 2; }
 
-static void centered(const char *title, const char *body, int hints) {
-    static const char *LEAVE[] = {"HOME", "Leave", NULL};
+// A message on its own (no tabs: there's nothing to show in them yet), with a Try again
+// button when retry is set
+static void centered(const char *title, const char *body, int retry) {
+    static const char *RETRY_HINTS[] = {"A", "Try again", "HOME", "Leave", NULL};
     ui_begin();
-    ui_frame(source, SECTIONS, 0, hints ? LEAVE : NULL);
+    ui_frame(source, NULL, -1, retry ? RETRY_HINTS : NULL);
     int cx = cx_main();
     gfx_text(&font_bold, cx - gfx_text_width(&font_bold, title) / 2, 240, title, C_TEXT);
-    gfx_text_wrap(&font_small, cx, 266, body, gfx_w - SIDE_W - 80, 20, C_MUTED, 1);
+    int y = gfx_text_wrap(&font_small, cx, 266, body, gfx_w - SIDE_W - 80, 20, C_MUTED, 1);
+    if (retry) {
+        int w = gfx_text_width(&font_small_bold, "Try again") + 28;
+        ui_focus(W_BUTTON, B_RETRY);
+        ui_button(B_RETRY, cx - w / 2, y + 14, "Try again", 1);
+    }
+}
+
+// Shows a problem until A (try again: returns) or HOME (leaves Sync)
+static void stuck(const char *title, const char *body) {
+    centered(title, body, 1);
+    gfx_present_fade(8);
+    for (;;) {
+        ui_ev ev = ui_wait();
+        if (ev == EV_HOME) leave();
+        if (ev == EV_ACTIVATE) return;
+        if (ev == EV_REDRAW) {
+            centered(title, body, 1);
+            gfx_present();
+        }
+    }
 }
 
 static int mount_usb(void) {
@@ -969,6 +992,9 @@ static int mount_usb(void) {
     u64 start = gettime(), next_try = start;
     while (ticks_to_millisecs(gettime() - start) < 6000) {
         if (gettime() >= next_try) {
+            // on d2x cIOS its own USB 2.0 module has the drive, and libogc's driver only
+            // sees USB 1 devices; libogc's is for when the cIOS isn't there (IOS58)
+            if (can_install && fatMountSimple("usb", &usb_cios)) return 1;
             if (fatMountSimple("usb", &__io_usbstorage)) return 1;
             next_try = gettime() + millisecs_to_ticks(500);
         }
@@ -993,24 +1019,21 @@ int main(int argc, char **argv) {
     int storage_ok = ISFS_Initialize() >= 0;
 
     // the USB drive ReWii set up, or else the SD card
-    if (mount_usb()) {
-        source = "USB drive";
-    } else if (fatMountSimple("sd", &__io_wiisd)) {
-        source = "SD card", drive_root = "sd:";
-    } else {
-        centered("The USB drive can't be read",
-                 "Plug it into the USB port nearest the edge of the Wii, then open Sync again.", 1);
-        gfx_present_fade(8);
-        while (ui_wait() != EV_HOME) {}
-        leave();
+    for (;;) {
+        if (mount_usb()) {
+            source = "USB drive";
+            break;
+        }
+        if (fatMountSimple("sd", &__io_wiisd)) {
+            source = "SD card", drive_root = "sd:";
+            break;
+        }
+        stuck("The USB drive can't be read", "Plug it into the USB port nearest the edge of the Wii.");
     }
 
-    if (!storage_ok) {
-        centered("The Wii's storage can't be read", "Open Sync again. If this keeps happening, the Wii needs a look.",
-                 1);
-        gfx_present_fade(8);
-        while (ui_wait() != EV_HOME) {}
-        leave();
+    while (!storage_ok) {
+        stuck("The Wii's storage can't be read", "If this keeps happening, the Wii needs a look.");
+        storage_ok = ISFS_Initialize() >= 0;
     }
     refresh();
     ui_focus(W_BUTTON, B_SYNC);

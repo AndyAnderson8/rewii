@@ -41,7 +41,13 @@ ReWii can show what's on the Wii. Free space also shows on the Channels page, an
 warns before a sync that won't fit.
 
 Installing needs d2x cIOS in slot 249, like ReWii's channels. Without it Sync can still
-remove channels. With no USB drive it reads the SD card instead.
+remove channels. With no USB drive it reads the SD card instead, and with neither it says so
+and offers to try again.
+
+Sync starts d2x cIOS first, and the cIOS's own USB 2.0 module then has the drive, so libogc's
+USB driver can't see it. Sync reads the drive through the cIOS instead (`source/usb.c`, adapted
+from USB Loader GX), as USB loaders do, and uses libogc's driver only when the cIOS isn't
+there.
 
 **Its own channel.** ReWii puts Sync on the drive when it sets the drive up: the app in
 `apps/ReWiiSync/` for the Homebrew Channel, and Sync's channel (RWSY) next to it as
@@ -96,9 +102,10 @@ install, as on any Wii without d2x. Put WADs in Dolphin's SD image with mtools
 Tested in Dolphin: grouping, statuses, the pointer and D-pad, syncing a removal (the
 channel's contents go and its save stays), backing up a save and putting it back, the Wii
 page and `rewii/wii.json`, the channel on the Wii Menu (its tile shows and animates, and
-it starts), the offers to add and update the channel, and "Don't ask again". Installing,
-and the banner and music (Dolphin's Wii Menu takes no input, so the tile can't be opened
-there), still have to be tested on a real Wii. Don't use it until it has been.
+it starts), the offers to add and update the channel, and "Don't ask again". Reading the
+drive through the cIOS, installing, and the banner and music (Dolphin's Wii Menu takes no
+input, so the tile can't be opened there) still have to be tested on a real Wii. Don't use
+it until they have been.
 
 ## Pictures and fonts
 

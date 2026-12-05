@@ -62,6 +62,13 @@ module) are the same in both.
 - CRAP and WiiGSC bundled these loaders without their source or license texts, and no source for
   CRAP or WiiGSC themselves has been found. ReWii uses none of CRAP's own code.
 
+## Code in ReWii Sync
+
+`sync/source/usb.c`, which reads the USB drive through d2x cIOS, is adapted from
+`source/usbloader/usbstorage2.c` of USB Loader GX (https://github.com/wiidev/usbloadergx), by
+Dimok, Rodries and Kwiirk, under the zlib license. The file keeps their notice and says what
+was changed.
+
 ## Downloaded at run time (not shipped)
 
 - Nintendo's certificate chain: Nintendo's update servers (NUS)

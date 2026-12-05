@@ -71,10 +71,25 @@ static int hit(int x, int y) {
     return -1;
 }
 
+// Where the pointer is drawn on the TV. It's drawn into the canvas too, so it's taken out
+// of the canvas again before ui_wait returns: else a screen that isn't redrawn afterwards
+// would keep it, and the next ui_wait would save it as part of the screen.
+static int tv_px = -1, tv_py = -1;
+#define PTR_W (pointer.w + 4)
+#define PTR_H (pointer.h + 4)
+
+static ui_ev wait_event(void);
+
 ui_ev ui_wait(void) {
+    ui_ev ev = wait_event();
+    if (tv_px >= 0) gfx_restore_rect(tv_px - 4, tv_py - 4, PTR_W, PTR_H);
+    return ev;
+}
+
+static ui_ev wait_event(void) {
     if (!focused() && nws) fkind = ws[0].kind, fid = ws[0].id;
     gfx_save();
-    int last_px = -2, last_py = -2;
+    int drawn = 0;
     for (;;) {
         WPAD_ScanPads();
         PAD_ScanPads();
@@ -125,15 +140,15 @@ ui_ev ui_wait(void) {
             if (dy < 0) return EV_EDGE_UP;
             if (dy > 0) return EV_EDGE_DOWN;
         }
-        if (px != last_px || py != last_py) {
+        if (!drawn || px != tv_px || py != tv_py) {
             // put back what the pointer covered, draw it in its new place, and send just
-            // those two patches to the TV
-            int pw = pointer.w + 4, ph = pointer.h + 4;
-            if (last_px >= 0) gfx_restore_rect(last_px - 4, last_py - 4, pw, ph);
+            // those two patches to the TV (the first time, the old place may still show a
+            // pointer from before, if that screen wasn't redrawn)
+            if (tv_px >= 0) gfx_restore_rect(tv_px - 4, tv_py - 4, PTR_W, PTR_H);
             if (px >= 0) gfx_image(&pointer, px - 2, py - 2);
-            if (last_px >= 0) gfx_present_rect(last_px - 4, last_py - 4, pw, ph);
-            if (px >= 0) gfx_present_rect(px - 4, py - 4, pw, ph);
-            last_px = px, last_py = py;
+            if (tv_px >= 0) gfx_present_rect(tv_px - 4, tv_py - 4, PTR_W, PTR_H);
+            if (px >= 0) gfx_present_rect(px - 4, py - 4, PTR_W, PTR_H);
+            tv_px = px, tv_py = py, drawn = 1;
         }
         VIDEO_WaitVSync();
     }
