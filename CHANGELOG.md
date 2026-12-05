@@ -22,18 +22,20 @@ while the version is 0.x, releases are marked as pre-releases.
   free space.
 
 ### Fixed
+- Wii channels stopped with "Custom IOS 222 could not be loaded" on a Wii set up with
+  today's guide. The loader in them now always uses d2x cIOS in slot 249.
 - Homebrew's "Core apps" filter was missing when the Open Shop Channel couldn't be reached.
 - Wii channels with the "Cover art and title" loading screen showed black and white
   stripes on a real Wii. The loader inside a channel can't read palette PNGs, which is
   what ReWii put in it. The style is no longer offered until it works (a full-colour cover
-  screen doesn't fit in the loader), and "Configurable USB Loader" is the default.
+  screen doesn't fit in the loader), and "Loader default" is the default.
 - The "Black" style had the same flaw in its backgrounds. They are full colour now.
 
 ### Changed
 - When the drive check finds nothing, "Everything looks good" shows in the box where
   problems are listed, not on its own above it.
 - In Create channels the dropdown is "Loading screen style", and "Original" is now called
-  "Configurable USB Loader", the loader every channel carries.
+  "Loader default", the start-up screen of the loader the channel carries.
 
 ## [0.2.0] - 2026-12-02
 

@@ -428,10 +428,10 @@ def test_the_original_loading_screen_leaves_the_loader_as_it_is():
 
     stock = F.asset("ConfUsbLoaderFat.dol")
     dol = F.build_loader_dol("RSPE01", style="original")
-    assert len(dol) == len(stock)
     o = F._find_splash(stock)
     assert dol[o : o + F._SPLASH_LEN] == stock[o : o + F._SPLASH_LEN]  # its own start-up picture
-    assert b"intro=0" not in dol  # and its own intro
+    assert "intro=0" not in F.read_argv(dol)  # and its own intro
+    assert F.read_argv(dol)[1:] == ["ios=249", "partition=FAT1"]
     assert dol != F.build_loader_dol("RSPE01", style="black")
 
 
