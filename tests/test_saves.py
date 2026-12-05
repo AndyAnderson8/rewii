@@ -187,6 +187,11 @@ def make_drive(root: Path) -> None:
     tid.mkdir(parents=True)
     (tid / "banner.bin").write_bytes(make_banner("Smash Bros. Brawl"))
     (tid / "advsv0.bin").write_bytes(b"1" * 100)
+    # ReWii Sync's unfinished copy of a backup, and a macOS leftover: not saves
+    unfinished = root / "savegames" / ".0001000053534245.new"
+    unfinished.mkdir()
+    (unfinished / "banner.bin").write_bytes(make_banner("Smash Bros. Brawl"))
+    (root / "savegames" / "._data.bin").write_bytes(b"\0" * 4096)
     pw = root / "private" / "wii" / "title" / "SMNE"
     pw.mkdir(parents=True)
     (pw / "data.bin").write_bytes(make_databin("SMNE", "New Super Mario Bros. Wii"))

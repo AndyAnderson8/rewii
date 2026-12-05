@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 from collections.abc import Callable
 
 from textual import on, work
@@ -16,6 +16,7 @@ from textual.widgets import Button, Label, ListItem, ListView, Static
 from ...core import drives as DR
 from ...core import formatting as FM
 from ...core import health as H
+from ...core import wiirecord as WR
 from ...core.findings import Fix, Severity
 from ...core.layout import DriveLayout
 from ..base import FAILED, SEVERITY_STYLE, SEVERITY_WORD, Pane, action, severity_icon
@@ -30,6 +31,7 @@ ELSEWHERE_FIXES = {
     Fix.REBUILD_GC_CHANNELS,
     Fix.DOWNLOAD_COVERS,
     Fix.SHRINK_GAMES,
+    Fix.PUT_SYNC_ON_DRIVE,
 }
 
 
@@ -64,6 +66,7 @@ FIX_BUTTON: dict[str, str] = {
     Fix.REBUILD_GC_CHANNELS: "Rebuild…",
     Fix.DOWNLOAD_COVERS: "Download",
     Fix.SHRINK_GAMES: "Shrink",
+    Fix.PUT_SYNC_ON_DRIVE: "Put Sync on the drive",
 }
 
 
@@ -144,9 +147,17 @@ class DrivePane(Pane):
             ds = DR.list_drives()
         except Exception:
             ds = []
-        self.from_thread(self._fill_drives, ds, {d.id for d in ds if looks_like_wii_drive(d)})
+        # read here, not on the UI thread: the drive may be slow or asleep
+        lay = self.layout_
+        record = (lay.root, WR.read(lay)) if lay else None
+        self.from_thread(self._fill_drives, ds, {d.id for d in ds if looks_like_wii_drive(d)}, record)
 
-    def _fill_drives(self, ds: list[DR.Drive], wii: frozenset[str] | set[str] = frozenset()) -> None:
+    def _fill_drives(
+        self,
+        ds: list[DR.Drive],
+        wii: frozenset[str] | set[str] = frozenset(),
+        seen_record: Optional[tuple[Path, Optional[WR.WiiRecord]]] = None,
+    ) -> None:
         t = self.query_one("#drives", MarkTable)
         before = self._cur_drive()
         self.drives = ds
@@ -185,8 +196,12 @@ class DrivePane(Pane):
             t.move_cursor(row=ids.index(want))
         lay = self.layout_
         # a Text, not markup: a Windows root ("E:\\") would escape a closing tag
+        # (the record read for another drive, if the drive in use changed since, isn't shown)
+        record = seen_record[1] if lay and seen_record and seen_record[0] == lay.root else None
+        when = f" ({record.written})" if record and record.written else ""
+        wii_line = f"\nThe Wii, as ReWii Sync last saw it{when}: {record.summary()}" if record else ""
         self.query_one("#current", Label).update(
-            Text.assemble("Drive in use: ", (str(lay.root), "bold"))
+            Text.assemble("Drive in use: ", (str(lay.root), "bold"), wii_line)
             if lay
             else "No drive in use yet. Highlight the Wii's USB drive above and press Use drive."
             if rows
@@ -506,6 +521,19 @@ class DrivePane(Pane):
             return
         if f.fix_id == Fix.SHRINK_GAMES:
             await self._shrink(list(f.data.get("paths", [])))
+            return
+        if f.fix_id == Fix.PUT_SYNC_ON_DRIVE:
+            drive = self.need_drive()
+            if drive is None:
+                return
+            from ...core import syncapp
+
+            res = await self.job(
+                "Putting ReWii Sync on the drive", lambda p, c: syncapp.put_on_drive(drive), cancellable=False
+            )
+            if res is not FAILED and res[1]:
+                self.app.notify(res[1], severity="information" if res[0] else "warning")
+            self.reload()
             return
         if f.fix_id == Fix.REBUILD_GC_CHANNELS:
             from ._channels import offer_moved_channel_rebuild
