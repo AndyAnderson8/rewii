@@ -167,7 +167,7 @@ def _game(gid: str, path: str, title: str = "T", platform: str = "wii") -> G.Gam
     return G.Game(gid, title, title, platform, 0, "NTSC-U", "ISO", Path(path), [Path(path)], 1, "drive")
 
 
-def _wad(path: str, game_id: str | None, ascii_id: str = "UAAE") -> W.WadInfo:
+def _wad(path: str, game_id: str | None, ascii_id: str = "UAAE", contents: tuple[str, ...] = ()) -> W.WadInfo:
     w = W.WadInfo(
         path=Path(path),
         title_id="00010001" + ascii_id.encode().hex(),
@@ -187,6 +187,7 @@ def _wad(path: str, game_id: str | None, ascii_id: str = "UAAE") -> W.WadInfo:
         tmd_fakesigned=True,
         ticket_fakesigned=True,
         hashes_ok=None,
+        content_hashes=contents,
     )
     w.__dict__["forwarder_game_id"] = game_id  # what reading the WAD's loader would say
     return w
@@ -221,6 +222,39 @@ def test_rows_pair_games_with_their_channels_and_list_other_wads():
     extra = [r for r in rows if r.wad is not None]
     assert [r.title for r in extra] == ["Gone", "Zelda VC"]  # not a channel of a game on the drive
     assert extra[0].wad_game_id == "RZZE01" and extra[1].wad_game_id is None
+
+
+def test_rows_say_which_channels_sync_saw_on_the_wii():
+    from rewii.core.wiirecord import Installed, WiiRecord, channel_title_id
+
+    built, rebuilt = ("aa" * 20, "bb" * 20), ("aa" * 20, "cc" * 20)
+    games = [
+        _game("RAAE01", "/d/a.wbfs"),
+        _game("RAAE01", "/d/a2.wbfs"),  # the same game twice: one WAD
+        _game("RBBE01", "/d/b.wbfs"),
+        _game("RCCE01", "/d/c.wbfs"),
+    ]
+    wads = [_wad("/d/wad/A.wad", "RAAE01", "UAAE", built), _wad("/d/wad/Zelda VC.wad", None, "NACE")]
+
+    def record(**channels: Installed) -> WiiRecord:
+        return WiiRecord("", "USA", "4.3U", True, 100, {channel_title_id(k): v for k, v in channels.items()})
+
+    wii = record(UAAE=Installed(1, built), NACE=Installed(1), UBBE=Installed(2))
+    rows = build_rows(games, wads, known={"RBBE01": "UBBE", "RCCE01": "UCCE"}, wii=wii)
+    a = [r for r in rows if r.game and r.game.game_id == "RAAE01"]
+    assert all(r.channel == "on the Wii" and r.wads_on_wii == [Path("/d/wad/A.wad")] for r in a)  # its WAD can go
+    by = {r.game.game_id: r for r in rows if r.game}
+    assert by["RBBE01"].channel == "on the Wii"  # made earlier, and Sync saw it installed
+    assert by["RCCE01"].channel == "made earlier"  # not on the Wii, as far as Sync knows
+    vc = next(r for r in rows if r.wad is not None)
+    assert vc.channel == "on the Wii"  # Sync didn't record its contents: its version counts
+    # the channel was rebuilt (same ID and version, new contents): the new WAD is waiting
+    wads[0] = _wad("/d/wad/A.wad", "RAAE01", "UAAE", rebuilt)
+    rows = build_rows(games, wads, wii=wii)
+    assert next(r for r in rows if r.game and r.game.game_id == "RAAE01").channel == "ready"
+    # an older copy on the Wii, recorded without contents: the WAD is still waiting
+    rows = build_rows(games, [_wad("/d/wad/A.wad", "RAAE01")], wii=record(UAAE=Installed(0)))
+    assert next(r for r in rows if r.game and r.game.game_id == "RAAE01").channel == "ready"
 
 
 async def test_delete_failure_is_reported_not_fatal(tmp_path, monkeypatch):
@@ -1620,6 +1654,69 @@ async def test_uninstalling_a_core_app_warns_what_stops_working(tmp_path, monkey
         dlg.query_one("#no", Button).press()
         await closed(pilot)
     assert (tmp_path / "drive" / "apps" / "Nintendont" / "boot.dol").exists()
+
+
+async def test_homebrew_lists_rewii_sync_as_a_core_app(tmp_path, monkeypatch):
+    """Sync isn't in the Open Shop Channel, but it installs, updates and uninstalls in
+    Homebrew like the other core apps."""
+    from textual.widgets import Tabs
+
+    from rewii.core import syncapp
+    from rewii.tui.panes import homebrew as HB
+
+    def meta(v: str) -> bytes:
+        return f"<app><name>ReWii Sync</name><version>{v}</version></app>".encode()
+
+    ours = syncapp.SyncApp({"boot.dol": b"dol", "meta.xml": meta("0.2"), "icon.png": b"png"})
+    monkeypatch.setattr(syncapp, "bundled", lambda: ours)
+    monkeypatch.setattr(osc, "fetch_index", lambda refresh=False: [])
+    put = []
+
+    def put_on_drive(lay):
+        put.append(lay.root)
+        d = syncapp.app_dir(lay)
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "boot.dol").write_bytes(b"dol")
+        (d / "meta.xml").write_bytes(meta("0.1"))  # as if an older one: it needs an update next
+        return True, ""
+
+    monkeypatch.setattr(syncapp, "put_on_drive", put_on_drive)
+    app = make_app(tmp_path, console_type="wii")
+    async with app.run_test(size=SIZE) as pilot:
+        app.action_section("homebrew")
+        pane = app.pane("homebrew")
+        await until(pilot, lambda: pane.sync is not None, "Sync's state")
+        await settle(pilot)
+        assert items(pane.table) == [HB.SYNC]  # the shop is empty, Sync is still there
+        pane.query_one("#cat", Select).value = HB.CORE
+        await settle(pilot)
+        assert items(pane.table) == [HB.SYNC]
+        pane.query_one("#cat", Select).value = ""
+        await settle(pilot)
+        pane.table.toggle(HB.SYNC)
+        await settle(pilot)
+        assert not pane.query_one("#install", Button).disabled and pane.query_one("#update", Button).disabled
+        pane.query_one("#install", Button).press()
+        box = await dialog(pilot, Wd.Confirm)
+        assert box.t == "Install ReWii Sync" and "ReWii Sync 0.2 and its channel" in box.body
+        box.query_one("#yes", Button).press()
+        await until(pilot, lambda: HB.SYNC in pane.installed, "Sync on the drive")
+        await settle(pilot)
+        assert put == [tmp_path / "drive"]
+        # an older Sync on the drive: an update, listed on the Installed tab
+        pane.query_one("#show", Tabs).active = "inst"
+        await settle(pilot)
+        assert items(pane.table) == [HB.SYNC] and pane.sync is not None and pane.sync.needs_update
+        assert not pane.query_one("#updall", Button).disabled
+        pane.table.toggle(HB.SYNC)
+        await settle(pilot)
+        assert not pane.query_one("#update", Button).disabled and pane.query_one("#install", Button).disabled
+        pane.query_one("#remove", Button).press()
+        box = await dialog(pilot, Wd.Confirm)
+        assert box.t == "Uninstall a core app?" and "ReWii Sync: The Homebrew Channel can't open Sync" in box.body
+        box.query_one("#yes", Button).press()
+        await until(pilot, lambda: HB.SYNC not in pane.installed, "Sync removed")
+    assert not (tmp_path / "drive" / "apps" / "ReWiiSync").exists()
 
 
 async def test_drives_list_the_one_in_use_first_then_wii_drives(tmp_path, monkeypatch):

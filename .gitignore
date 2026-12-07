@@ -23,3 +23,8 @@ common-key
 /build/
 /dist/
 *.spec.bak
+
+# ReWii Sync's built files, bundled by CI (see .github/workflows/build.yml)
+/src/rewii/assets/sync/boot.dol
+/src/rewii/assets/sync/meta.xml
+/src/rewii/assets/sync/icon.png
