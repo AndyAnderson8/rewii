@@ -116,12 +116,14 @@ def test_the_cover_screen_has_nothing_printed_over_it(fat):
     assert (
         struct.unpack_from(">I", stock, ref - 8)[0] >> 26 == 18 and struct.unpack_from(">I", dol, ref - 8)[0] == F._NOP
     )
+    # against "Loader default" (the same loader with every patch all styles get)
+    plain = F.build_loader_dol("RMCE01", fat=fat, style="original")
     text_off, _a, text_size = F._dol_sections(stock)[0]
     argv = F._dol_file_offset(stock, struct.unpack_from(">I", stock, 0xE0)[0]) + 8  # add_argv's
     changed = [
         i
         for i in range(text_off, text_off + text_size, 4)
-        if stock[i : i + 4] != dol[i : i + 4] and not argv <= i < argv + 12
+        if plain[i : i + 4] != dol[i : i + 4] and not argv <= i < argv + 12
     ]
     assert len(changed) == 3  # the return, the address and the April Fools test
     fool = changed[2]
