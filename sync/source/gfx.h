@@ -8,7 +8,9 @@
 
 #define RGB(r, g, b) (((u32)(r) << 16) | ((u32)(g) << 8) | (u32)(b))
 
-extern int gfx_w, gfx_h;  // canvas size (640 x 480, or 574 high on PAL)
+// canvas size: 640 x 480 (574 high on PAL), or 854 wide on a Wii set to 16:9, which
+// gfx squeezes into the TV's 640 (see gfx.c)
+extern int gfx_w, gfx_h;
 
 void gfx_init(void);
 void gfx_present(void);  // show the canvas on the TV
