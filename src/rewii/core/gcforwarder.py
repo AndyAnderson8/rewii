@@ -14,13 +14,14 @@ How it works (all self-contained in the WAD):
     structure stays the template's.
 
 Loading screen styles (Nintendont's background while it starts the game):
-  * ``original`` - Nintendont's own light grey, with the box art and the title
-                   (Nintendont's untouched screen when there is no box art)
-  * ``cover``    - the look of the Wii channels' cover art screen, dark
+  * ``original`` - Nintendont's own light grey, with the box art and the title in a band
+                   along the bottom, under the progress lines Nintendont prints
+                   (nintendont_card_png); Nintendont's untouched screen without box art
+  * ``cover``    - the very picture a Wii channel shows (forwarder.splash_png)
   * ``black``    - black
-Nintendont prints its progress over the picture (top left, and centred mid-screen), so
-the box art and title sit in a band along the bottom (nintendont_card_png). On the dark
-styles its text is made white (set_nintendont_screen).
+On ``cover`` and ``black`` Nintendont's progress lines are hidden and its errors are
+white (set_nintendont_screen), as on a Wii channel. On a 16:9 Wii Nintendont draws the
+picture squeezed into the middle of the screen itself, so it keeps its shape.
 """
 
 from __future__ import annotations
@@ -160,9 +161,50 @@ def _nintendont_background(dol: bytes) -> tuple[int, int]:
 
 
 def nintendont_slot(dol: bytes) -> int:
-    """How big a background picture Nintendont has room for."""
+    """How big a background picture Nintendont has room for in its own slot."""
     start, end = _nintendont_background(dol)
     return end - start
+
+
+#: Where a background too big for Nintendont's slot goes: memory nothing has used yet
+#: when Nintendont reads the picture, first thing in ``Initialise()`` (global.c). Its
+#: heap grows up from the end of its BSS (0x8021B020 in 6.510) and has only the screen
+#: buffers and the font by then; the channel's NAND loader runs at 0x81330000.
+NIN_PIC_ADDR = 0x81000000
+NIN_PIC_MAX = 0x100000
+
+
+def _background_ref(dol: bytes | bytearray) -> Optional[tuple[int, int]]:
+    """File offsets of the ``lis rX,hi`` / ``addi r3,rX,lo`` (a few instructions apart)
+    that give ``GRRLIB_LoadTexturePNG`` the background's address, or None if there isn't
+    exactly one such pair, or Nintendont's heap could reach :data:`NIN_PIC_ADDR` (a
+    different build)."""
+    from .forwarder import _file_to_addr
+
+    start, _end = _nintendont_background(bytes(dol))
+    addr = _file_to_addr(dol, start)
+    bss, bss_size = struct.unpack_from(">II", dol, 0xD8)
+    if bss + bss_size + 0x800000 > NIN_PIC_ADDR:
+        return None
+    off, _a, size = _dol_sections(dol)[0]
+    hits = []
+    for i in range(off, off + size - 4, 4):
+        w1 = struct.unpack_from(">I", dol, i)[0]
+        if w1 >> 26 != 15 or (w1 >> 16) & 31 or w1 & 0xFFFF != ((addr + 0x8000) >> 16) & 0xFFFF:
+            continue
+        rx = (w1 >> 21) & 31
+        for j in range(i + 4, min(i + 16, off + size), 4):
+            w2 = struct.unpack_from(">I", dol, j)[0]
+            if w2 >> 26 == 14 and (w2 >> 16) & 31 == rx and (w2 >> 21) & 31 == 3 and w2 & 0xFFFF == addr & 0xFFFF:
+                hits.append((i, j))
+                break
+    return hits[0] if len(hits) == 1 else None
+
+
+def nintendont_room(dol: bytes) -> int:
+    """How big a background picture Nintendont can be given: its own slot, or with the
+    picture moved (:func:`set_nintendont_screen`) :data:`NIN_PIC_MAX`."""
+    return NIN_PIC_MAX if _background_ref(dol) is not None else nintendont_slot(dol)
 
 
 def _bar_refs(dol: bytes | bytearray) -> list[int]:
@@ -184,44 +226,100 @@ def _bar_refs(dol: bytes | bytearray) -> list[int]:
     return hits
 
 
-def _text_colour_ref(dol: bytes | bytearray) -> Optional[int]:
-    """File offset of the ``mr r8,rN`` in Nintendont's PrintFormat that passes the text
-    colour on to the font renderer (``vsnprintf(astr, 2048, ...)`` then
-    ``GRRLIB_PrintfTTF(x, y, font, astr, size, colour)``), or None if there isn't exactly
-    one such place."""
+def _sda_base(dol: bytes | bytearray) -> Optional[int]:
+    """The value libogc's start-up code gives r13 (``lis r13,hi`` / ``ori r13,r13,lo``)."""
+    off, _a, size = _dol_sections(dol)[0]
+    for i in range(off, min(off + 0x400, off + size - 4), 4):
+        w1, w2 = struct.unpack_from(">II", dol, i)
+        if w1 >> 16 == (15 << 10) | (13 << 5) and w2 >> 16 == (24 << 10) | (13 << 5) | 13:
+            return ((w1 & 0xFFFF) << 16) | (w2 & 0xFFFF)
+    return None
+
+
+def _is_mr(w: int, rd: int) -> bool:
+    return w >> 26 == 31 and (w >> 1) & 0x3FF == 444 and (w >> 16) & 31 == rd and (w >> 21) & 31 == (w >> 11) & 31
+
+
+def _quiet_print(dol: bytes | bytearray) -> Optional[tuple[int, list[int]]]:
+    """Where and how to make Nintendont's PrintFormat skip its progress lines, or None if
+    its code isn't the one this knows (nothing is changed then).
+
+    PrintFormat is ``vsnprintf(astr, 2048, ...)`` then ``GRRLIB_PrintfTTF(x, y, myFont,
+    astr, size, colour)``; the seven instructions between the two calls set up the second
+    (``lis rB``, ``addi r6,r1,8``, ``lwz r5,myFont(rB)`` and four ``mr``). They become::
+
+        lwz r5,myFont-SDA(r13)   (one instruction instead of two: r13 is libogc's small
+                                  data base, which never changes)
+        addi r6,r1,8
+        srawi r8,rC,31           (colour: 0 for black, -1, white, for maroon errors)
+        and r6,r6,r8             (black: no text, and GRRLIB_PrintfTTF returns on NULL)
+        mr r7,rS ; mr r4,rY ; mr r3,rX
+
+    The font renderer ignores the colour's alpha, so a clear colour wouldn't do."""
+    sda = _sda_base(dol)
     off, _a, size = _dol_sections(dol)[0]
     hits = []
-    for i in range(off, off + size - 4, 4):
+    for i in range(off, off + size - 36, 4):
         if struct.unpack_from(">I", dol, i)[0] != 0x38800800:  # li r4,0x800
             continue
-        words = [struct.unpack_from(">I", dol, i + 4 * k)[0] for k in range(24)]
+        words = [struct.unpack_from(">I", dol, i + 4 * k)[0] for k in range(16)]
         calls = [k for k, w in enumerate(words) if w >> 26 == 18 and w & 3 == 1]  # bl
-        if len(calls) < 2 or calls[0] > 8:
+        if len(calls) < 2 or calls[0] > 8 or calls[1] - calls[0] != 8:
             continue
-        between = range(calls[0] + 1, calls[1])
-        movs = [
-            k
-            for k in between
-            if words[k] >> 26 == 31
-            and (words[k] >> 1) & 0x3FF == 444
-            and (words[k] >> 16) & 31 == 8
-            and (words[k] >> 21) & 31 == (words[k] >> 11) & 31
-        ]
-        if len(movs) == 1 and 0x38C10008 in [words[k] for k in between]:  # addi r6,r1,8: the text
-            hits.append(i + 4 * movs[0])
+        body = words[calls[0] + 1 : calls[1]]
+        lis = [w for w in body if w >> 26 == 15 and not (w >> 16) & 31]
+        if len(lis) != 1 or 0x38C10008 not in body:  # addi r6,r1,8: the text
+            continue
+        base = (lis[0] >> 21) & 31
+        lwz = [w for w in body if w >> 26 == 32 and (w >> 21) & 31 == 5 and (w >> 16) & 31 == base]
+        movs = {rd: [w for w in body if _is_mr(w, rd)] for rd in (8, 7, 4, 3)}
+        if len(lwz) != 1 or any(len(m) != 1 for m in movs.values()) or sda is None:
+            continue
+        lo = lwz[0] & 0xFFFF
+        font = ((lis[0] & 0xFFFF) << 16) + (lo - 0x10000 if lo & 0x8000 else lo)
+        if not -0x8000 <= font - sda < 0x8000:
+            continue
+        colour = (movs[8][0] >> 21) & 31
+        hits.append(
+            (
+                i + 4 * (calls[0] + 1),
+                [
+                    (32 << 26) | (5 << 21) | (13 << 16) | ((font - sda) & 0xFFFF),  # lwz r5,d(r13)
+                    0x38C10008,  # addi r6,r1,8
+                    (31 << 26) | (colour << 21) | (8 << 16) | (31 << 11) | (824 << 1),  # srawi r8,rC,31
+                    (31 << 26) | (6 << 21) | (6 << 16) | (8 << 11) | (28 << 1),  # and r6,r6,r8
+                    movs[7][0],
+                    movs[4][0],
+                    movs[3][0],
+                ],
+            )
+        )
     return hits[0] if len(hits) == 1 else None
 
 
-def set_nintendont_screen(dol: bytes, png: bytes, bar: tuple[int, int, int], *, light_text: bool = False) -> bytes:
+def set_nintendont_screen(dol: bytes, png: bytes, bar: tuple[int, int, int], *, quiet: bool = False) -> bytes:
     """Nintendont with ``png`` (640x480, full colour) as its background, and its side bars
-    on a 16:9 Wii in ``bar``. The picture goes in the background's own slot, so nothing
-    else in Nintendont moves. With ``light_text``, the lines Nintendont prints over it
-    (black, for its own light grey) are white, for a dark picture."""
+    on a 16:9 Wii in ``bar``. The picture goes in the background's own slot if it fits, so
+    nothing else in Nintendont moves; else in a section of its own at
+    :data:`NIN_PIC_ADDR`, and the one place Nintendont loads its address from is
+    pointed there.
+
+    ``quiet`` hides the lines Nintendont prints over the picture (:func:`_quiet_print`):
+    its progress lines are black (0x000000FF) and aren't drawn; its errors are maroon
+    (0x800000FF) and, like any colour with a red of 128 or more, are drawn white."""
+    from .forwarder import _add_section
+
     start, end = _nintendont_background(dol)
-    if len(png) > end - start:
-        raise ForwarderError("loading screen too big for Nintendont")
     d = bytearray(dol)
-    d[start:end] = png + bytes(end - start - len(png))
+    if len(png) <= end - start:
+        d[start:end] = png + bytes(end - start - len(png))
+    else:
+        ref = _background_ref(dol)
+        if ref is None or len(png) > NIN_PIC_MAX:
+            raise ForwarderError("loading screen too big for Nintendont")
+        for at, half in zip(ref, (((NIN_PIC_ADDR + 0x8000) >> 16) & 0xFFFF, NIN_PIC_ADDR & 0xFFFF)):
+            struct.pack_into(">I", d, at, (struct.unpack_from(">I", d, at)[0] & 0xFFFF0000) | half)
+        _add_section(d, NIN_PIC_ADDR, png)
     rgba = (bar[0] << 24) | (bar[1] << 16) | (bar[2] << 8) | 0xFF
     for i in _bar_refs(dol):  # cosmetic: a Nintendont built differently keeps grey bars
         rd = (struct.unpack_from(">I", d, i)[0] >> 21) & 31
@@ -231,8 +329,9 @@ def set_nintendont_screen(dol: bytes, png: bytes, bar: tuple[int, int, int], *, 
             if w2 >> 26 == 24 and (w2 >> 21) & 31 == rd:
                 struct.pack_into(">I", d, j, (w2 & 0xFFFF0000) | (rgba & 0xFFFF))
                 break
-    if light_text and (at := _text_colour_ref(dol)) is not None:
-        struct.pack_into(">I", d, at, 0x3900FFFF)  # li r8,-1: white, opaque
+    if quiet and (fix := _quiet_print(dol)) is not None:
+        at, words = fix
+        struct.pack_into(f">{len(words)}I", d, at, *words)
     return bytes(d)
 
 
@@ -244,37 +343,30 @@ def _font(size: int):
 
 #: Where Nintendont prints, in its 640x480 frame: three lines at the top left (y 34 to
 #: about 94) and messages centred on y = 232 (212 to 272). On a 16:9 Wii it draws the
-#: background squeezed into the middle 480 pixels but its text at the same places, so a
-#: game's card goes below all of it, in this band, on either kind of TV.
+#: background squeezed into the middle 480 pixels but its text at the same places, so the
+#: "Loader default" screen's card goes below all of it, in this band, on either kind of TV.
 NIN_CARD_TOP, NIN_CARD_BOTTOM = 290, 450
 
 
-def nintendont_card_png(
-    cover_png: bytes, budget: int, *, title: str = "", details: str = "", dark: bool = False
-) -> bytes:
-    """A GameCube channel's loading screen: the box art and the game's title, details and
-    (``dark``) "Loading..." in a band along the bottom, under the lines Nintendont prints.
-    ``dark`` is the look of the Wii channels' cover screen (for white text, see
-    :func:`set_nintendont_screen`); otherwise it's Nintendont's own light grey."""
+def nintendont_card_png(cover_png: bytes, budget: int, *, title: str = "", details: str = "") -> bytes:
+    """The "Loader default" GameCube loading screen with box art: Nintendont's own light
+    grey, with the box art and the game's title and details in a band along the bottom,
+    under the lines Nintendont prints."""
     from PIL import Image, ImageDraw, ImageFilter
 
-    from .forwarder import SPLASH_BG, SPLASH_DIM, SPLASH_LINE, SPLASH_TEXT, _wrap, fit_png
+    from .forwarder import _wrap, fit_png
 
-    back = SPLASH_BG if dark else NIN_GREY
-    ink, dim, line = (
-        (SPLASH_TEXT, SPLASH_DIM, SPLASH_LINE) if dark else ((48, 48, 52), (110, 110, 116), (180, 181, 184))
-    )
+    back = NIN_GREY
+    ink, dim = (48, 48, 52), (110, 110, 116)
     canvas = Image.new("RGB", (640, 480), back)
     cover = Image.open(io.BytesIO(cover_png)).convert("RGBA")
     h = NIN_CARD_BOTTOM - NIN_CARD_TOP
     img = cover.resize((max(1, min(220, int(cover.width * h / cover.height))), h), Image.Resampling.LANCZOS)
     x, y = 40, NIN_CARD_TOP
-    shades = []
-    if not dark:
-        shadow = Image.new("L", (640, 480), 0)
-        ImageDraw.Draw(shadow).rectangle((x + 4, y + 6, x + img.width + 4, y + h + 6), fill=100)
-        canvas.paste((60, 60, 64), (0, 0), shadow.filter(ImageFilter.GaussianBlur(6)))
-        shades += [_mix(back, (60, 60, 64), k / 8) for k in range(9)]
+    shadow = Image.new("L", (640, 480), 0)
+    ImageDraw.Draw(shadow).rectangle((x + 4, y + 6, x + img.width + 4, y + h + 6), fill=100)
+    canvas.paste((60, 60, 64), (0, 0), shadow.filter(ImageFilter.GaussianBlur(6)))
+    shades = [_mix(back, (60, 60, 64), k / 8) for k in range(9)]
     canvas.paste(img.convert("RGB"), (x, y), img)
     draw = ImageDraw.Draw(canvas)
     tx = x + img.width + 28
@@ -285,12 +377,9 @@ def nintendont_card_png(
         ty += 32
     if details:
         draw.text((tx, ty + 4), _wrap(draw, details, _font(17), width, 1)[0], font=_font(17), fill=dim)
-    if dark:
-        draw.text((tx, NIN_CARD_BOTTOM - 30), "Loading…", font=_font(17), fill=dim)
-        draw.line((tx, NIN_CARD_BOTTOM - 4, 600, NIN_CARD_BOTTOM - 4), fill=line, width=2)
     # text edges blend into the background: keep those shades exact, so a palette
     # fitted to the cover can't tint them
-    shades += [_mix(back, c, k / 7) for c in (ink, dim, line) for k in range(8)]
+    shades += [_mix(back, c, k / 7) for c in (ink, dim) for k in range(8)]
     return fit_png(canvas, budget, shades)
 
 
@@ -303,14 +392,14 @@ def nintendont_screen(style: str, cover_png: bytes | None, budget: int, *, title
     Nintendont's untouched screen."""
     from PIL import Image
 
-    from .forwarder import SPLASH_BG, fit_png
+    from .forwarder import SPLASH_BG, fit_png, splash_png
 
     if style == "black":
         return fit_png(Image.new("RGB", (640, 480), (0, 0, 0)), budget), (0, 0, 0)
     if style == "cover":
         if cover_png is None:
             raise ForwarderError("no cover art for the cover art loading screen")
-        return nintendont_card_png(cover_png, budget, title=title, details=details, dark=True), SPLASH_BG
+        return splash_png(cover_png, budget, title=title, details=details), SPLASH_BG
     if cover_png is None:
         return None
     return nintendont_card_png(cover_png, budget, title=title, details=details), NIN_GREY
@@ -738,7 +827,7 @@ def make_gc_channel(
     details = " · ".join(x for x in (publisher, year) if x)
     if style != "original" or cover_png is not None:
         try:
-            slot = nintendont_slot(nintendont)
+            slot = nintendont_room(nintendont)
         except ForwarderError:
             if style != "original":
                 raise ForwarderError(
@@ -747,7 +836,7 @@ def make_gc_channel(
             slot = 0  # an unfamiliar Nintendont: keep its own screen
         screen = nintendont_screen(style, cover_png, slot, title=title, details=details) if slot else None
         if screen is not None:
-            nintendont = set_nintendont_screen(nintendont, *screen, light_text=style != "original")
+            nintendont = set_nintendont_screen(nintendont, *screen, quiet=style != "original")
     dol = build_gc_dol(nintendont, rel, gid, base_cfg, f"/{layout.codes.name}/{gid}.gct" if gct.is_file() else None)
     banner = build_gc_banner(
         title, gb, publisher=publisher, year=year, game_id=gid, synopsis=synopsis, cover_png=cover_png
