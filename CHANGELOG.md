@@ -18,7 +18,8 @@ while the version is 0.x, releases are marked as pre-releases.
   one button: it installs and updates the drive's channel WADs and removes channels ReWii
   made for games deleted from the drive. Each sync also backs up the Wii's saves to the
   drive's `savegames/` folder, and a save can be put back from the Saves page. It saves
-  the Wii's details to `rewii/wii.json` too. Not released yet: it still has to be tested on a real Wii.
+  the Wii's details to `rewii/wii.json` too. On a Wii set to 16:9 it uses the whole
+  width of the TV without stretching. Not released yet: it still has to be tested on a real Wii.
 - Setting up a drive puts ReWii Sync on it, with Sync's own channel. Opened from the
   Homebrew Channel, Sync offers to add that channel to the Wii Menu, and to update it
   later (also when the Wii's copy is just different from the drive's). It won't install a

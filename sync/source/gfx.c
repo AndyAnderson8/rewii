@@ -7,6 +7,15 @@
 
 int gfx_w = 640, gfx_h = 480;
 
+// On a Wii set to 16:9 the TV spreads the picture a third wider, so the canvas is a third
+// wider than the frame (854 x 480) and each row is squeezed into it on the way to the TV
+// (an average of the canvas pixels each frame pixel covers). Shapes then come out round.
+static int tv_w = 640;
+static int wide;
+#define MAX_TV_W 720
+static u16 col_at[MAX_TV_W];      // the first canvas pixel a frame pixel covers
+static u8 col_wt[MAX_TV_W][3];    // how much of it and the next two (of 255)
+
 static GXRModeObj *rmode;
 static u32 *xfb[2];
 static int cur;
@@ -16,8 +25,25 @@ static u32 *saved, *mix;     // gfx_save's copy, and gfx_present_fade's frames
 void gfx_init(void) {
     VIDEO_Init();
     rmode = VIDEO_GetPreferredMode(NULL);
-    gfx_w = rmode->fbWidth;
+    tv_w = rmode->fbWidth;
     gfx_h = rmode->xfbHeight;
+    CONF_Init();
+    wide = CONF_GetAspectRatio() == CONF_ASPECT_16_9 && tv_w <= MAX_TV_W;
+    gfx_w = wide ? (tv_w * 4 / 3 + 1) & ~1 : tv_w;
+    for (int x = 0; wide && x < tv_w; x++) {
+        // frame pixel x covers canvas [x * gfx_w / tv_w, (x + 1) * gfx_w / tv_w), in 1/tv_w steps
+        int from = x * gfx_w, to = (x + 1) * gfx_w, first = from / tv_w, left = 255;
+        col_at[x] = (u16)first;
+        for (int k = 0; k < 3; k++) {
+            int lo = (first + k) * tv_w, hi = lo + tv_w;
+            int part = (hi < to ? hi : to) - (lo > from ? lo : from);
+            int wt = part > 0 ? part * 255 / gfx_w : 0;
+            if (k == 2 || first + k + 1 >= gfx_w || hi >= to) wt = left;  // the rest, so they add up
+            col_wt[x][k] = (u8)wt;
+            left -= wt;
+            if (left <= 0) break;
+        }
+    }
     for (int i = 0; i < 2; i++) xfb[i] = MEM_K0_TO_K1(SYS_AllocateFramebuffer(rmode));
     u32 **bufs[] = {&canvas, &shown, &saved, &mix};
     for (size_t i = 0; i < sizeof(bufs) / sizeof(*bufs); i++) {
@@ -46,14 +72,34 @@ static inline u32 pair(u32 a, u32 b) {
     return ((u32)(y1 >> 8) << 24) | ((u32)(cb >> 9) << 16) | ((u32)(y2 >> 8) << 8) | (u32)(cr >> 9);
 }
 
+// Frame pixel x of a canvas row: the row's pixel itself, or on 16:9 the average of the
+// ones it covers
+static inline u32 tv_pixel(const u32 *row, int x) {
+    if (!wide) return row[x];
+    const u8 *wt = col_wt[x];
+    const u32 *p = &row[col_at[x]];
+    u32 r = 0, g = 0, b = 0;
+    for (int k = 0; k < 3; k++) {
+        if (!wt[k]) continue;  // (a pixel it only just touches)
+        r += ((p[k] >> 16) & 255) * wt[k];
+        g += ((p[k] >> 8) & 255) * wt[k];
+        b += (p[k] & 255) * wt[k];
+    }
+    return RGB(r / 255, g / 255, b / 255);
+}
+
+// Frame pixels [x0, x1) of row y (x0 and x1 even) from canvas row y
+static void row_to_tv(const u32 *in, u32 *out, int y, int x0, int x1) {
+    const u32 *row = &in[y * gfx_w];
+    u32 *o = &out[(y * tv_w + x0) / 2];
+    for (int x = x0; x < x1; x += 2) *o++ = pair(tv_pixel(row, x), tv_pixel(row, x + 1));
+}
+
 static void to_tv(const u32 *in) {
     cur ^= 1;
     u32 *out = xfb[cur];
-    int pairs = gfx_w * gfx_h / 2;
-    for (int i = 0; i < pairs; i++) {
-        out[i] = pair(in[2 * i], in[2 * i + 1]);
-    }
-    DCFlushRange(out, gfx_w * gfx_h * 2);
+    for (int y = 0; y < gfx_h; y++) row_to_tv(in, out, y, 0, tv_w);
+    DCFlushRange(out, tv_w * gfx_h * 2);
     VIDEO_SetNextFramebuffer(out);
     VIDEO_Flush();
     VIDEO_WaitVSync();
@@ -115,12 +161,13 @@ void gfx_restore_rect(int x, int y, int w, int h) {
 void gfx_present_rect(int x, int y, int w, int h) {
     clip(&x, &y, &w, &h);
     if (w <= 0 || h <= 0) return;
+    // the frame pixels that cover canvas [x, x + w), in whole pairs
+    int x0 = (x * tv_w / gfx_w) & ~1, x1 = ((x + w) * tv_w / gfx_w + 2) & ~1;
+    if (x1 > tv_w) x1 = tv_w;
     u32 *out = xfb[cur];  // straight onto the frame being shown
     for (int j = y; j < y + h; j++) {
-        const u32 *in = &canvas[j * gfx_w + x];
-        u32 *o = &out[(j * gfx_w + x) / 2];
-        for (int i = 0; i < w / 2; i++) o[i] = pair(in[2 * i], in[2 * i + 1]);
-        DCFlushRange(o, w * 2);
+        row_to_tv(canvas, out, j, x0, x1);
+        DCFlushRange(&out[(j * tv_w + x0) / 2], (x1 - x0) * 2);
     }
 }
 
