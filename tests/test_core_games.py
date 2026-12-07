@@ -164,7 +164,7 @@ def test_channel_styles(wii, tmp_path, certs):
         assert ci.channel_id == "UTST"
         dol = F.verify_unpack(ci.path.read_bytes())["contents"][1]
         # always d2x's slot 249 (the FAT build would otherwise want Hermes' cIOS 222)
-        want = ["rewii", "ios=249", "partition=FAT1"] + (["intro=0"] if style == "black" else [])
+        want = ["rewii", "ios=249", "partition=FAT1"] + (["intro=0"] if style != "original" else [])
         assert F.read_argv(dol) == want
     # the WAD list asks for just the loader: one small partial read, not a second full parse
     assert F.read_wad_content(ci.path, 1) == dol and F.read_wad_content(ci.path, 9) is None
@@ -189,12 +189,13 @@ def test_splash_fits():
     from PIL import Image
     import io
 
-    img = Image.effect_noise((300, 420), 80).convert("RGB")
+    img = Image.effect_noise((300, 420), 80).convert("RGB")  # noise: as big as a cover gets
     buf = io.BytesIO()
     img.save(buf, "PNG")
-    png = F.splash_png(buf.getvalue())
-    assert len(png) <= 32080
-    assert Image.open(io.BytesIO(png)).size == (640, 480)
+    png = F.splash_png(buf.getvalue(), title="Noise", details="Nobody · 2025")
+    assert len(png) <= F.SPLASH_MAX
+    im = Image.open(io.BytesIO(png))
+    assert im.size == (640, 480) and im.mode == "RGB"
 
 
 def _spread_gc_iso(path):
