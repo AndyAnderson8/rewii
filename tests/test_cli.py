@@ -211,7 +211,7 @@ def test_setup_command_uses_the_core_setup(drive, capsys, monkeypatch, _isolated
 def test_selftest_is_hidden_and_passes(capsys):
     assert entry.main(["selftest"]) == 0
     out = capsys.readouterr().out
-    assert out.count("ok  ") == 4 and "FAIL" not in out and "selftest passed" in out
+    assert out.count("ok  ") == 5 and "FAIL" not in out and "selftest passed" in out
     with pytest.raises(SystemExit):
         entry.main(["--help"])
     assert "selftest" not in capsys.readouterr().out

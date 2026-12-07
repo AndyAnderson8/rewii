@@ -54,6 +54,12 @@ def _hermetic(tmp_path_factory, monkeypatch):
         return real_getaddrinfo(host, *a, **k)
 
     monkeypatch.setattr(socket, "getaddrinfo", local_only)
+
+    # ReWii Sync's built files are there only after sync/ is built (CI bundles them):
+    # tests see the same either way, and test_syncapp gives Sync to the code it tests
+    from rewii.core import syncapp
+
+    monkeypatch.setattr(syncapp, "bundled", lambda: None)
     yield
     net.set_client(None)
 

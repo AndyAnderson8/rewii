@@ -32,6 +32,7 @@ from .fat32 import FAT32_MAX_FILE, MAX_SIZE, Fat32Error, plan_fat32
 from .layout import APPS_DIR, MANAGED_TOPS, DriveLayout, game_folder_name, gc_disc_name, id_from_folder
 from .osc import starter_kit
 from . import fileops
+from . import syncapp
 from .fileops import (
     NEW_SUFFIX,
     OLD_SUFFIX,
@@ -218,7 +219,9 @@ def _files(d: Path) -> list[Path]:
 
 
 def check_apps(layout: DriveLayout) -> list[Finding]:
-    """Homebrew checks: nested apps folders, apps without boot.dol, missing starter apps."""
+    """Homebrew checks: nested apps folders, apps without boot.dol, missing starter apps,
+    and ReWii Sync (see :func:`check_sync`; skipped with no apps folder, which has its
+    own finding and fix)."""
     out: list[Finding] = []
     apps = layout.apps
     if not apps.is_dir():
@@ -308,7 +311,28 @@ def check_apps(layout: DriveLayout) -> list[Finding]:
                 data={"missing": [i.folder.lower() for i in missing]},
             )
         )
+    out += check_sync(layout)
     return out
+
+
+def check_sync(layout: DriveLayout) -> list[Finding]:
+    """ReWii Sync is on the drive, not older than the one this ReWii carries, and its
+    channel on the drive is the one for it."""
+    st = syncapp.drive_state(layout)
+    if st is None:
+        return []
+    on_drive, version = st.on_drive, st.app.version
+    if on_drive is None:
+        msg = "ReWii Sync isn't on the drive. On the Wii, it installs your channels and backs up your saves."
+    elif not on_drive:
+        msg = f"ReWii Sync on the drive has no version in its meta.xml. This ReWii has {version}."
+    elif syncapp.older(on_drive, version):
+        msg = f"ReWii Sync on the drive ({on_drive}) is older than this ReWii's ({version})."
+    elif not st.channel_ok:
+        msg = "ReWii Sync's channel on the drive is missing or out of date, so Sync can't add or update itself."
+    else:
+        return []
+    return [Finding("sync_app", INFO, msg, Fix.PUT_SYNC_ON_DRIVE)]
 
 
 def _info(p: Path) -> tuple[Optional[DiscInfo], Optional[Finding]]:

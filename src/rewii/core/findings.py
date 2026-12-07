@@ -56,6 +56,7 @@ class Fix(StrEnum):
     REBUILD_GC_CHANNELS = "rebuild_gc_channels"  # GameCube channels whose game moved (channels)
     DOWNLOAD_COVERS = "download_covers"  # games without cover art (covers; needs internet)
     SHRINK_GAMES = "shrink_games"  # full-size GameCube images -> CISO (games)
+    PUT_SYNC_ON_DRIVE = "put_sync_on_drive"  # ReWii Sync missing or older (syncapp; may need the internet)
 
 
 #: Fixes ``health.fix`` applies by itself: renames/moves on the same drive, deleting
@@ -87,6 +88,7 @@ FIX_SUMMARY: dict[str, str] = {
     Fix.CONVERT_GAME: "Add the game again from the Games section.",
     Fix.DOWNLOAD_COVERS: "Download the missing cover art (needs the internet).",
     Fix.SHRINK_GAMES: "Store them as CISO, leaving out the unused space.",
+    Fix.PUT_SYNC_ON_DRIVE: "Put this ReWii's copy of Sync and its channel on the drive.",
     Fix.REBUILD_GC_CHANNELS: "Rebuild those channels so they find the game again, then install them with YAWMME.",
 }
 

@@ -12,10 +12,25 @@ while the version is 0.x, releases are marked as pre-releases.
   look with the box art and the title, "Cover art and title" is the same screen Wii
   channels show, and Black is black. Create channels offers the styles and a preview for
   GameCube games as well.
+- ReWii Sync (in `sync/`), a Wii app that makes the Wii's channels match the drive with
+  one button: it installs and updates the drive's channel WADs and removes channels ReWii
+  made for games deleted from the drive. Each sync also backs up the Wii's saves to the
+  drive's `savegames/` folder, and a save can be put back from the Saves page. It saves
+  the Wii's details to `rewii/wii.json` too. Not released yet: it still has to be tested on a real Wii.
+- Setting up a drive puts ReWii Sync on it, with Sync's own channel. Opened from the
+  Homebrew Channel, Sync offers to add that channel to the Wii Menu, and to update it
+  later. The channel has an animated tile and banner in ReWii's colours and a short music
+  loop. The drive check notices when Sync is missing or older than ReWii's copy, or its
+  channel on the drive is out of date. Homebrew lists Sync with the core apps, to
+  install, update or uninstall like the others.
+- When Sync has run, Games marks channels it saw on the Wii as "on the Wii" and counts
+  the WADs that are safe to delete (the Wii has exactly what's in them), and Drive shows the Wii's menu version, cIOS and
+  free space.
 
 ### Fixed
 - Wii channels stopped with "Custom IOS 222 could not be loaded" on a Wii set up with
   today's guide. The loader in them now always uses d2x cIOS in slot 249.
+- Homebrew's "Core apps" filter was missing when the Open Shop Channel couldn't be reached.
 - Wii channels with the "Cover art and title" loading screen showed black and white
   stripes on a real Wii. The loader inside a channel can't read palette PNGs, which is
   what ReWii put in it. The cover screen is now full colour, with the cover's real

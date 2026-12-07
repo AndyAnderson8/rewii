@@ -204,6 +204,7 @@ class WadInfo:
     bad_contents: list[int] = field(default_factory=list)
     wad_type: str = "Is"  # "Is" normal, "ib" boot2
     ticket_matches: bool = True  # the ticket is for the same title as the TMD
+    content_hashes: tuple[str, ...] = ()  # each content's SHA-1 in the TMD, in order (hex)
 
     @property
     def fakesigned(self) -> bool:
@@ -375,6 +376,7 @@ def info_from_title(
         bad_contents=bad,
         wad_type=title.wad.wad_type,
         ticket_matches=bytes(tik.title_id).hex() == tid,
+        content_hashes=tuple(r.content_hash.decode().lower() for r in tmd.content_records),
     )
 
 

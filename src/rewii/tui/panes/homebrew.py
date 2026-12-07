@@ -1,4 +1,5 @@
-"""Homebrew: browse, install and update apps from the Open Shop Channel."""
+"""Homebrew: browse, install and update apps from the Open Shop Channel, and ReWii Sync
+(which comes with ReWii, not the shop)."""
 
 from __future__ import annotations
 
@@ -10,7 +11,7 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal
 from textual.widgets import Button, DataTable, Input, Label, Select, Static, Tab, Tabs
 
-from ...core import osc
+from ...core import osc, syncapp
 from ...core.layout import DriveLayout
 from ...core.progress import UNIT_STEPS, Cancelled, Reporter
 from ..base import FAILED, Pane, action, titles
@@ -21,6 +22,12 @@ from ._kit import CORE_GROUP
 CORE = "__core__"  # the "Core apps" category: the apps a ReWii drive uses
 NOT_SHOP = "Not from the shop"
 SOFTMOD = "Softmod tools"
+SYNC = "rewii:sync"  # ReWii Sync's row (no shop slug has a colon)
+SYNC_WORDS = "rewii sync channels saves backup"  # what a search finds it by
+SYNC_WITHOUT = (
+    "The Homebrew Channel can't open Sync, and Sync can't add or update its own channel. "
+    "If its channel is on the Wii already, that keeps working."
+)
 
 
 class HomebrewPane(Pane):
@@ -35,7 +42,8 @@ class HomebrewPane(Pane):
         self.cat: Optional[str] = None
         self.only_installed = True
         self._start_tab_for: Any = object()  # the drive the opening tab was last chosen for (none yet)
-        self._cats: list[str] = []
+        self._cats: Optional[list[str]] = None  # None: the dropdown isn't filled yet
+        self.sync: Optional[syncapp.DriveState] = None  # None: this ReWii has no Sync
 
     @property
     def table(self) -> MarkTable:
@@ -44,7 +52,7 @@ class HomebrewPane(Pane):
     def compose(self) -> ComposeResult:
         yield Label("Homebrew", classes="title")
         yield Static(
-            "Open Shop Channel apps on the USB drive. Check apps to install, update or remove them; double-click one for details.",
+            "Apps on the USB drive: ReWii Sync and apps from the Open Shop Channel. Check apps to install, update or remove them; double-click one for details.",
             classes="hint",
         )
         with Horizontal(classes="toolbar"):
@@ -91,9 +99,9 @@ class HomebrewPane(Pane):
     @staticmethod
     def _read(
         lay: Optional[DriveLayout], refresh: bool
-    ) -> tuple[list[osc.App], dict[str, osc.InstalledApp], dict[str, osc.App], str]:
-        """The shop's apps, what is on the drive, which of those have updates, and why the
-        shop couldn't be reached ("" if it could). Runs in the scan thread."""
+    ) -> tuple[list[osc.App], dict[str, osc.InstalledApp], dict[str, osc.App], str, Optional[syncapp.DriveState]]:
+        """The shop's apps, what is on the drive, which of those have updates, why the
+        shop couldn't be reached ("" if it could), and Sync's state. Runs in the scan thread."""
         err = ""
         try:
             apps = osc.fetch_index(refresh)
@@ -104,16 +112,24 @@ class HomebrewPane(Pane):
         for i in inst:
             a = osc.match_app(i, apps)
             key = a.slug if a else "dir:" + i.folder
+            if a is None and not i.nested and i.folder.lower() == syncapp.APP_FOLDER.lower():
+                key = SYNC
             # a misplaced (nested) copy never hides the real install of the same app
             if key in installed and (i.nested or not installed[key].nested):
                 key = "dir:" + str(i.path)
             installed[key] = i
-        return apps, installed, {a.slug: a for a in osc.update_available(inst, apps).values()}, err
+        updates = {a.slug: a for a in osc.update_available(inst, apps).values()}
+        return apps, installed, updates, err, syncapp.drive_state(lay)
 
     def _set(
-        self, apps: list[osc.App], installed: dict[str, osc.InstalledApp], updates: dict[str, osc.App], err: str
+        self,
+        apps: list[osc.App],
+        installed: dict[str, osc.InstalledApp],
+        updates: dict[str, osc.App],
+        err: str,
+        sync: Optional[syncapp.DriveState],
     ) -> None:
-        self.apps, self.installed, self.updates = apps, installed, updates
+        self.apps, self.installed, self.updates, self.sync = apps, installed, updates, sync
         cats = sorted({a.category for a in apps if a.category})
         if cats != self._cats:  # only rebuild the dropdown when it changed (keeps the choice)
             self._cats = cats
@@ -152,6 +168,9 @@ class HomebrewPane(Pane):
             if a.slug in self.updates:
                 ver += "  (update)"
             rows.append((a.slug, [a.name, a.category, a.version, ver or "-", human_size(a.file_size), a.author[:20]]))
+        sync_row = self._sync_row()
+        if sync_row:
+            rows.append(sync_row)
         if self.only_installed:
             words = self.text.casefold().split()
             for k, i in self.installed.items():
@@ -173,7 +192,7 @@ class HomebrewPane(Pane):
         groups = {
             k: (
                 CORE_GROUP
-                if k in core
+                if k in core or k == SYNC
                 else NOT_SHOP
                 if k.startswith("dir:")
                 else SOFTMOD
@@ -185,13 +204,36 @@ class HomebrewPane(Pane):
         order = {CORE_GROUP: 0, "Other apps": 1, SOFTMOD: 2, NOT_SHOP: 3}
         rows.sort(key=lambda r: order[groups[r[0]]])
         self.table.fill(rows, groups=groups)
-        n_up = len(self.updates)
+        n_up = len(self.updates) + (self.sync is not None and self.sync.needs_update)
         empty = " · nothing installed yet (see Browse all apps)" if self.only_installed and not self.installed else ""
         self.query_one("#summary", Static).update(
             f"{len(self.apps)} apps available · {len(self.installed)} installed"
             + (f" · {n_up} update(s)" if n_up else "")
             + empty
         )
+
+    def _sync_row(self) -> Optional[tuple[str, list[str]]]:
+        """ReWii Sync's row, if it belongs in the list as it's filtered now."""
+        inst, st = self.installed.get(SYNC), self.sync
+        if (inst is None and st is None) or (self.only_installed and inst is None):
+            return None
+        if self.cat not in (None, CORE) or not all(w in SYNC_WORDS for w in self.text.casefold().split()):
+            return None
+        ver = (inst.version or "?") if inst else ""
+        if st is not None and st.needs_update:
+            ver += "  (update)"
+        latest, size = (st.app.version, human_size(st.size)) if st else ("", "")
+        return SYNC, ["ReWii Sync", "ReWii", latest, ver or "-", size, "ReWii"]
+
+    def _sync_line(self) -> str:
+        """What installing or updating Sync does, for the confirmation."""
+        st = self.sync
+        assert st is not None
+        if st.on_drive is None:
+            return f"ReWii Sync {st.app.version} and its channel"
+        if st.on_drive and not syncapp.older(st.on_drive, st.app.version):
+            return f"ReWii Sync {st.on_drive}: its channel, which is missing or out of date"
+        return f"ReWii Sync {st.app.version} and its channel  (now {st.on_drive or '?'})"
 
     @on(Input.Changed, "#q")
     def _q(self, ev: Input.Changed) -> None:
@@ -217,10 +259,10 @@ class HomebrewPane(Pane):
     def _marks(self) -> None:
         """Each button is on only while some ticked app is one it would act on."""
         for bid, on_ in (
-            ("install", self._to_install()),
-            ("update", self._to_update()),
+            ("install", self._to_install() or self._sync_to_install()),
+            ("update", self._to_update() or self._sync_to_update()),
             ("remove", self._to_remove()),
-            ("updall", self.updates),
+            ("updall", self.updates or (self.sync is not None and self.sync.needs_update)),
         ):
             self.query_one(f"#{bid}", Button).disabled = not on_
 
@@ -233,11 +275,20 @@ class HomebrewPane(Pane):
     def _to_remove(self) -> list[osc.InstalledApp]:
         return [self.installed[k] for k in self.table.selected_keys() if k in self.installed]
 
+    def _sync_to_install(self) -> bool:
+        return SYNC in self.table.selected_keys() and self.sync is not None and self.sync.on_drive is None
+
+    def _sync_to_update(self) -> bool:
+        return SYNC in self.table.selected_keys() and self.sync is not None and self.sync.needs_update
+
     def _sel_apps(self) -> list[osc.App]:
         return [a for a in (osc.find_app(self.apps, k) for k in self.table.selected_keys()) if a]
 
     @action("hb-view")  # alongside a running install: looking never waits
     async def action_details(self, key: str) -> None:
+        if key == SYNC:
+            await self._sync_details()
+            return
         a = osc.find_app(self.apps, key)
         if a is None:
             i = self.installed.get(key)  # an app on the drive that isn't from the shop
@@ -266,13 +317,32 @@ class HomebrewPane(Pane):
             body += "\n\nThis app changes the Wii's system memory, so use it with care."
         await self.details(a.name, body)
 
-    async def _install(self, apps: list[osc.App]) -> None:
+    async def _sync_details(self) -> None:
+        inst, st = self.installed.get(SYNC), self.sync
+        body = (
+            "Makes the Wii match the drive: it installs and updates the channels in wad/, removes "
+            "the channels of games you deleted, and backs up your saves. Open it from the Homebrew "
+            "Channel, or add its channel to the Wii Menu from there.\n\n"
+            "It comes with ReWii, not the Open Shop Channel, so updating ReWii updates it.\n\n"
+        )
+        if st is not None:
+            body += f"Version {st.app.version} · {human_size(st.size)}\n"
+        body += f"Installed: {(inst.version or '?') if inst else 'no'}"
+        if st is not None and st.on_drive and not st.channel_ok:
+            body += "\n\nIts channel on the drive is missing or out of date. Update puts it back."
+        await self.details("ReWii Sync", body)
+
+    async def _install(self, apps: list[osc.App], sync: bool = False) -> None:
         layout = self.need_drive()
-        if layout is None or not apps:
+        if layout is None or not (apps or sync):
             return
 
         def run(progress: Any, cancel: Any) -> tuple[list[str], list[str]]:
-            ok, errs = [], []
+            ok: list[str] = []
+            errs: list[str] = []
+            if sync:
+                done, note = syncapp.put_on_drive(layout)
+                (ok if done else errs).append("ReWii Sync" if done else f"ReWii Sync: {note}")
             for a in apps:
                 try:
                     osc.install_app(layout, a, progress, cancel)
@@ -283,7 +353,7 @@ class HomebrewPane(Pane):
                     errs.append(f"{a.name}: {self.explain(e)}")
             return ok, errs
 
-        res = await self.job(f"Installing {len(apps)} app(s)", run, quiet=True)
+        res = await self.job(f"Installing {len(apps) + sync} app(s)", run, quiet=True)
         if res is FAILED:
             self._load(False)
             return
@@ -297,20 +367,20 @@ class HomebrewPane(Pane):
 
     @action("hb")
     async def action_install(self) -> None:
-        await self._confirm_install(self._to_install(), "Install")
+        await self._confirm_install(self._to_install(), "Install", self._sync_to_install())
 
     @action("hb")
     async def action_update(self) -> None:
-        await self._confirm_install(self._to_update(), "Update")
+        await self._confirm_install(self._to_update(), "Update", self._sync_to_update())
 
-    async def _confirm_install(self, apps: list[osc.App], verb: str) -> None:
-        if not apps:
+    async def _confirm_install(self, apps: list[osc.App], verb: str, sync: bool = False) -> None:
+        if not apps and not sync:
             self.app.notify("Select apps first", severity="warning")
             return
         layout = self.need_drive()
         if layout is None:
             return
-        lines = []
+        lines = [self._sync_line()] if sync else []
         for a in apps:
             inst = self.installed.get(a.slug)
             was = f"  (now {inst.version or '?'})" if inst else ""
@@ -322,24 +392,27 @@ class HomebrewPane(Pane):
                 "\n\nThese change the Wii's system memory when you run them, so make sure you have "
                 "a NAND backup first.\n" + titles(nand)
             )
+        n = len(apps) + sync
         if not await self.confirm(
-            f"{verb} {len(apps)} app(s)" if len(apps) > 1 else f"{verb} {apps[0].name}", body, yes=verb
+            f"{verb} {n} app(s)" if n > 1 else f"{verb} {apps[0].name if apps else 'ReWii Sync'}", body, yes=verb
         ):
             return
-        await self._install(apps)
+        await self._install(apps, sync)
 
     @action("hb")
     async def action_updall(self) -> None:
-        if not self.updates:
+        sync = self.sync is not None and self.sync.needs_update
+        if not self.updates and not sync:
             self.app.notify("Everything is up to date")
             return
         ups = list(self.updates.values())
-        lines = [
+        lines = [self._sync_line()] if sync else []
+        lines += [
             f"{a.name}: {(self.installed[a.slug].version or '?') if a.slug in self.installed else '?'} → {a.version}"
             for a in ups
         ]
         if await self.confirm("Update all", "Update these apps on the drive:\n\n" + titles(lines), yes="Update"):
-            await self._install(ups)
+            await self._install(ups, sync)
 
     @action("hb")
     async def action_remove(self) -> None:
@@ -354,11 +427,17 @@ class HomebrewPane(Pane):
             self.app.notify("Misplaced copies are fixed in the Drive section, not removed here", severity="warning")
             return
         kit = {x.slug: x for x in osc.starter_kit("essential")}
-        core = [kit[k] for k in self.table.selected_keys() if k in kit and k in self.installed]
+        core = [  # (the installed app, what stops working without it)
+            (self.installed[k], f"• {kit[k].title}: {kit[k].without or 'part of the ReWii setup.'}")
+            for k in self.table.selected_keys()
+            if k in kit and k in self.installed
+        ]
+        if SYNC in self.table.selected_keys() and SYNC in self.installed:
+            core.append((self.installed[SYNC], f"• ReWii Sync: {SYNC_WITHOUT}"))
         if core:
-            core_installs = [self.installed[x.slug] for x in core]
+            core_installs = [c for c, _ in core]
             others = [i.display_name for i in targets if all(i is not c for c in core_installs)]
-            lines = "\n".join(f"• {x.title}: {x.without or 'part of the ReWii setup.'}" for x in core)
+            lines = "\n".join(line for _, line in core)
             it = "it" if len(core) == 1 else "them"
             ok = await self.confirm(
                 "Uninstall a core app?",
