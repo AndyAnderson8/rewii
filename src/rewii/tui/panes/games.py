@@ -563,11 +563,15 @@ class GamesPane(Pane):
         wii = [g for g in games if g.is_wii]
         n_gc = len(games) - len(wii)
         replacing = sum(1 for r in rows if r.channel_wads and r.any in games)
-        need_art = [g for g in wii if CH.cached_channel_cover(g.game_id) is None]
+        need_art = [g for g in games if CH.cached_channel_cover(g.game_id) is None]
         body = (
             f"Create {len(games)} channel(s) in the drive's wad/ folder:\n"
             + titles([g.title for g in games])
-            + ("\n\nGameCube games start straight in Nintendont." if n_gc else "")
+            + (
+                "\n\nGameCube channels show the loading screen in Nintendont, and their box art on the Wii Menu."
+                if n_gc
+                else ""
+            )
             + (
                 f"\n\n{replacing} of them already have a channel. It's replaced by the new one, "
                 "and installing it on the Wii replaces the one there."
@@ -584,7 +588,11 @@ class GamesPane(Pane):
             if need_art
             else {}
         )
-        styles = [(FORWARDER_STYLE_LABELS[x], x) for x in FORWARDER_STYLES] if wii else []
+        if n_gc:
+            notes.setdefault(
+                "original", "GameCube channels show Nintendont's own screen with the box art and the title."
+            )
+        styles = [(FORWARDER_STYLE_LABELS[x], x) for x in FORWARDER_STYLES]
         while True:
             ans = await self.app.push_screen_wait(
                 Wd.ChannelSetup(
@@ -592,18 +600,18 @@ class GamesPane(Pane):
                     styles,
                     s.forwarder_style,
                     notes,
-                    previewable=("cover",) if wii and "cover" in FORWARDER_STYLES else (),
+                    previewable=("cover", "original") if not wii else ("cover",),
                 )
             )
             if ans is None:
                 return
             what, style = ans
-            if wii and style != s.forwarder_style:
+            if style != s.forwarder_style:
                 s.forwarder_style = style  # remembered for next time
                 rapp.save_settings()
             if what == "create":
                 break
-            await self._preview_loading_screen(wii[0])
+            await self._preview_loading_screen((wii or games)[0], style)
         res = await self.job("Making channels", lambda p, c: build_channels(games, s, layout, rapp.game_info, p, c))
         self.reload()
         if res is FAILED:
@@ -625,13 +633,15 @@ class GamesPane(Pane):
                 ),
             )
 
-    async def _preview_loading_screen(self, g: G.Game) -> None:
+    async def _preview_loading_screen(self, g: G.Game, style: str = "cover") -> None:
         """Show the loading screen a game's channel would get, in the computer's image viewer."""
         from ...core import config
         from ...core.fileops import open_with_default_app, write_atomic
 
         def make() -> Path:
-            png = CH.loading_screen_preview(g.game_id, g.title, self.settings, self.rapp.game_info(g.game_id))
+            png = CH.loading_screen_preview(
+                g.game_id, g.title, self.settings, self.rapp.game_info(g.game_id), "wii" if g.is_wii else "gc", style
+            )
             out = config.cache_dir() / "preview" / "loading-screen.png"
             write_atomic(out, png)
             open_with_default_app(out)

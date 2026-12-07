@@ -5,7 +5,7 @@
 **ReWii** is an all-in-one terminal toolkit for softmodded Wiis. Everything you do on the computer side once your Wii has the Homebrew Channel and the d2x cIOS ([wii.hacks.guide](https://wii.hacks.guide) covers both):
 
 - **Games**: add Wii and GameCube games (ISO, WBFS, CISO, RVZ, WIA, NKit, CleanRip dumps) straight onto the drive in the right layout, with cover art; each new game is checked for damage.
-- **Channels**: put any Wii or GameCube game on the Wii Menu, right from the Games list. For Wii games, pick the loading screen it shows while the game starts when you create it (**cover art and title**, **Loader default**, the start-up screen of the loader each channel carries, or plain **black**). ReWii remembers your pick, and creating a channel again replaces the old one. GameCube channels start the game straight in Nintendont.
+- **Channels**: put any Wii or GameCube game on the Wii Menu, right from the Games list. When you create it, pick the loading screen it shows while the game starts (**cover art and title**, **Loader default**, the start-up screen of the loader each channel carries, or plain **black**). ReWii remembers your pick, and creating a channel again replaces the old one. GameCube channels start the game in Nintendont and show their box art on the Wii Menu.
 - **WADs**: add Virtual Console, WiiWare and other channel WADs to the drive for YAWMME; ReWii inspects each one and blocks dangerous ones (another console's system files).
 - **Saves**: back up Wii and GameCube saves into a folder you choose (every version kept) and restore them.
 - **Cheats** and **Mods**: pick Ocarina/Gecko cheat codes per game, and add Riivolution mods.
@@ -80,7 +80,13 @@ ReWii's channels carry their own copy of Configurable USB Loader in "direct star
 - **Black** style: the loader is started with `intro=0`, so the screen stays black until the game starts.
 - **Cover art and title** style: the game's cover with its title, publisher and year. The loader only reads full-colour pictures, and one with a cover doesn't fit in the 32 KB slot of its own start-up picture, so the picture gets a section of its own in the loader, in memory the loader never uses, and the loader's code is pointed at it.
 
-**GameCube channels** contain their own copy of Nintendont (v6.509 or newer, taken from the Open Shop Channel). It's started with an autoboot config pointing at the game's folder on the USB drive, and with AHB access in the channel's TMD. The channel banner is built from USB Loader GX's GameCube banner template: the disc's own banner picture becomes the channel picture and icon, and the title, publisher, year and description from GameTDB fill the template's text. Your `nincfg.bin` settings (e.g., video mode and memory card size) are carried over.
+**GameCube channels** contain their own copy of Nintendont (v6.509 or newer, taken from the Open Shop Channel). It's started with an autoboot config pointing at the game's folder on the USB drive, and with AHB access in the channel's TMD. The channel banner is built from USB Loader GX's GameCube banner template. The game's box art from GameTDB fills the tile and the picture above the title (without box art, the disc's own small banner picture is used), and the title, publisher, year and description from GameTDB fill the template's text. Your `nincfg.bin` settings (e.g., video mode and memory card size) are carried over.
+
+The loading screen is Nintendont's own background picture, swapped in the channel's copy of Nintendont. The new picture goes in the old one's place, so nothing else in Nintendont moves, and the grey bars at the sides on a widescreen TV take the new picture's colour.
+
+- **Loader default** style: Nintendont's light grey look with the box art on the right and the title along the bottom, below the lines Nintendont prints while it starts the game. Without box art, Nintendont's screen stays as it is.
+- **Cover art and title** style: the same screen as a Wii channel's.
+- **Black** style: a black background.
 
 - Make the channel for disc 1; Nintendont switches to `disc2.iso` itself.
 - The channel points at the game's folder on the drive. If the game is renamed or moved, ReWii rebuilds the channel for you (same channel ID), and you reinstall it with YAWMME.

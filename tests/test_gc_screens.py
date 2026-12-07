@@ -1,0 +1,200 @@
+"""GameCube channels: the loading screen put into Nintendont, and the box art banner."""
+
+import io
+import struct
+
+import pytest
+from PIL import Image
+
+from fakedisc import make_gc_iso
+from rewii.core import forwarder as F
+from rewii.core import gcforwarder as GC
+from rewii.core.layout import DriveLayout
+
+CERTS = bytes(2560)
+LIS = (15 << 26) | (3 << 21) | (GC.NIN_BAR >> 16)  # lis r3,0xdedf
+ORI = (24 << 26) | (3 << 21) | (3 << 16) | (GC.NIN_BAR & 0xFFFF)  # ori r3,r3,0xe0ff
+
+
+def _cover(color=(200, 30, 40)) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (160, 224), color).save(buf, "PNG")
+    return buf.getvalue()
+
+
+def _background() -> bytes:
+    """A 640x480 PNG about the size of Nintendont's (noise doesn't compress)."""
+    import random
+
+    rnd = random.Random(1)
+    img = Image.new("RGB", (640, 480), GC.NIN_GREY)
+    img.paste(Image.frombytes("RGB", (170, 170), bytes(rnd.randrange(256) for _ in range(170 * 170 * 3))), (300, 100))
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return buf.getvalue()
+
+
+@pytest.fixture
+def nin() -> bytes:
+    """A stand-in Nintendont: a libogc DOL with one 640x480 background and the code that
+    loads the grey of its side bars, twice."""
+    d = bytearray(F.asset("ConfUsbLoaderFat.dol"))
+    for start, _end in F._pngs_640x480(bytes(d)):
+        d[start] = 0  # not a PNG any more
+    off, _a, size = F._dol_sections(d)[0]
+    for at in (off + size - 64, off + size - 32):
+        struct.pack_into(">III", d, at, LIS, 0x60000000, ORI)  # with a nop between
+    F._add_section(d, 0x81200000, _background())
+    return bytes(d) + b"$$Version:6.510\0"
+
+
+def _bars(dol: bytes) -> list[int]:
+    off, _a, size = F._dol_sections(dol)[0]
+    out = []
+    for at in (off + size - 64, off + size - 32):
+        hi, _nop, lo = struct.unpack_from(">III", dol, at)
+        out.append(((hi & 0xFFFF) << 16) | (lo & 0xFFFF))
+    return out
+
+
+def _screen(dol: bytes) -> Image.Image:
+    ((start, end),) = F._pngs_640x480(dol)
+    return Image.open(io.BytesIO(dol[start:end])).convert("RGB")
+
+
+def test_screen_replaced_in_its_slot(nin):
+    slot = GC.nintendont_slot(nin)
+    png, bar = GC.nintendont_screen("cover", _cover(), slot, title="Game", details="Pub · 2001")
+    out = GC.set_nintendont_screen(nin, png, bar)
+    assert len(out) == len(nin) and GC.nintendont_slot(out) == len(png)
+    assert F._pngs_640x480(out)[0][0] == F._pngs_640x480(nin)[0][0]  # same place
+    assert _screen(out).getpixel((630, 470)) == F.SPLASH_BG
+    rgba = (F.SPLASH_BG[0] << 24) | (F.SPLASH_BG[1] << 16) | (F.SPLASH_BG[2] << 8) | 0xFF
+    assert _bars(nin) == [GC.NIN_BAR] * 2 and _bars(out) == [rgba] * 2
+    with pytest.raises(F.ForwarderError):
+        GC.set_nintendont_screen(nin, png + bytes(slot), bar)
+
+
+def test_screen_styles(nin):
+    slot = GC.nintendont_slot(nin)
+    png, bar = GC.nintendont_screen("black", None, slot)
+    assert bar == (0, 0, 0) and Image.open(io.BytesIO(png)).convert("RGB").getextrema() == ((0, 0),) * 3
+    png, bar = GC.nintendont_screen("original", _cover(), slot, title="Game")
+    img = Image.open(io.BytesIO(png))
+    assert bar == GC.NIN_GREY and img.mode == "RGB" and img.size == (640, 480)  # full colour, as Nintendont needs
+    assert img.getpixel((5, 5)) == GC.NIN_GREY and img.getpixel((520, 200)) == (200, 30, 40)
+    assert GC.nintendont_screen("original", None, slot) is None  # Nintendont's own screen
+    with pytest.raises(F.ForwarderError):
+        GC.nintendont_screen("cover", None, slot)
+
+
+def test_busy_cover_still_fits_the_slot(nin):
+    """A cover full of detail is cut to fewer colours to fit, and the grey stays exact
+    (a palette fitted to the cover used to tint the background)."""
+    import random
+
+    rnd = random.Random(2)
+    busy = Image.frombytes("RGB", (40, 56), bytes(rnd.randrange(256) for _ in range(40 * 56 * 3)))
+    buf = io.BytesIO()
+    busy.resize((320, 448), Image.Resampling.BILINEAR).save(buf, "PNG")
+    slot = GC.nintendont_slot(nin)
+    for style in ("original", "cover"):
+        png, _bar = GC.nintendont_screen(style, buf.getvalue(), slot, title="Busy")
+        assert len(png) <= slot
+    img = Image.open(io.BytesIO(GC.nintendont_screen("original", buf.getvalue(), slot)[0])).convert("RGB")
+    assert img.getpixel((5, 5)) == GC.NIN_GREY
+
+
+def test_fit_png_budget():
+    img = Image.effect_noise((80, 60), 80).convert("RGB").resize((640, 480), Image.Resampling.BILINEAR)
+    img = Image.blend(img, Image.linear_gradient("L").convert("RGB").resize((640, 480)), 0.5)
+    assert len(F.fit_png(img, 1 << 24)) > 120_000  # too big as it is
+    assert len(F.fit_png(img, 110_000)) <= 110_000
+    with pytest.raises(F.ForwarderError):
+        F.fit_png(img, 100)
+
+
+@pytest.fixture
+def drive(tmp_path):
+    lay = DriveLayout(tmp_path / "usb")
+    lay.root.mkdir(parents=True)
+    lay.ensure_dirs()
+    game = lay.gc_game_file("GC TEST", "GTST01")
+    game.parent.mkdir(parents=True)
+    make_gc_iso(game)
+    return lay, game
+
+
+def _channel_dol(path) -> bytes:
+    return F.verify_unpack(path.read_bytes())["contents"][1]
+
+
+@pytest.mark.parametrize("style", ["cover", "original", "black"])
+def test_gc_channel_styles(drive, tmp_path, nin, style):
+    lay, game = drive
+    ci = GC.make_gc_channel(
+        game, lay.root, tmp_path / style, nintendont=nin, cert_chain=CERTS, style=style, cover_png=_cover()
+    )
+    assert ci.style == style and F.verify_wad(ci.path) == (True, "ok")
+    corner = _screen(_channel_dol(ci.path)).getpixel((5, 5))
+    assert corner == {"cover": F.SPLASH_BG, "original": GC.NIN_GREY, "black": (0, 0, 0)}[style]
+
+
+def test_unfamiliar_nintendont(drive, tmp_path):
+    """A Nintendont whose background can't be found keeps its own screen by default, and
+    the other styles say why they can't be made."""
+    lay, game = drive
+    odd = F.asset("ConfUsbLoaderFat.dol") + b"$$Version:6.510\0"  # three 640x480 pictures
+    ci = GC.make_gc_channel(game, lay.root, tmp_path / "a", nintendont=odd, cert_chain=CERTS, cover_png=_cover())
+    assert F.verify_wad(ci.path) == (True, "ok")
+    with pytest.raises(F.ForwarderError, match="Loader default"):
+        GC.make_gc_channel(game, lay.root, tmp_path / "b", nintendont=odd, cert_chain=CERTS, style="black")
+
+
+def _part(banner: bytes, name: str) -> bytearray:
+    body = banner[0x640:]
+    o, n = GC._u8_files(body)[name]
+    return bytearray(GC._imd5_unwrap(body[o : o + n]))
+
+
+def _alphas(raw: bytearray, files: dict, pane: str) -> list[float]:
+    """Every alpha key value of ``pane`` in icon.brlan (after the banner was built, they
+    should all be 255)."""
+    copy = bytearray(raw)
+    n = GC._hold_alpha(copy, files, "icon.brlan", pane, 7.0)
+    vals = []
+    for i in range(0, len(raw) - 3, 4):
+        if copy[i : i + 4] != raw[i : i + 4] and struct.unpack_from(">f", copy, i)[0] == 7.0:
+            vals.append(struct.unpack_from(">f", raw, i)[0])
+    assert n
+    return vals
+
+
+def test_box_art_banner_and_tile():
+    banner = GC.build_gc_banner("Game", None, game_id="GTST01", cover_png=_cover())
+    raw = _part(banner, "banner.bin")
+    files = GC._u8_files(bytes(raw))
+    for pane in ("HBPic", "HBPicSha"):
+        p = GC._lyt_pane(raw, files, "banner.brlyt", pane)
+        assert struct.unpack_from(">2f", raw, p + 0x44) == (128, 96)
+    _doff, w, h, _fmt = GC._tpl_image(raw, files, "HBPic.tpl")
+    assert (w, h) == (128, 96)
+
+    icon = _part(banner, "icon.bin")
+    files = GC._u8_files(bytes(icon))
+    assert not icon[GC._lyt_pane(icon, files, "icon.brlyt", "P_HBLogo") + 8] & 1  # the homebrew logo is hidden
+    p = GC._lyt_pane(icon, files, "icon.brlyt", "P_Iconpng")
+    assert icon[p + 8] & 1 and struct.unpack_from(">2f", icon, p + 0x44) == (128, 96)
+    assert set(_alphas(icon, files, "P_Iconpng")) == {255.0}  # the box art never fades out
+    doff, w, h, _fmt = GC._tpl_image(icon, files, "Iconpng.tpl")
+    mid = GC.rgb5a3_decode(bytes(icon[doff : doff + w * h * 2]), w, h)
+    x, y = w // 2, h // 2
+    i = 4 * (y * w + x)
+    assert all(abs(a - b) <= 8 for a, b in zip(mid[i : i + 3], (200, 30, 40)))
+
+
+def test_banner_without_cover_still_drops_the_homebrew_logo():
+    icon = _part(GC.build_gc_banner("Game", None), "icon.bin")
+    files = GC._u8_files(bytes(icon))
+    assert not icon[GC._lyt_pane(icon, files, "icon.brlyt", "P_HBLogo") + 8] & 1
+    assert set(_alphas(icon, files, "P_Iconpng")) == {255.0}

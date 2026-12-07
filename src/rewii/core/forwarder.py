@@ -306,6 +306,33 @@ def _wrap(draw, text: str, font, width: int, max_lines: int) -> list[str]:
     return lines
 
 
+def fit_png(canvas, budget: int, keep: Sequence[tuple[int, int, int]] = ()) -> bytes:
+    """``canvas`` as a full-colour PNG (the Wii loaders' PNG decoders refuse palette
+    PNGs) of at most ``budget`` bytes: as it is if it fits, else with fewer colours (still
+    saved as full colour, which compresses better). The colours in ``keep`` (a background,
+    text shades) stay exact."""
+    from PIL import Image
+
+    def save(img) -> bytes:
+        buf = io.BytesIO()
+        img.save(buf, "PNG", optimize=True)
+        return buf.getvalue()
+
+    data = save(canvas)
+    for colors in (192, 96, 48, 24, 12):
+        if len(data) <= budget:
+            return data
+        fixed = list(dict.fromkeys(keep))[:64]
+        q = canvas.quantize(colors=colors, method=Image.Quantize.MAXCOVERAGE, dither=Image.Dither.NONE)
+        pal = (q.getpalette() or [])[: 3 * colors] + [v for c in fixed for v in c]
+        pal_img = Image.new("P", (1, 1))
+        pal_img.putpalette(pal + [0] * (768 - len(pal)))
+        data = save(canvas.quantize(palette=pal_img, dither=Image.Dither.NONE).convert("RGB"))
+    if len(data) <= budget:
+        return data
+    raise ForwarderError("cover image too big to embed")
+
+
 def splash_png(cover_png: bytes | None, budget: int = SPLASH_MAX, *, title: str = "", details: str = "") -> bytes:
     """The "cover" loading screen: a full-colour 640x480 PNG (CFG's PNG decoder refuses
     palette PNGs), at most ``budget`` bytes.
@@ -343,12 +370,12 @@ def splash_png(cover_png: bytes | None, budget: int = SPLASH_MAX, *, title: str 
         # "Loading…" on the line that ends level with the bottom of the cover
         draw.text((text_x, bottom - 26), "Loading…", font=small, fill=SPLASH_DIM)
         draw.line([(text_x, bottom - 1), (640 - 40, bottom - 1)], fill=SPLASH_LINE, width=2)
-    buf = io.BytesIO()
-    canvas.save(buf, "PNG", optimize=True)
-    data = buf.getvalue()
-    if len(data) > budget:  # a 640x480 picture can't really get this big
-        raise ForwarderError("cover image too big to embed")
-    return data
+    shades = [
+        tuple(round(b + (i - b) * k / 7) for b, i in zip(back, ink))
+        for ink in (SPLASH_TEXT, SPLASH_DIM, SPLASH_LINE)
+        for k in range(8)
+    ]
+    return fit_png(canvas, budget, shades)  # type: ignore[arg-type]
 
 
 def build_loader_dol(

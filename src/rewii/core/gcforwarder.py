@@ -7,17 +7,23 @@ How it works (all self-contained in the WAD):
     same mechanism USB Loader GX and WiiFlow use to start GameCube games.
   * the TMD grants AHB access (Nintendont needs it) and asks for IOS58.
   * content 0 (the Wii Menu banner) is built from USB Loader GX's GameCube banner
-    template: the game's own disc banner picture becomes the channel picture and
-    icon, and the title / publisher / year / description fill the template's
-    fixed-size text slots in place, so the layout structure is never changed.
+    template: the game's box art (else its own disc banner picture) becomes the
+    channel picture and the Wii Menu tile, and the title / publisher / year /
+    description fill the template's fixed-size text slots in place. The layout is
+    only changed in place (picture sizes, one pane hidden, one fade held), so its
+    structure stays the template's.
 
-GameCube channels go straight to the game; the cover/black styles of Wii
-channels don't apply (Nintendont shows nothing while autobooting).
+Loading screen styles (Nintendont's background while it starts the game):
+  * ``original`` - Nintendont's own light look, with the box art and the title
+                   (Nintendont's untouched screen when there is no box art)
+  * ``cover``    - the Wii channels' cover art loading screen (forwarder.splash_png)
+  * ``black``    - black
 """
 
 from __future__ import annotations
 
 import hashlib
+import io
 import re
 import struct
 import zipfile
@@ -30,6 +36,7 @@ from .disc import open_disc, parse_fst, parse_header
 from .disc import DiscError
 from .layout import DriveLayout
 from .forwarder import (
+    _dol_sections,
     DISC2_MESSAGE,
     ChannelInfo,
     ForwarderError,
@@ -131,6 +138,133 @@ def build_gc_dol(
 ) -> bytes:
     cfg = build_nin_cfg(game_path, game_id, base_cfg, cheat_path)
     return add_argv(nintendont, [NIN_APP_DIR.encode(), cfg])
+
+
+# --------------------------------------------------------------------------- Nintendont's screen
+#: Nintendont's side bars on a 16:9 Wii (RGBA, loaded by ``lis``/``ori`` in ClearScreen)
+NIN_BAR = 0xDEDFE0FF
+NIN_GREY = (222, 223, 224)
+
+
+def _nintendont_background(dol: bytes) -> tuple[int, int]:
+    """(start, end) of Nintendont's background picture, the one 640x480 PNG in it."""
+    from .forwarder import _pngs_640x480
+
+    found = _pngs_640x480(dol)
+    if len(found) != 1:
+        raise ForwarderError(f"expected one background picture in Nintendont, found {len(found)}")
+    return found[0]
+
+
+def nintendont_slot(dol: bytes) -> int:
+    """How big a background picture Nintendont has room for."""
+    start, end = _nintendont_background(dol)
+    return end - start
+
+
+def _bar_refs(dol: bytes | bytearray) -> list[int]:
+    """File offsets of the ``ori`` that completes NIN_BAR after its ``lis`` (a few
+    instructions apart)."""
+    off, _a, size = _dol_sections(dol)[0]
+    hits = []
+    for i in range(off, off + size - 4, 4):
+        w1 = struct.unpack_from(">I", dol, i)[0]
+        if w1 >> 26 != 15 or (w1 >> 16) & 31 or w1 & 0xFFFF != NIN_BAR >> 16:
+            continue
+        rd = (w1 >> 21) & 31
+        for j in range(i + 4, min(i + 48, off + size), 4):
+            w2 = struct.unpack_from(">I", dol, j)[0]
+            if w2 >> 26 == 24 and (w2 >> 21) & 31 == rd and (w2 >> 16) & 31 == rd:  # ori rd,rd,lo
+                if w2 & 0xFFFF == NIN_BAR & 0xFFFF:
+                    hits.append(i)
+                break
+    return hits
+
+
+def set_nintendont_screen(dol: bytes, png: bytes, bar: tuple[int, int, int]) -> bytes:
+    """Nintendont with ``png`` (640x480, full colour) as its background, and its side bars
+    on a 16:9 Wii in ``bar``. The picture goes in the background's own slot, so nothing
+    else in Nintendont moves."""
+    start, end = _nintendont_background(dol)
+    if len(png) > end - start:
+        raise ForwarderError("loading screen too big for Nintendont")
+    d = bytearray(dol)
+    d[start:end] = png + bytes(end - start - len(png))
+    rgba = (bar[0] << 24) | (bar[1] << 16) | (bar[2] << 8) | 0xFF
+    for i in _bar_refs(dol):  # cosmetic: a Nintendont built differently keeps grey bars
+        rd = (struct.unpack_from(">I", d, i)[0] >> 21) & 31
+        struct.pack_into(">I", d, i, (15 << 26) | (rd << 21) | (rgba >> 16))
+        for j in range(i + 4, i + 48, 4):
+            w2 = struct.unpack_from(">I", d, j)[0]
+            if w2 >> 26 == 24 and (w2 >> 21) & 31 == rd:
+                struct.pack_into(">I", d, j, (w2 & 0xFFFF0000) | (rgba & 0xFFFF))
+                break
+    return bytes(d)
+
+
+def _font(size: int):
+    from .forwarder import _font as f
+
+    return f(size)
+
+
+def nintendont_light_png(cover_png: bytes, budget: int, *, title: str = "", details: str = "") -> bytes:
+    """Nintendont's own light look with the game: its grey, the box art large on the right
+    (where Nintendont's logo is), and the title along the bottom, below the lines
+    Nintendont prints while it starts the game (top left, down to about y = 350)."""
+    from PIL import Image, ImageDraw, ImageFilter
+
+    from .forwarder import _wrap, fit_png
+
+    canvas = Image.new("RGB", (640, 480), NIN_GREY)
+    glow = Image.new("L", (640, 480), 0)
+    ImageDraw.Draw(glow).ellipse((300, -40, 720, 420), fill=150)
+    canvas.paste((246, 246, 247), (0, 0), glow.filter(ImageFilter.GaussianBlur(70)))
+    cover = Image.open(io.BytesIO(cover_png)).convert("RGBA")
+    h = 290
+    img = cover.resize((max(1, int(cover.width * h / cover.height)), h), Image.Resampling.LANCZOS)
+    x, y = 612 - img.width, 64
+    shadow = Image.new("L", (640, 480), 0)
+    ImageDraw.Draw(shadow).rectangle((x + 6, y + 10, x + img.width + 6, y + h + 10), fill=110)
+    canvas.paste((60, 60, 64), (0, 0), shadow.filter(ImageFilter.GaussianBlur(9)))
+    canvas.paste(img.convert("RGB"), (x, y), img)
+    draw = ImageDraw.Draw(canvas)
+    ty = 384
+    for line in _wrap(draw, " ".join(title.split()), _font(28), 590, 2):
+        draw.text((25, ty), line, font=_font(28), fill=(48, 48, 52))
+        ty += 34
+    if details:
+        draw.text((25, ty + 2), _wrap(draw, details, _font(18), 590, 1)[0], font=_font(18), fill=(110, 110, 116))
+    # the glow, shadow and text blend into the grey: keep those shades exact, or a
+    # palette fitted to the cover tints the glow
+    shades = [
+        _mix(NIN_GREY, ink, k / steps)
+        for ink, steps in (((246, 246, 247), 15), ((60, 60, 64), 8), ((48, 48, 52), 8), ((110, 110, 116), 6))
+        for k in range(steps + 1)
+    ]
+    return fit_png(canvas, budget, shades)
+
+
+def _mix(a, b, t: float) -> tuple[int, int, int]:
+    return tuple(round(x + (y - x) * t) for x, y in zip(a, b))  # type: ignore[return-value]
+
+
+def nintendont_screen(style: str, cover_png: bytes | None, budget: int, *, title: str = "", details: str = ""):
+    """(png, side bar colour) of a GameCube channel's loading screen, or None for
+    Nintendont's untouched screen."""
+    from PIL import Image
+
+    from .forwarder import SPLASH_BG, fit_png, splash_png
+
+    if style == "black":
+        return fit_png(Image.new("RGB", (640, 480), (0, 0, 0)), budget), (0, 0, 0)
+    if style == "cover":
+        if cover_png is None:
+            raise ForwarderError("no cover art for the cover art loading screen")
+        return splash_png(cover_png, budget, title=title, details=details), SPLASH_BG
+    if cover_png is None:
+        return None
+    return nintendont_light_png(cover_png, budget, title=title, details=details), NIN_GREY
 
 
 # --------------------------------------------------------------------------- GC disc banner
@@ -321,6 +455,86 @@ def _set_text(u8: bytearray, files: dict, layout: str, pane: str, text: str) -> 
     raise ForwarderError(f"text pane {pane} not found")
 
 
+def _lyt_pane(u8: bytes | bytearray, files: dict, layout: str, pane: str) -> int:
+    """Offset in the archive of a pane's section in a layout."""
+    off, _size = files[layout]
+    _m, _b, _v, _sz, hsz, nsec = struct.unpack(">4sHHIHH", u8[off : off + 16])
+    p = off + hsz
+    for _ in range(nsec):
+        kind, ssz = struct.unpack(">4sI", u8[p : p + 8])
+        if kind in (b"pan1", b"pic1", b"txt1") and u8[p + 0x0C : p + 0x1C].split(b"\0")[0].decode() == pane:
+            return p
+        p += ssz
+    raise ForwarderError(f"pane {pane} not found")
+
+
+def _set_pane_size(u8: bytearray, files: dict, layout: str, pane: str, w: float, h: float) -> None:
+    struct.pack_into(">2f", u8, _lyt_pane(u8, files, layout, pane) + 0x44, w, h)
+
+
+def _hide_pane(u8: bytearray, files: dict, layout: str, pane: str) -> None:
+    u8[_lyt_pane(u8, files, layout, pane) + 8] &= 0xFE  # the "visible" flag
+
+
+def _hold_alpha(u8: bytearray, files: dict, anim: str, pane: str, alpha: float = 255.0) -> int:
+    """Make a pane's alpha animation keep ``alpha`` throughout (every key's value set in
+    place). Returns how many keys were changed."""
+    off, _size = files[anim]
+    pai = off + struct.unpack(">H", u8[off + 0x0C : off + 0x0E])[0]  # header size
+    n, eoff = struct.unpack(">HI", u8[pai + 0x0E : pai + 0x14])
+    changed = 0
+    for i in range(n):
+        ent = pai + struct.unpack(">I", u8[pai + eoff + 4 * i : pai + eoff + 4 * i + 4])[0]
+        if u8[ent : ent + 20].split(b"\0")[0].decode() != pane:
+            continue
+        for t in range(u8[ent + 20]):
+            tag = ent + struct.unpack(">I", u8[ent + 24 + 4 * t : ent + 28 + 4 * t])[0]
+            if u8[tag : tag + 4] != b"RLVC":
+                continue
+            for k in range(u8[tag + 4]):
+                a = tag + struct.unpack(">I", u8[tag + 8 + 4 * k : tag + 12 + 4 * k])[0]
+                target, kind = u8[a + 1], u8[a + 2]
+                nkeys = struct.unpack(">H", u8[a + 4 : a + 6])[0]
+                keys = a + struct.unpack(">I", u8[a + 8 : a + 12])[0]
+                if target != 0x10 or kind != 2:  # pane alpha, hermite keys (frame, value, slope)
+                    continue
+                for q in range(nkeys):
+                    struct.pack_into(">2f", u8, keys + 12 * q + 4, alpha, 0.0)
+                    changed += 1
+    return changed
+
+
+def _new_tpl(tpl: bytes, img) -> bytes:
+    """``tpl`` (one RGB5A3 image) with ``img`` in it, at ``img``'s size."""
+    tbl = struct.unpack(">I", tpl[8:12])[0]
+    ih = struct.unpack(">I", tpl[tbl : tbl + 4])[0]
+    _h, _w, fmt, doff = struct.unpack(">HHII", tpl[ih : ih + 12])
+    if fmt != 5:
+        raise ForwarderError("unexpected texture format")
+    w, h = img.size
+    out = bytearray(tpl[:doff])
+    struct.pack_into(">HH", out, ih, h, w)
+    return bytes(out) + rgb5a3_encode(img.convert("RGBA").tobytes(), w, h)
+
+
+def box_art(cover_png: bytes, w: int, h: int):
+    """The box art for a ``w`` x ``h`` picture: the cover whole, in the middle, over a
+    blurred and darkened copy of itself that fills the rest."""
+    from PIL import Image, ImageEnhance, ImageFilter
+
+    cover = Image.open(io.BytesIO(cover_png)).convert("RGB")
+    s = max(w / cover.width, h / cover.height)
+    fill = cover.resize((round(cover.width * s), round(cover.height * s)), Image.Resampling.LANCZOS)
+    fill = fill.crop(
+        ((fill.width - w) // 2, (fill.height - h) // 2, (fill.width - w) // 2 + w, (fill.height - h) // 2 + h)
+    )
+    fill = ImageEnhance.Brightness(fill.filter(ImageFilter.GaussianBlur(max(2, w // 24)))).enhance(0.45)
+    s = h / cover.height
+    front = cover.resize((max(1, round(cover.width * s)), h), Image.Resampling.LANCZOS)
+    fill.paste(front, ((w - front.width) // 2, 0))
+    return fill.convert("RGBA")
+
+
 def _image_on_black(rgba_img, w: int, h: int):
     from PIL import Image
 
@@ -334,10 +548,18 @@ def _image_on_black(rgba_img, w: int, h: int):
 
 
 def build_gc_banner(
-    title: str, banner: GcBanner | None, *, publisher: str = "", year: str = "", game_id: str = "", synopsis: str = ""
+    title: str,
+    banner: GcBanner | None,
+    *,
+    publisher: str = "",
+    year: str = "",
+    game_id: str = "",
+    synopsis: str = "",
+    cover_png: bytes | None = None,
 ) -> bytes:
-    """Channel banner (content 0) for a GameCube game. Without a disc banner the
-    template's own picture is kept."""
+    """Channel banner (content 0) for a GameCube game. With ``cover_png`` (the box art) the
+    banner and the Wii Menu tile show it, each picture 4:3; else the disc's own banner
+    picture (else the template's own picture) in the template's sizes."""
     from PIL import Image
 
     tpl = bytearray(asset("gc_banner_template.bnr"))
@@ -356,7 +578,17 @@ def build_gc_banner(
     # --- banner.bin: picture + text slots
     raw = bytearray(_imd5_unwrap(part("banner.bin")))
     files = _u8_files(bytes(raw))
-    if pic is not None:
+    if cover_png is not None:
+        # the picture above the title, 4:3 instead of 128x48 (at the layout's 1.5x scale it
+        # still ends above the title); its shadow is the same size
+        for pane in ("HBPic", "HBPicSha"):
+            _set_pane_size(raw, files, "banner.brlyt", pane, 128, 96)
+        o, n = files["HBPic.tpl"]
+        raw = bytearray(
+            _u8_replace(bytes(raw), {"HBPic.tpl": _new_tpl(bytes(raw[o : o + n]), box_art(cover_png, 128, 96))})
+        )
+        files = _u8_files(bytes(raw))
+    elif pic is not None:
         _set_tpl(raw, files, "HBPic.tpl", _image_on_black(pic, 128, 48))
     texts = {
         "T_name": title,
@@ -377,7 +609,15 @@ def build_gc_banner(
     # --- icon.bin: the Wii Menu tile
     raw = bytearray(_imd5_unwrap(part("icon.bin")))
     files = _u8_files(bytes(raw))
-    if pic is not None:
+    # the template's tile fades between the picture and a "homebrew" logo: the logo goes
+    # and the picture stays
+    _hide_pane(raw, files, "icon.brlyt", "P_HBLogo")
+    if not _hold_alpha(raw, files, "icon.brlan", "P_Iconpng"):
+        raise ForwarderError("banner template: the tile's fade wasn't found")
+    if cover_png is not None:
+        _set_pane_size(raw, files, "icon.brlyt", "P_Iconpng", 128, 96)  # the whole tile
+        _set_tpl(raw, files, "Iconpng.tpl", box_art(cover_png, 128, 96))
+    elif pic is not None:
         _set_tpl(raw, files, "Iconpng.tpl", _image_on_black(pic, 128, 96))
     new_icon = _imd5_wrap(bytes(raw))
 
@@ -404,8 +644,13 @@ def make_gc_channel(
     nintendont: bytes,
     cert_chain: bytes,
     channel_id: str | None = None,
+    style: str = "original",
+    cover_png: bytes | None = None,
 ) -> ChannelInfo:
     """Build a channel for a GameCube game that is already on the drive at ``game_path``.
+
+    ``cover_png`` is the game's box art, for the banner, the Wii Menu tile and the loading
+    screen (``style``, see the module's docstring).
 
     ``channel_id``: the 4-character title ID to use (default: the usual 'G' + ID
     characters 2-4; ``channels.build_channel`` passes a unique registered one).
@@ -441,11 +686,26 @@ def make_gc_channel(
     if p.is_file():
         base_cfg = p.read_bytes()
     gct = layout.codes / f"{gid}.gct"
+    details = " · ".join(x for x in (publisher, year) if x)
+    if style != "original" or cover_png is not None:
+        try:
+            slot = nintendont_slot(nintendont)
+        except ForwarderError:
+            if style != "original":
+                raise ForwarderError(
+                    "this Nintendont's loading screen can't be changed: choose Loader default"
+                ) from None
+            slot = 0  # an unfamiliar Nintendont: keep its own screen
+        screen = nintendont_screen(style, cover_png, slot, title=title, details=details) if slot else None
+        if screen is not None:
+            nintendont = set_nintendont_screen(nintendont, *screen)
     dol = build_gc_dol(nintendont, rel, gid, base_cfg, f"/{layout.codes.name}/{gid}.gct" if gct.is_file() else None)
-    banner = build_gc_banner(title, gb, publisher=publisher, year=year, game_id=gid, synopsis=synopsis)
+    banner = build_gc_banner(
+        title, gb, publisher=publisher, year=year, game_id=gid, synopsis=synopsis, cover_png=cover_png
+    )
     chan = channel_id or default_channel_id(gid, "gc")
     wad = build_wad(
         banner, dol, gid, cert_chain=cert_chain, channel_id=chan, ios=IOS58, access_rights=TMD_ACCESS_AHB_DVD
     )
     out = save_channel(wad, out_dir, title, chan, gid)
-    return ChannelInfo(gid, title, chan, "gamecube", out, len(wad))
+    return ChannelInfo(gid, title, chan, style, out, len(wad))

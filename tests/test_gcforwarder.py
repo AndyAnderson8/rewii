@@ -151,7 +151,7 @@ def test_gc_channel_rules(drive, tmp_path, certs, nin):
         GC.make_gc_channel(outside, lay.root, tmp_path / "o", nintendont=nin, cert_chain=CERTS)
     s = Settings()
     ci = build_channel(game, s, layout=lay, nintendont=nin)
-    assert ci.style == "gamecube"
+    assert ci.style == "original"
 
 
 def test_old_nintendont_refused(drive, monkeypatch):
