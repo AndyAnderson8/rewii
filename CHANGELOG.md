@@ -20,7 +20,9 @@ while the version is 0.x, releases are marked as pre-releases.
   the Wii's details to `rewii/wii.json` too. Not released yet: it still has to be tested on a real Wii.
 - Setting up a drive puts ReWii Sync on it, with Sync's own channel. Opened from the
   Homebrew Channel, Sync offers to add that channel to the Wii Menu, and to update it
-  later. The channel has an animated tile and banner in ReWii's colours and a short music
+  later (also when the Wii's copy is just different from the drive's). It won't install a
+  channel WAD that was made for a different Sync than the one on the drive, and says to
+  open ReWii, which remakes it. The channel has an animated tile and banner in ReWii's colours and a short music
   loop. The drive check notices when Sync is missing or older than ReWii's copy, or its
   channel on the drive is out of date. Homebrew lists Sync with the core apps, to
   install, update or uninstall like the others.

@@ -606,14 +606,16 @@ def icon() -> tuple[bytes, Image.Image]:
         "disc.tpl": tpl(logo_disc(128), tpl_rgb5a3),
         "name.tpl": tpl(name, tpl_ia4),
     }
+    # the Wii Menu doesn't play a long tile animation (one of 480 frames stayed still,
+    # on a Wii and in Dolphin), so the loop is 180 frames: a turn, a pulse, a pause
     anim = brlan(
-        480,
+        180,
         True,
         {
-            "P_ring": [(ROT, eased((0, 0), (150, 0), (240, -360), (480, -360)))],
+            "P_ring": [(ROT, eased((0, 0), (20, 0), (100, -360), (180, -360)))],
             "P_disc": [
-                (SX, eased((0, 1), (230, 1), (250, 1.08), (280, 1), (480, 1))),
-                (SY, eased((0, 1), (230, 1), (250, 1.08), (280, 1), (480, 1))),
+                (SX, eased((0, 1), (95, 1), (112, 1.08), (135, 1), (180, 1))),
+                (SY, eased((0, 1), (95, 1), (112, 1.08), (135, 1), (180, 1))),
             ],
         },
     )

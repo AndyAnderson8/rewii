@@ -102,7 +102,7 @@ static char record_err[96];  // why rewii/wii.json couldn't be written, or ""
 // Sync's own channel. ReWii puts it on the drive as apps/ReWiiSync/channel.wad (outside
 // wad/, so a sync never adds it without asking). rewii/sync.json keeps "Don't ask again".
 #define SELF_TID 0x0001000152575359ULL  // RWSY
-enum { CH_NONE, CH_ADD, CH_UPDATE, CH_OK };
+enum { CH_NONE, CH_ADD, CH_UPDATE, CH_OK, CH_STALE };  // CH_STALE: the drive's channel isn't of its Sync
 static int self_state;  // CH_NONE: no channel on the drive
 static int self_installed = -1;  // the version on the Wii, or -1
 static wad_info self_wad;
@@ -317,7 +317,16 @@ static void self_check(void) {
     if (access(path, F_OK) != 0) return;
     wad_inspect(path, &self_wad);
     if (self_wad.state == WAD_REFUSED || self_wad.title_id != SELF_TID) return;
-    self_state = self_installed < 0 ? CH_ADD : self_wad.version > self_installed ? CH_UPDATE : CH_OK;
+    // channel.wad holds a copy of boot.dol (content 1). If they differ, the WAD was made
+    // for another Sync (boot.dol was replaced by hand): ReWii on the computer remakes it.
+    char dol[64];
+    snprintf(dol, sizeof(dol), "%s/apps/ReWiiSync/boot.dol", drive_root);
+    if (wad_content_is(path, 1, dol) == 0) {
+        self_state = CH_STALE;
+        return;
+    }
+    // a different channel of the same version is an update too
+    self_state = self_installed < 0 ? CH_ADD : self_wad.state == WAD_UPDATE ? CH_UPDATE : CH_OK;
 }
 
 static int never_ask(void) {
@@ -611,14 +620,17 @@ static void draw_wii_page(void) {
         snprintf(saved, sizeof(saved), "rewii/wii.json on the %s", strcmp(source, "SD card") ? "USB drive" : "SD card");
 
     char self[64];
-    if (self_state == CH_UPDATE)
+    if (self_state == CH_UPDATE && self_wad.version != self_installed)
         snprintf(self, sizeof(self), "%d.%d on the Wii Menu, %d.%d on the drive", self_installed >> 8,
                  self_installed & 0xff, self_wad.version >> 8, self_wad.version & 0xff);
+    else if (self_state == CH_UPDATE)
+        snprintf(self, sizeof(self), "The drive has a different copy");
     else
         snprintf(self, sizeof(self), "On the Wii Menu (%d.%d)", self_installed >> 8, self_installed & 0xff);
-    const char *self_value = self_state == CH_ADD  ? "Not added to the Wii Menu"
-                             : self_installed >= 0 ? self
-                                                   : "Not on the drive (set the drive up in ReWii)";
+    const char *self_value = self_state == CH_ADD     ? "Not added to the Wii Menu"
+                             : self_state == CH_STALE ? "Out of date on the drive (open ReWii on your computer)"
+                             : self_installed >= 0    ? self
+                                                      : "Not on the drive (set the drive up in ReWii)";
     struct {
         const char *label, *value;
         u32 color;
@@ -633,7 +645,7 @@ static void draw_wii_page(void) {
         {"Free space", free, C_TEXT},
         {"Channels", channels, C_TEXT},
         {"Saved for ReWii", saved, record_err[0] ? C_RED : C_TEXT},
-        {"Sync channel", self_value, self_installed >= 0 && self_state != CH_UPDATE ? C_GREEN : C_TEXT},
+        {"Sync channel", self_value, self_installed >= 0 && self_state == CH_OK ? C_GREEN : C_TEXT},
     };
     int y = BAR_H + 74, rh = 30, nr = sizeof(rows) / sizeof(*rows);
     gfx_rect(xa, y, w, rh * nr, C_ROW_A);
@@ -931,8 +943,11 @@ static void self_offer(void) {
         static const int ids[] = {B_CANCEL, B_CONFIRM};
         static const char *labels[] = {"Not now", "Update"};
         char body[160];
-        snprintf(body, sizeof(body), "The drive has a newer version of Sync's channel (%d.%d, the Wii has %d.%d).",
-                 self_wad.version >> 8, self_wad.version & 0xff, self_installed >> 8, self_installed & 0xff);
+        if (self_wad.version != self_installed)
+            snprintf(body, sizeof(body), "The drive has a newer version of Sync's channel (%d.%d, the Wii has %d.%d).",
+                     self_wad.version >> 8, self_wad.version & 0xff, self_installed >> 8, self_installed & 0xff);
+        else
+            snprintf(body, sizeof(body), "The drive has a different copy of Sync's channel than the Wii.");
         if (ask("Update the ReWii Sync channel?", body, NULL, ids, labels, 2, B_CONFIRM) == B_CONFIRM) self_install();
     }
 }
@@ -984,13 +999,14 @@ static void stuck(const char *title, const char *body) {
 }
 
 static int mount_usb(void) {
-    // the drive can take a few seconds to answer after IOS is reloaded: try for 6 seconds,
-    // with a spinner (only it is redrawn each frame)
-    centered("Looking for the USB drive", "This can take a few seconds.", 0);
+    // the drive can take a while to answer after IOS is reloaded, more so a hard drive
+    // that has to spin up when Sync starts from the Wii Menu: try for 20 seconds (the
+    // loaders wait 30), with a spinner (only it is redrawn each frame)
+    centered("Looking for the USB drive", "A hard drive can take a few seconds to wake up.", 0);
     gfx_present_fade(8);
     gfx_save();
     u64 start = gettime(), next_try = start;
-    while (ticks_to_millisecs(gettime() - start) < 6000) {
+    while (ticks_to_millisecs(gettime() - start) < 20000) {
         if (gettime() >= next_try) {
             // on d2x cIOS its own USB 2.0 module has the drive, and libogc's driver only
             // sees USB 1 devices; libogc's is for when the cIOS isn't there (IOS58)
