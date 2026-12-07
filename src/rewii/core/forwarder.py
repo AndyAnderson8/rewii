@@ -6,8 +6,9 @@ When the channel is opened it boots straight into the game from the USB drive.
 It needs no loader installed on the drive, only a cIOS (d2x, slot 249).
 
 Loading screen styles (Settings.forwarder_style):
-  * ``cover``   - a loading screen with the cover art and the title (see splash_png)
-                  (CFG's built-in splash image is replaced with the cover)
+  * ``cover``   - a loading screen with the cover art and the title (see splash_png),
+                  in full colour, in a section of its own that CFG is pointed at
+                  (see SPLASH_ADDR)
   * ``black``   - a plain black screen until the game starts
                   (``intro=0`` is passed to CFG through the DOL's argv area)
   * ``original`` - CFG's own start-up screen, untouched (what CRAP/WiiGSC channels show)
@@ -48,10 +49,19 @@ BANNER_BRICK_IDS = {
     "SBL": "A Boy and His Blob",
 }
 
-# CFG's built-in intro4 splash (640x480 PNG) inside ConfUsbLoader*.dol, which the
-# "cover" style replaces. It is found by its dimensions and exact byte length, so
-# a different DOL fails with an error instead of being patched in the wrong place.
+# CFG's built-in intro4 splash (640x480 PNG) inside ConfUsbLoader*.dol. It is found by
+# its dimensions and exact byte length, so a different DOL fails with an error instead of
+# being patched in the wrong place.
 _SPLASH_LEN = 32080
+
+#: Where the "cover" style's picture goes. CFG's own slot is too small for a full-colour
+#: picture (and its PNG decoder refuses palette PNGs), so the picture gets a DOL section
+#: of its own here, and CFG's code is pointed at it (:func:`point_intro_at`). This is the
+#: 512 KB CFG leaves unused between its heap (0x80004000-0x80A00000, ``mem_init`` in
+#: mem.c) and its code (0x80A80000). CFG draws the picture first thing, before it loads
+#: anything else, and the NAND loader that starts the channel runs at 0x81330000.
+SPLASH_ADDR = 0x80A00000
+SPLASH_MAX = 0x80000
 
 # Ticket / TMD layout used when building and checking channels
 TIK_KEY_INDEX = 0x1F1  # which common key encrypts the title key: 0 common, 1 Korean, 2 vWii
@@ -117,6 +127,20 @@ def patch_game_id(dol: bytearray, game_id: str) -> None:
     dol[hits[0] + 1 : hits[0] + 7] = game_id.encode("ascii")
 
 
+def _add_section(d: bytearray, addr: int, blob: bytes) -> None:
+    """Append ``blob`` to the DOL as a new data section loaded at ``addr``."""
+    secs = _dol_sections(d)
+    free = next((i for i in range(7, 18) if secs[i][2] == 0), None)
+    if free is None:
+        raise ForwarderError("no free DOL section")
+    blob += bytes((-len(blob)) % 32)
+    file_off = (len(d) + 0x1F) & ~0x1F
+    d += bytes(file_off - len(d)) + blob
+    struct.pack_into(">I", d, free * 4, file_off)
+    struct.pack_into(">I", d, 0x48 + free * 4, addr)
+    struct.pack_into(">I", d, 0x90 + free * 4, len(blob))
+
+
 def add_argv(dol: bytes, args: Sequence[str | bytes]) -> bytes:
     """Give a libogc DOL a command line, the way the Homebrew Channel does.
 
@@ -131,20 +155,11 @@ def add_argv(dol: bytes, args: Sequence[str | bytes]) -> bytes:
     if d[e_off + 4 : e_off + 8] != b"_arg":
         raise ForwarderError("loader has no argv support")
     secs = _dol_sections(d)
-    free = next((i for i in range(7, 18) if secs[i][2] == 0), None)
-    if free is None:
-        raise ForwarderError("no free DOL section for arguments")
     bss_addr, bss_size = struct.unpack(">II", d[0xD8:0xE0])
     end = max([a + s for _o, a, s in secs if s] + [bss_addr + bss_size])
     addr = (end + 0x1F) & ~0x1F
     cmd = b"".join((a if isinstance(a, bytes) else a.encode("utf-8")) + b"\0" for a in args)
-    blob = cmd + bytes(0x100)  # room for argv pointers
-    blob += bytes((-len(blob)) % 32)
-    file_off = (len(d) + 0x1F) & ~0x1F
-    d += bytes(file_off - len(d)) + blob
-    struct.pack_into(">I", d, free * 4, file_off)
-    struct.pack_into(">I", d, 0x48 + free * 4, addr)
-    struct.pack_into(">I", d, 0x90 + free * 4, len(blob))
+    _add_section(d, addr, cmd + bytes(0x100))  # with room for argv pointers
     # struct __argv { argvMagic, commandLine, length, argc, argv, endARGV }
     struct.pack_into(">III", d, e_off + 8, 0x5F617267, addr, len(cmd))
     return bytes(d)
@@ -195,6 +210,43 @@ def _find_splash(dol: bytes | bytearray) -> int:
     raise ForwarderError("could not find the loader's splash image")
 
 
+def _file_to_addr(dol: bytes | bytearray, off: int) -> int:
+    for o, a, s in _dol_sections(dol):
+        if s and o <= off < o + s:
+            return a + off - o
+    raise ForwarderError("offset not in DOL")
+
+
+def _intro_refs(dol: bytes | bytearray, addr: int) -> list[int]:
+    """File offsets of the ``lis rX,hi`` / ``addi rX,rX,lo`` pairs in the code that load
+    ``addr``."""
+    hits = []
+    for off, _a, size in _dol_sections(dol)[:7]:  # the text sections
+        for i in range(off, off + size - 4, 4):
+            w1, w2 = struct.unpack_from(">II", dol, i)
+            rd = (w1 >> 21) & 31
+            if w1 >> 26 != 15 or (w1 >> 16) & 31 or w2 >> 26 != 14 or (w2 >> 21) & 31 != rd or (w2 >> 16) & 31 != rd:
+                continue
+            lo = w2 & 0xFFFF
+            if ((w1 & 0xFFFF) << 16) + (lo - 0x10000 if lo & 0x8000 else lo) & 0xFFFFFFFF == addr:
+                hits.append(i)
+    return hits
+
+
+def point_intro_at(dol: bytearray, addr: int) -> None:
+    """Make CFG read its start-up picture from ``addr``. Its code loads the picture's
+    address in one place (``Gui_OpenPNG(introImg)`` in ``Gui_DrawIntro``), as a
+    ``lis r3`` / ``addi r3`` pair: that pair gets the new address. Anything else than
+    exactly one such pair (a different DOL) is an error rather than a guess."""
+    hits = _intro_refs(dol, _file_to_addr(dol, _find_splash(dol)))
+    if len(hits) != 1:
+        raise ForwarderError(f"expected one reference to the loader's start-up picture, found {len(hits)}")
+    i = hits[0]
+    w1, w2 = struct.unpack_from(">II", dol, i)
+    hi, lo = ((addr + 0x8000) >> 16) & 0xFFFF, addr & 0xFFFF
+    struct.pack_into(">II", dol, i, (w1 & 0xFFFF0000) | hi, (w2 & 0xFFFF0000) | lo)
+
+
 def _black_png() -> bytes:
     """A black 640x480 PNG the loader can read: full colour, because its PNG decoder (PNGU)
     refuses palette images (and then shows whatever was in memory)."""
@@ -217,10 +269,11 @@ def blank_backgrounds(dol: bytearray, splash: int) -> int:
 
 
 SPLASH_BG = (16, 20, 26)  # the screen's background: near-black, a little blue
-#: The cover's height on the loading screen (of 480). The image must fit the loader's 32 KB
-#: slot: at this size every cover tried (busy ones like Super Smash Bros. Brawl too) fits
-#: with 64 or more colours, so all channels get the same size.
+#: The cover's height on the loading screen (of 480)
 SPLASH_COVER_HEIGHT = 300
+#: The loading screen's layout is centred in the top part of the screen: below it, the
+#: loader prints its version and IOS (from y = 416), and any error it runs into.
+SPLASH_BAND = 400
 SPLASH_TEXT = (236, 238, 242)
 SPLASH_DIM = (140, 148, 160)
 SPLASH_LINE = (60, 68, 80)
@@ -253,89 +306,49 @@ def _wrap(draw, text: str, font, width: int, max_lines: int) -> list[str]:
     return lines
 
 
-def _quantize(canvas, cover_area, colors: int, bg: tuple[int, int, int]):
-    """``canvas`` with a palette of the cover's own ``colors`` colours ("max coverage" keeps
-    its real colours) plus exact shades for the background and the text, so neither ever
-    picks up a tint from the cover."""
-    from PIL import Image
-
-    fixed: list[tuple[int, int, int]] = [bg]
-    for ink in (SPLASH_TEXT, SPLASH_DIM, SPLASH_LINE):  # the text's anti-aliased edges too
-        fixed += [tuple(round(b + (i - b) * k / 7) for b, i in zip(bg, ink)) for k in range(1, 8)]  # type: ignore[misc]
-    pal: list[int] = []
-    if cover_area is not None:
-        cover = canvas.crop(cover_area).quantize(
-            colors=min(colors, 256 - len(fixed)), method=Image.Quantize.MAXCOVERAGE, dither=Image.Dither.NONE
-        )
-        pal = (cover.getpalette() or [])[: 3 * len(cover.getcolors(256) or [])]
-    for c in fixed:
-        pal += list(c)
-    pal_img = Image.new("P", (1, 1))
-    pal_img.putpalette(pal + [0] * (768 - len(pal)))
-    return canvas.quantize(palette=pal_img, dither=Image.Dither.NONE)
-
-
-def splash_png(cover_png: bytes | None, budget: int = _SPLASH_LEN, *, title: str = "", details: str = "") -> bytes:
-    """The "cover" loading screen: a 640x480 PNG that fits in ``budget`` bytes - the fixed
-    slot the loader keeps for its start-up image (about 32 KB).
+def splash_png(cover_png: bytes | None, budget: int = SPLASH_MAX, *, title: str = "", details: str = "") -> bytes:
+    """The "cover" loading screen: a full-colour 640x480 PNG (CFG's PNG decoder refuses
+    palette PNGs), at most ``budget`` bytes.
 
     Laid out like a game's loading screen: the cover art on the left; the game's title,
     ``details`` (publisher and year) and "Loading…" on the right. It is a still picture -
     the loader shows it while it starts the game - so it has no progress bar that could
-    only ever look stuck. Without a title, the cover is shown on its own, centred.
-
-    Every cover gets the same size (:data:`SPLASH_COVER_HEIGHT`), so all channels look alike. "Max coverage" palettes keep the cover's real colours
-    (the old median-cut palette crushed covers to a few washed-out shades)."""
+    only ever look stuck. Without a title, the cover is shown on its own, centred. Every
+    cover gets the same size (:data:`SPLASH_COVER_HEIGHT`), so all channels look alike."""
     from PIL import Image, ImageDraw
 
     cover = Image.open(io.BytesIO(cover_png)).convert("RGBA") if cover_png else None
     title = " ".join(title.split())
-
-    def render(height: int, colors: int) -> bytes:
-        canvas = Image.new("RGB", (640, 480), SPLASH_BG if title else (0, 0, 0))
-        text_x, top, bottom = 48, 480 // 2 - 160, 480 // 2 + 160  # the text's band without a cover
-        cover_area: tuple[int, int, int, int] | None = None
-        if cover is not None:
-            img = cover.resize((max(1, int(cover.width * height / cover.height)), height), Image.Resampling.LANCZOS)
-            back = SPLASH_BG if title else (0, 0, 0)
-            bg = Image.new("RGBA", img.size, (*back, 255))
-            img = Image.alpha_composite(bg, img).convert("RGB")
-            x = 48 if title else (640 - img.width) // 2
-            canvas.paste(img, (x, (480 - img.height) // 2))
-            text_x = x + img.width + 36
-            top, bottom = (480 - img.height) // 2, (480 - img.height) // 2 + img.height
-            cover_area = (x, top, x + img.width, bottom)
-        if title:
-            draw = ImageDraw.Draw(canvas)
-            width = 640 - 40 - text_x
-            big, small = _font(30), _font(18)
-            lines = _wrap(draw, title, big, width, 4)
-            y = top - 4  # the title starts level with the top of the cover
-            for line in lines:
-                draw.text((text_x, y), line, font=big, fill=SPLASH_TEXT)
-                y += 38
-            if details:
-                draw.text((text_x, y + 4), _wrap(draw, details, small, width, 1)[0], font=small, fill=SPLASH_DIM)
-            # "Loading…" on the line that ends level with the bottom of the cover
-            draw.text((text_x, bottom - 26), "Loading…", font=small, fill=SPLASH_DIM)
-            draw.line([(text_x, bottom - 1), (640 - 40, bottom - 1)], fill=SPLASH_LINE, width=2)
-        q = _quantize(canvas, cover_area, colors, SPLASH_BG if title else (0, 0, 0))
-        buf = io.BytesIO()
-        q.save(buf, "PNG", optimize=True)
-        return buf.getvalue()
-
-    # one size for every game, so all channels look alike: fewer colours before a smaller cover
-    size = SPLASH_COVER_HEIGHT if title else 440
-    for colors in (234, 128, 64, 32):  # 234 + the text's 22 shades = a full palette
-        data = render(size, colors)
-        if len(data) <= budget:
-            return data
-    for height in (size - 40, size - 80, 200, 160, 120):  # noise-like art: whatever still fits
-        for colors in (16, 8, 4):
-            data = render(height, colors)
-            if len(data) <= budget:
-                return data
-    raise ForwarderError("cover image too detailed to embed")
+    back = SPLASH_BG if title else (0, 0, 0)
+    canvas = Image.new("RGB", (640, 480), back)
+    text_x, top, bottom = 48, SPLASH_BAND // 2 - 150, SPLASH_BAND // 2 + 150  # the text's band without a cover
+    if cover is not None:
+        height = SPLASH_COVER_HEIGHT if title else SPLASH_BAND - 40
+        img = cover.resize((max(1, int(cover.width * height / cover.height)), height), Image.Resampling.LANCZOS)
+        img = Image.alpha_composite(Image.new("RGBA", img.size, (*back, 255)), img).convert("RGB")
+        x = 48 if title else (640 - img.width) // 2
+        top = (SPLASH_BAND - img.height) // 2
+        canvas.paste(img, (x, top))
+        text_x, bottom = x + img.width + 36, top + img.height
+    if title:
+        draw = ImageDraw.Draw(canvas)
+        width = 640 - 40 - text_x
+        big, small = _font(30), _font(18)
+        y = top - 4  # the title starts level with the top of the cover
+        for line in _wrap(draw, title, big, width, 4):
+            draw.text((text_x, y), line, font=big, fill=SPLASH_TEXT)
+            y += 38
+        if details:
+            draw.text((text_x, y + 4), _wrap(draw, details, small, width, 1)[0], font=small, fill=SPLASH_DIM)
+        # "Loading…" on the line that ends level with the bottom of the cover
+        draw.text((text_x, bottom - 26), "Loading…", font=small, fill=SPLASH_DIM)
+        draw.line([(text_x, bottom - 1), (640 - 40, bottom - 1)], fill=SPLASH_LINE, width=2)
+    buf = io.BytesIO()
+    canvas.save(buf, "PNG", optimize=True)
+    data = buf.getvalue()
+    if len(data) > budget:  # a 640x480 picture can't really get this big
+        raise ForwarderError("cover image too big to embed")
+    return data
 
 
 def build_loader_dol(
@@ -351,10 +364,9 @@ def build_loader_dol(
     dol = bytearray(asset("ConfUsbLoaderFat.dol" if fat else "ConfUsbLoader.dol"))
     patch_game_id(dol, game_id)
     if style == "cover":
-        o = _find_splash(dol)
-        png = splash_png(cover_png, title=title, details=details)
-        dol[o : o + _SPLASH_LEN] = png + bytes(_SPLASH_LEN - len(png))
-        blank_backgrounds(dol, o)
+        blank_backgrounds(dol, _find_splash(dol))  # first: it would blank the new picture too
+        point_intro_at(dol, SPLASH_ADDR)
+        _add_section(dol, SPLASH_ADDR, splash_png(cover_png, title=title, details=details))
     elif style == "black":
         blank_backgrounds(dol, _find_splash(bytes(dol)))
     return add_argv(bytes(dol), loader_args(fat, style))

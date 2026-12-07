@@ -14,13 +14,6 @@ ReWii's channels.
 - Written in C for the Wii (devkitPPC and libogc) and needs d2x cIOS.
 - Tested in Dolphin first, then on a real Wii before any release.
 
-## Cover art loading screen for Wii channels
-
-The loader inside a channel (Configurable USB Loader) only reads full-colour PNGs, and its
-start-up picture has a fixed 32 KB slot. A full-colour screen with a cover needs about
-40 to 70 KB, so the style is hidden for now. Making it work means patching the loader to
-read a bigger picture from elsewhere in memory, tested in Dolphin before a real Wii.
-
 ## Box art banners for GameCube channels
 
 GameCube discs only carry a 96×32 picture, which looks poor on the Wii Menu. The channel

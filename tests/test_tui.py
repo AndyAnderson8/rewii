@@ -1825,9 +1825,14 @@ async def test_create_channels_picks_the_loading_screen_and_remembers_it(tmp_pat
         pane.query_one("#channel", Button).press()
         d = await dialog(pilot, Wd.ChannelSetup)
         sel = d.query_one("#style", Select)
-        assert sel.value == "black" and not d.query("#preview")  # only the cover style has a preview
+        preview = d.query_one("#preview", Button)
+        assert sel.value == "black" and preview.disabled  # only the cover style has a preview
+        sel.value = "cover"
+        await settle(pilot)
+        assert not preview.disabled
         sel.value = "original"
         await settle(pilot)
+        assert preview.disabled
         d.query_one("#create", Button).press()
         msg = await dialog(pilot, Wd.Message)
         assert msg.t == "Channels ready"

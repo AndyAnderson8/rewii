@@ -189,12 +189,13 @@ def test_splash_fits():
     from PIL import Image
     import io
 
-    img = Image.effect_noise((300, 420), 80).convert("RGB")
+    img = Image.effect_noise((300, 420), 80).convert("RGB")  # noise: as big as a cover gets
     buf = io.BytesIO()
     img.save(buf, "PNG")
-    png = F.splash_png(buf.getvalue())
-    assert len(png) <= 32080
-    assert Image.open(io.BytesIO(png)).size == (640, 480)
+    png = F.splash_png(buf.getvalue(), title="Noise", details="Nobody · 2025")
+    assert len(png) <= F.SPLASH_MAX
+    im = Image.open(io.BytesIO(png))
+    assert im.size == (640, 480) and im.mode == "RGB"
 
 
 def _spread_gc_iso(path):

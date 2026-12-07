@@ -378,7 +378,7 @@ def test_drive_history_is_plain_text_kept_small_and_never_fails(tmp_path, monkey
     assert all("  ReWii " in x for x in lines)  # whole lines only, after trimming
 
 
-def test_the_cover_launch_screen_is_a_loading_screen_that_fits_and_keeps_its_colours():
+def test_the_cover_launch_screen_is_a_full_colour_loading_screen():
     import io
     import random
     from PIL import Image
@@ -393,13 +393,14 @@ def test_the_cover_launch_screen_is_a_loading_screen_that_fits_and_keeps_its_col
     cover.save(buf, "PNG")
     for title in ("Mario Kart Wii", "The Legend of Zelda: Twilight Princess " * 4, ""):
         png = F.splash_png(buf.getvalue(), title=title, details="Nintendo · 2008")
-        assert len(png) <= F._SPLASH_LEN
-        im = Image.open(io.BytesIO(png)).convert("RGB")
-        assert im.size == (640, 480)
+        im = Image.open(io.BytesIO(png))
+        assert im.mode == "RGB" and im.size == (640, 480)  # the loader refuses palette PNGs
         assert im.getpixel((2, 2)) == (F.SPLASH_BG if title else (0, 0, 0))  # never a tinted background
         if title:
             assert im.getpixel((620, 240)) == F.SPLASH_BG and im.getpixel((30, 240)) == F.SPLASH_BG
-    assert len(F.splash_png(None, title="Mario Kart Wii")) <= F._SPLASH_LEN  # no cover: text only
+        # the bottom stays clear for the loader's own lines (its version, IOS and errors)
+        assert all(im.getpixel((x, y)) == im.getpixel((2, 2)) for x in range(0, 640, 7) for y in range(410, 480, 7))
+    assert Image.open(io.BytesIO(F.splash_png(None, title="Mario Kart Wii"))).mode == "RGB"  # no cover: text only
 
 
 def test_the_classic_windows_console_gets_only_characters_its_font_has(monkeypatch):
