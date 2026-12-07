@@ -74,7 +74,7 @@ The version number is written in one place, `pyproject.toml`; a release tag `vX.
 
 ## Notes on game channels
 
-ReWii's channels carry their own copy of Configurable USB Loader in "direct start" mode (as CRAP/make_wad.py did), so they need nothing installed except the d2x cIOS. They boot the game straight from `wbfs/` on the USB drive.
+ReWii's channels carry their own copy of Configurable USB Loader in "direct start" mode (as CRAP/make_wad.py did), so they need nothing installed except the d2x cIOS. They boot the game straight from `wbfs/` on the USB drive. The loader was written for Hermes' cIOS 222, which reports a good USB read differently than d2x, so ReWii patches that one check in its USB driver (both the read and the write) for d2x.
 
 - **Loader default** style: Configurable USB Loader's own start-up screen, untouched (what CRAP and WiiGSC channels show).
 - **Black** style: the loader is started with `intro=0`, so the screen stays black until the game starts.
