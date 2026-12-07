@@ -398,8 +398,9 @@ def test_the_cover_launch_screen_is_a_full_colour_loading_screen():
         assert im.getpixel((2, 2)) == (F.SPLASH_BG if title else (0, 0, 0))  # never a tinted background
         if title:
             assert im.getpixel((620, 240)) == F.SPLASH_BG and im.getpixel((30, 240)) == F.SPLASH_BG
-        # the bottom stays clear for the loader's own lines (its version, IOS and errors)
-        assert all(im.getpixel((x, y)) == im.getpixel((2, 2)) for x in range(0, 640, 7) for y in range(410, 480, 7))
+        # in the middle of the screen: as much room above as below
+        rows = [y for y in range(480) if any(im.getpixel((x, y)) != im.getpixel((2, 2)) for x in range(0, 640, 3))]
+        assert abs(rows[0] - (479 - rows[-1])) <= 6, (rows[0], rows[-1])
     assert Image.open(io.BytesIO(F.splash_png(None, title="Mario Kart Wii"))).mode == "RGB"  # no cover: text only
 
 
