@@ -84,9 +84,11 @@ ReWii's channels carry their own copy of Configurable USB Loader in "direct star
 
 The loading screen is Nintendont's own background picture, swapped in the channel's copy of Nintendont. The new picture goes in the old one's place, so nothing else in Nintendont moves, and the grey bars at the sides on a widescreen TV take the new picture's colour.
 
-- **Loader default** style: Nintendont's light grey look with the box art on the right and the title along the bottom, below the lines Nintendont prints while it starts the game. Without box art, Nintendont's screen stays as it is.
-- **Cover art and title** style: the same screen as a Wii channel's.
-- **Black** style: a black background.
+Nintendont prints its progress over that picture (three lines at the top left and messages in the middle), so the box art, title and details sit in a band along the bottom, below all of it, on 4:3 and 16:9 TVs alike.
+
+- **Loader default** style: Nintendont's light grey with the game along the bottom. Without box art, Nintendont's screen stays as it is.
+- **Cover art and title** style: dark, in the look of a Wii channel's cover screen. Nintendont's text is made white for it (one instruction in its text drawing).
+- **Black** style: black, with Nintendont's text in white.
 
 - Make the channel for disc 1; Nintendont switches to `disc2.iso` itself.
 - The channel points at the game's folder on the drive. If the game is renamed or moved, ReWii rebuilds the channel for you (same channel ID), and you reinstall it with YAWMME.

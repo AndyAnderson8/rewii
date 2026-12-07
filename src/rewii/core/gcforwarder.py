@@ -14,10 +14,13 @@ How it works (all self-contained in the WAD):
     structure stays the template's.
 
 Loading screen styles (Nintendont's background while it starts the game):
-  * ``original`` - Nintendont's own light look, with the box art and the title
+  * ``original`` - Nintendont's own light grey, with the box art and the title
                    (Nintendont's untouched screen when there is no box art)
-  * ``cover``    - the Wii channels' cover art loading screen (forwarder.splash_png)
+  * ``cover``    - the look of the Wii channels' cover art screen, dark
   * ``black``    - black
+Nintendont prints its progress over the picture (top left, and centred mid-screen), so
+the box art and title sit in a band along the bottom (nintendont_card_png). On the dark
+styles its text is made white (set_nintendont_screen).
 """
 
 from __future__ import annotations
@@ -181,10 +184,39 @@ def _bar_refs(dol: bytes | bytearray) -> list[int]:
     return hits
 
 
-def set_nintendont_screen(dol: bytes, png: bytes, bar: tuple[int, int, int]) -> bytes:
+def _text_colour_ref(dol: bytes | bytearray) -> Optional[int]:
+    """File offset of the ``mr r8,rN`` in Nintendont's PrintFormat that passes the text
+    colour on to the font renderer (``vsnprintf(astr, 2048, ...)`` then
+    ``GRRLIB_PrintfTTF(x, y, font, astr, size, colour)``), or None if there isn't exactly
+    one such place."""
+    off, _a, size = _dol_sections(dol)[0]
+    hits = []
+    for i in range(off, off + size - 4, 4):
+        if struct.unpack_from(">I", dol, i)[0] != 0x38800800:  # li r4,0x800
+            continue
+        words = [struct.unpack_from(">I", dol, i + 4 * k)[0] for k in range(24)]
+        calls = [k for k, w in enumerate(words) if w >> 26 == 18 and w & 3 == 1]  # bl
+        if len(calls) < 2 or calls[0] > 8:
+            continue
+        between = range(calls[0] + 1, calls[1])
+        movs = [
+            k
+            for k in between
+            if words[k] >> 26 == 31
+            and (words[k] >> 1) & 0x3FF == 444
+            and (words[k] >> 16) & 31 == 8
+            and (words[k] >> 21) & 31 == (words[k] >> 11) & 31
+        ]
+        if len(movs) == 1 and 0x38C10008 in [words[k] for k in between]:  # addi r6,r1,8: the text
+            hits.append(i + 4 * movs[0])
+    return hits[0] if len(hits) == 1 else None
+
+
+def set_nintendont_screen(dol: bytes, png: bytes, bar: tuple[int, int, int], *, light_text: bool = False) -> bytes:
     """Nintendont with ``png`` (640x480, full colour) as its background, and its side bars
     on a 16:9 Wii in ``bar``. The picture goes in the background's own slot, so nothing
-    else in Nintendont moves."""
+    else in Nintendont moves. With ``light_text``, the lines Nintendont prints over it
+    (black, for its own light grey) are white, for a dark picture."""
     start, end = _nintendont_background(dol)
     if len(png) > end - start:
         raise ForwarderError("loading screen too big for Nintendont")
@@ -199,6 +231,8 @@ def set_nintendont_screen(dol: bytes, png: bytes, bar: tuple[int, int, int]) -> 
             if w2 >> 26 == 24 and (w2 >> 21) & 31 == rd:
                 struct.pack_into(">I", d, j, (w2 & 0xFFFF0000) | (rgba & 0xFFFF))
                 break
+    if light_text and (at := _text_colour_ref(dol)) is not None:
+        struct.pack_into(">I", d, at, 0x3900FFFF)  # li r8,-1: white, opaque
     return bytes(d)
 
 
@@ -208,40 +242,55 @@ def _font(size: int):
     return f(size)
 
 
-def nintendont_light_png(cover_png: bytes, budget: int, *, title: str = "", details: str = "") -> bytes:
-    """Nintendont's own light look with the game: its grey, the box art large on the right
-    (where Nintendont's logo is), and the title along the bottom, below the lines
-    Nintendont prints while it starts the game (top left, down to about y = 350)."""
+#: Where Nintendont prints, in its 640x480 frame: three lines at the top left (y 34 to
+#: about 94) and messages centred on y = 232 (212 to 272). On a 16:9 Wii it draws the
+#: background squeezed into the middle 480 pixels but its text at the same places, so a
+#: game's card goes below all of it, in this band, on either kind of TV.
+NIN_CARD_TOP, NIN_CARD_BOTTOM = 290, 450
+
+
+def nintendont_card_png(
+    cover_png: bytes, budget: int, *, title: str = "", details: str = "", dark: bool = False
+) -> bytes:
+    """A GameCube channel's loading screen: the box art and the game's title, details and
+    (``dark``) "Loading..." in a band along the bottom, under the lines Nintendont prints.
+    ``dark`` is the look of the Wii channels' cover screen (for white text, see
+    :func:`set_nintendont_screen`); otherwise it's Nintendont's own light grey."""
     from PIL import Image, ImageDraw, ImageFilter
 
-    from .forwarder import _wrap, fit_png
+    from .forwarder import SPLASH_BG, SPLASH_DIM, SPLASH_LINE, SPLASH_TEXT, _wrap, fit_png
 
-    canvas = Image.new("RGB", (640, 480), NIN_GREY)
-    glow = Image.new("L", (640, 480), 0)
-    ImageDraw.Draw(glow).ellipse((300, -40, 720, 420), fill=150)
-    canvas.paste((246, 246, 247), (0, 0), glow.filter(ImageFilter.GaussianBlur(70)))
+    back = SPLASH_BG if dark else NIN_GREY
+    ink, dim, line = (
+        (SPLASH_TEXT, SPLASH_DIM, SPLASH_LINE) if dark else ((48, 48, 52), (110, 110, 116), (180, 181, 184))
+    )
+    canvas = Image.new("RGB", (640, 480), back)
     cover = Image.open(io.BytesIO(cover_png)).convert("RGBA")
-    h = 290
-    img = cover.resize((max(1, int(cover.width * h / cover.height)), h), Image.Resampling.LANCZOS)
-    x, y = 612 - img.width, 64
-    shadow = Image.new("L", (640, 480), 0)
-    ImageDraw.Draw(shadow).rectangle((x + 6, y + 10, x + img.width + 6, y + h + 10), fill=110)
-    canvas.paste((60, 60, 64), (0, 0), shadow.filter(ImageFilter.GaussianBlur(9)))
+    h = NIN_CARD_BOTTOM - NIN_CARD_TOP
+    img = cover.resize((max(1, min(220, int(cover.width * h / cover.height))), h), Image.Resampling.LANCZOS)
+    x, y = 40, NIN_CARD_TOP
+    shades = []
+    if not dark:
+        shadow = Image.new("L", (640, 480), 0)
+        ImageDraw.Draw(shadow).rectangle((x + 4, y + 6, x + img.width + 4, y + h + 6), fill=100)
+        canvas.paste((60, 60, 64), (0, 0), shadow.filter(ImageFilter.GaussianBlur(6)))
+        shades += [_mix(back, (60, 60, 64), k / 8) for k in range(9)]
     canvas.paste(img.convert("RGB"), (x, y), img)
     draw = ImageDraw.Draw(canvas)
-    ty = 384
-    for line in _wrap(draw, " ".join(title.split()), _font(28), 590, 2):
-        draw.text((25, ty), line, font=_font(28), fill=(48, 48, 52))
-        ty += 34
+    tx = x + img.width + 28
+    width = 600 - tx
+    ty = y + 2
+    for text_line in _wrap(draw, " ".join(title.split()), _font(26), width, 2):
+        draw.text((tx, ty), text_line, font=_font(26), fill=ink)
+        ty += 32
     if details:
-        draw.text((25, ty + 2), _wrap(draw, details, _font(18), 590, 1)[0], font=_font(18), fill=(110, 110, 116))
-    # the glow, shadow and text blend into the grey: keep those shades exact, or a
-    # palette fitted to the cover tints the glow
-    shades = [
-        _mix(NIN_GREY, ink, k / steps)
-        for ink, steps in (((246, 246, 247), 15), ((60, 60, 64), 8), ((48, 48, 52), 8), ((110, 110, 116), 6))
-        for k in range(steps + 1)
-    ]
+        draw.text((tx, ty + 4), _wrap(draw, details, _font(17), width, 1)[0], font=_font(17), fill=dim)
+    if dark:
+        draw.text((tx, NIN_CARD_BOTTOM - 30), "Loading…", font=_font(17), fill=dim)
+        draw.line((tx, NIN_CARD_BOTTOM - 4, 600, NIN_CARD_BOTTOM - 4), fill=line, width=2)
+    # text edges blend into the background: keep those shades exact, so a palette
+    # fitted to the cover can't tint them
+    shades += [_mix(back, c, k / 7) for c in (ink, dim, line) for k in range(8)]
     return fit_png(canvas, budget, shades)
 
 
@@ -254,17 +303,17 @@ def nintendont_screen(style: str, cover_png: bytes | None, budget: int, *, title
     Nintendont's untouched screen."""
     from PIL import Image
 
-    from .forwarder import SPLASH_BG, fit_png, splash_png
+    from .forwarder import SPLASH_BG, fit_png
 
     if style == "black":
         return fit_png(Image.new("RGB", (640, 480), (0, 0, 0)), budget), (0, 0, 0)
     if style == "cover":
         if cover_png is None:
             raise ForwarderError("no cover art for the cover art loading screen")
-        return splash_png(cover_png, budget, title=title, details=details), SPLASH_BG
+        return nintendont_card_png(cover_png, budget, title=title, details=details, dark=True), SPLASH_BG
     if cover_png is None:
         return None
-    return nintendont_light_png(cover_png, budget, title=title, details=details), NIN_GREY
+    return nintendont_card_png(cover_png, budget, title=title, details=details), NIN_GREY
 
 
 # --------------------------------------------------------------------------- GC disc banner
@@ -698,7 +747,7 @@ def make_gc_channel(
             slot = 0  # an unfamiliar Nintendont: keep its own screen
         screen = nintendont_screen(style, cover_png, slot, title=title, details=details) if slot else None
         if screen is not None:
-            nintendont = set_nintendont_screen(nintendont, *screen)
+            nintendont = set_nintendont_screen(nintendont, *screen, light_text=style != "original")
     dol = build_gc_dol(nintendont, rel, gid, base_cfg, f"/{layout.codes.name}/{gid}.gct" if gct.is_file() else None)
     banner = build_gc_banner(
         title, gb, publisher=publisher, year=year, game_id=gid, synopsis=synopsis, cover_png=cover_png

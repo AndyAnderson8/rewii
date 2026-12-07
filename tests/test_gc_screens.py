@@ -44,8 +44,19 @@ def nin() -> bytes:
     off, _a, size = F._dol_sections(d)[0]
     for at in (off + size - 64, off + size - 32):
         struct.pack_into(">III", d, at, LIS, 0x60000000, ORI)  # with a nop between
+    # PrintFormat: vsnprintf(astr, 2048, ...), then GRRLIB_PrintfTTF(..., astr, size, colour)
+    struct.pack_into(">6I", d, off + size - 160, 0x38800800, BL, 0x38C10008, MR_R8_R28, 0x7FA7EB78, BL)
     F._add_section(d, 0x81200000, _background())
     return bytes(d) + b"$$Version:6.510\0"
+
+
+BL = 0x48000001  # bl (to itself: never run)
+MR_R8_R28 = 0x7F88E378  # mr r8,r28
+
+
+def _text_colour(dol: bytes) -> int:
+    off, _a, size = F._dol_sections(dol)[0]
+    return struct.unpack_from(">I", dol, off + size - 160 + 12)[0]
 
 
 def _bars(dol: bytes) -> list[int]:
@@ -60,6 +71,21 @@ def _bars(dol: bytes) -> list[int]:
 def _screen(dol: bytes) -> Image.Image:
     ((start, end),) = F._pngs_640x480(dol)
     return Image.open(io.BytesIO(dol[start:end])).convert("RGB")
+
+
+def test_card_is_below_nintendonts_lines(nin):
+    """Nintendont prints at the top left and centred on y = 232: the box art and title
+    stay in the band below (the background is the same colour everywhere above it)."""
+    for style in ("cover", "original"):
+        png, _bar = GC.nintendont_screen(style, _cover(), GC.nintendont_slot(nin), title="A Long Game Title " * 4)
+        img = Image.open(io.BytesIO(png)).convert("RGB")
+        top = img.crop((0, 0, 640, 276))  # down to the bottom of the last line (y 272)
+        assert top.getextrema() == tuple((c, c) for c in img.getpixel((5, 5)))
+
+
+def test_text_colour_found_once_or_left_alone(nin):
+    assert GC._text_colour_ref(nin) is not None
+    assert GC._text_colour_ref(F.asset("ConfUsbLoaderFat.dol")) is None  # no PrintFormat: nothing patched
 
 
 def test_screen_replaced_in_its_slot(nin):
@@ -82,7 +108,7 @@ def test_screen_styles(nin):
     png, bar = GC.nintendont_screen("original", _cover(), slot, title="Game")
     img = Image.open(io.BytesIO(png))
     assert bar == GC.NIN_GREY and img.mode == "RGB" and img.size == (640, 480)  # full colour, as Nintendont needs
-    assert img.getpixel((5, 5)) == GC.NIN_GREY and img.getpixel((520, 200)) == (200, 30, 40)
+    assert img.getpixel((5, 5)) == GC.NIN_GREY and img.getpixel((90, 370)) == (200, 30, 40)
     assert GC.nintendont_screen("original", None, slot) is None  # Nintendont's own screen
     with pytest.raises(F.ForwarderError):
         GC.nintendont_screen("cover", None, slot)
@@ -136,8 +162,11 @@ def test_gc_channel_styles(drive, tmp_path, nin, style):
         game, lay.root, tmp_path / style, nintendont=nin, cert_chain=CERTS, style=style, cover_png=_cover()
     )
     assert ci.style == style and F.verify_wad(ci.path) == (True, "ok")
-    corner = _screen(_channel_dol(ci.path)).getpixel((5, 5))
+    dol = _channel_dol(ci.path)
+    corner = _screen(dol).getpixel((5, 5))
     assert corner == {"cover": F.SPLASH_BG, "original": GC.NIN_GREY, "black": (0, 0, 0)}[style]
+    # Nintendont's own lines: black on its grey, white on the dark styles
+    assert _text_colour(dol) == (MR_R8_R28 if style == "original" else 0x3900FFFF)
 
 
 def test_unfamiliar_nintendont(drive, tmp_path):

@@ -8,10 +8,11 @@ while the version is 0.x, releases are marked as pre-releases.
 ### Added
 - GameCube channels show the game's box art on the Wii Menu, on the tile and on the screen
   you see after clicking it. The tile no longer fades to a "homebrew" logo.
-- GameCube channels get a loading screen too. Loader default is Nintendont's light grey
-  look with the box art and the title, "Cover art and title" is the same screen Wii
-  channels show, and Black is black. Create channels offers the styles and a preview for
-  GameCube games as well.
+- GameCube channels get a loading screen too: the box art, title and details along the
+  bottom, below the lines Nintendont prints. Loader default is on Nintendont's light grey,
+  "Cover art and title" is dark like the Wii channels' screen, and Black is black. On the
+  dark ones Nintendont's text is white. Create channels offers the styles and a preview
+  for GameCube games as well.
 - ReWii Sync (in `sync/`), a Wii app that makes the Wii's channels match the drive with
   one button: it installs and updates the drive's channel WADs and removes channels ReWii
   made for games deleted from the drive. Each sync also backs up the Wii's saves to the
