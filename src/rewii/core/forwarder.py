@@ -390,6 +390,7 @@ def build_loader_dol(
         raise ForwarderError(f"style must be one of {STYLES}")
     dol = bytearray(asset("ConfUsbLoaderFat.dol" if fat else "ConfUsbLoader.dol"))
     patch_game_id(dol, game_id)
+    fix_usb_reads(dol)
     if style == "cover":
         blank_backgrounds(dol, _find_splash(dol))  # first: it would blank the new picture too
         point_intro_at(dol, SPLASH_ADDR)
@@ -397,6 +398,72 @@ def build_loader_dol(
     elif style == "black":
         blank_backgrounds(dol, _find_splash(bytes(dol)))
     return add_argv(bytes(dol), loader_args(fat, style))
+
+
+_WUSB = 0x57555342  # "WUSB": libogc's DEVICE_TYPE_WII_USB, first word of a DISC_INTERFACE
+_NOP = 0x60000000
+
+
+def _ret_gt_zero(dol: bytes | bytearray, at: int) -> Optional[tuple[int, int, int, int]]:
+    """In the function at file offset ``at``: the file offsets of ``srawi rT,rS,31``,
+    ``subf rT,rS,rT`` and ``srwi r3,rT,31`` (GCC's ``return ret > 0;``, other
+    instructions may sit between them), and rS. None if they aren't there."""
+    words = [struct.unpack_from(">I", dol, at + 4 * i)[0] for i in range(48)]
+    for i, w in enumerate(words):
+        if w == 0x4E800020:  # blr: the end of the function
+            return None
+        if w >> 26 != 31 or (w >> 1) & 0x3FF != 824 or (w >> 11) & 31 != 31:  # srawi rT,rS,31
+            continue
+        rs, rt = (w >> 21) & 31, (w >> 16) & 31
+        subf = (31 << 26) | (rt << 21) | (rs << 16) | (rt << 11) | (40 << 1)
+        srwi = (21 << 26) | (rt << 21) | (3 << 16) | (1 << 11) | (31 << 6) | (31 << 1)
+        try:
+            j = words.index(subf, i + 1)
+            k = words.index(srwi, j + 1)
+        except ValueError:
+            return None
+        # rS must still hold the result where the subf was (the read function restores
+        # registers with lmw right after it)
+        return at + 4 * i, at + 4 * j, at + 4 * k, rs
+    return None
+
+
+def fix_usb_reads(dol: bytearray) -> None:
+    """Make the loader's USB driver understand d2x cIOS.
+
+    The loader's FAT driver (``__io_usb_ReadSectors`` and ``__io_usb_WriteSectors`` in
+    usbstorage.c) counts a sector read or write as done when the cIOS returns more than
+    0, which is what Hermes' cIOS 222 returns. d2x cIOS returns 0 when it worked and 1
+    when it didn't (``ret = !USBStorage_Read_Sectors(...)`` in its ehci module). So on
+    d2x every read looked failed: the loader found the drive's partition (that code
+    checks ``ret < 0``) but couldn't mount it, and stopped with "Invalid partition:
+    'FAT1'". Both now check ``ret == 0``."""
+    found = []
+    pat = struct.pack(">II", _WUSB, 0x203)  # the read-write interface (CANREAD | CANWRITE | WII_USB)
+    i = dol.find(pat)
+    while i >= 0:
+        if i % 4 == 0:
+            _st, _ins, read, write = struct.unpack_from(">4I", dol, i + 8)
+            found += [read, write]
+        i = dol.find(pat, i + 4)
+    patched = 0
+    for addr in dict.fromkeys(found):
+        try:
+            at = _dol_file_offset(dol, addr)
+        except ForwarderError:
+            continue
+        hit = _ret_gt_zero(dol, at)
+        if hit is None:
+            continue
+        a, b, c, rs = hit
+        struct.pack_into(">I", dol, a, (31 << 26) | (rs << 21) | (3 << 16) | (26 << 1))  # cntlzw r3,rS
+        struct.pack_into(
+            ">I", dol, b, (21 << 26) | (3 << 21) | (3 << 16) | (27 << 11) | (5 << 6) | (31 << 1)
+        )  # srwi r3,r3,5
+        struct.pack_into(">I", dol, c, _NOP)
+        patched += 1
+    if patched != 2:
+        raise ForwarderError(f"the loader's USB driver wasn't recognised ({patched} of 2 checks found)")
 
 
 #: The cIOS the loader runs the game with: d2x in slot 249, as wii.hacks.guide installs it.

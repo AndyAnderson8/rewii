@@ -33,6 +33,10 @@ while the version is 0.x, releases are marked as pre-releases.
 ### Fixed
 - Wii channels stopped with "Custom IOS 222 could not be loaded" on a Wii set up with
   today's guide. The loader in them now always uses d2x cIOS in slot 249.
+- Wii channels then stopped with "Invalid partition: 'FAT1'". The loader's USB driver
+  counted every read from d2x cIOS as failed, because d2x reports a good read
+  differently than the cIOS the loader was written for. ReWii now fixes that check in the
+  loader of each channel.
 - Homebrew's "Core apps" filter was missing when the Open Shop Channel couldn't be reached.
 - Wii channels with the "Cover art and title" loading screen showed black and white
   stripes on a real Wii. The loader inside a channel can't read palette PNGs, which is
