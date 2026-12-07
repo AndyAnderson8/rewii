@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "sha1.h"
 #include "titles.h"
 
 #define WAD_TYPE_INSTALLABLE 0x4973  // "Is"; "ib" (boot2) is refused
@@ -147,6 +148,37 @@ void wad_inspect(const char *path, wad_info *out) {
     }
     free(stored);
     wad_close(&w);
+}
+
+int wad_content_is(const char *path, u16 index, const char *file_path) {
+    wad_file w;
+    char why[96];
+    if (wad_open(path, &w, why, sizeof(why)) < 0) {
+        wad_close(&w);
+        return -1;
+    }
+    const tmd *t = SIGNATURE_PAYLOAD((signed_blob *)w.tmd);
+    const tmd_content *c = NULL;
+    for (u32 i = 0; i < t->num_contents; i++)
+        if (t->contents[i].index == index) c = &t->contents[i];
+    int result = -1;
+    FILE *f = c ? fopen(file_path, "rb") : NULL;
+    long size = f && fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
+    if (size >= 0 && (u64)size != c->size) {
+        result = 0;
+    } else if (size > 0 && size <= 16 * 1024 * 1024) {
+        // the same size: compare the SHA-1 the TMD has for it
+        u8 *buf = malloc((size_t)size);
+        u8 hash[20];
+        if (buf && fseek(f, 0, SEEK_SET) == 0 && fread(buf, 1, (size_t)size, f) == (size_t)size) {
+            sha1_digest(buf, (size_t)size, hash);
+            result = memcmp(hash, c->hash, sizeof(hash)) == 0;
+        }
+        free(buf);
+    }
+    if (f) fclose(f);
+    wad_close(&w);
+    return result;
 }
 
 // The ticket is for this title (a WAD can pair any ticket with its TMD, and ES adds the

@@ -28,6 +28,10 @@ typedef struct {
 // Read a WAD's header and TMD and compare it with what is installed.
 void wad_inspect(const char *path, wad_info *out);
 
+// Is the content with this index in the WAD exactly the file at file_path (the same
+// size and SHA-1)? 1 yes, 0 no, -1 if it can't be told.
+int wad_content_is(const char *path, u16 index, const char *file_path);
+
 // Install a WAD. Returns 0, or a negative error with a message in err.
 // progress is called with bytes written so far and the total.
 int wad_install(const wad_info *w, void (*progress)(u64 done, u64 total), char *err, size_t errlen);

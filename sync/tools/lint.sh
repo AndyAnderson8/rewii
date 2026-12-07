@@ -31,9 +31,9 @@ cd "$sync_dir"
 
 # the code written by hand (assets.c and assets.h are made by tools/mkassets.py)
 sources=(source/main.c source/gfx.c source/ui.c source/wad.c source/saves.c source/titles.c source/wiiinfo.c
-    source/parse.c source/usb.c)
+    source/parse.c source/usb.c source/sha1.c)
 headers=(source/gfx.h source/ui.h source/wad.h source/saves.h source/titles.h source/wiiinfo.h
-    source/parse.h source/usb.h)
+    source/parse.h source/usb.h source/sha1.h)
 tests=(tests/parse_test.c)  # built on a computer by tests/test_sync_parse.py; only formatted here
 ogc=/opt/devkitpro/libogc/include
 target=(-DGEKKO -DHW_RVL -I"$ogc" -I"$ogc/ogc")
