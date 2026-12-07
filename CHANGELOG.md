@@ -8,11 +8,12 @@ while the version is 0.x, releases are marked as pre-releases.
 ### Added
 - GameCube channels show the game's box art on the Wii Menu, on the tile and on the screen
   you see after clicking it. The tile no longer fades to a "homebrew" logo.
-- GameCube channels get a loading screen too: the box art, title and details along the
-  bottom, below the lines Nintendont prints. Loader default is on Nintendont's light grey,
-  "Cover art and title" is dark like the Wii channels' screen, and Black is black. On the
-  dark ones Nintendont's text is white. Create channels offers the styles and a preview
-  for GameCube games as well.
+- GameCube channels get a loading screen too. "Cover art and title" is the very picture a
+  Wii channel shows, with none of Nintendont's progress lines over it (its errors still
+  show, in white). Black is black, also without the lines. Loader default keeps
+  Nintendont's light grey and its lines, with the box art, title and details in a band
+  along the bottom. Create channels offers the styles and a preview for GameCube games
+  as well.
 - ReWii Sync (in `sync/`), a Wii app that makes the Wii's channels match the drive with
   one button: it installs and updates the drive's channel WADs and removes channels ReWii
   made for games deleted from the drive. Each sync also backs up the Wii's saves to the
@@ -44,6 +45,12 @@ while the version is 0.x, releases are marked as pre-releases.
   colours, and too big for the loader's own picture slot, so ReWii gives it a place of its
   own in the loader. "Loader default" is the default until it's been tried on a Wii.
 - The "Black" style had the same flaw in its backgrounds. They are full colour now.
+- On a Wii set to 16:9, the cover loading screen was stretched sideways. A channel now
+  carries a 16:9 copy as well, and the loader picks the one that matches the Wii's
+  setting, so the cover keeps its shape on any TV.
+- The loader printed its version and IOS in the corner of the cover loading screen. It
+  now prints nothing over it except errors, and the cover and title sit in the middle of
+  the screen.
 
 ### Changed
 - When the drive check finds nothing, "Everything looks good" shows in the box where
