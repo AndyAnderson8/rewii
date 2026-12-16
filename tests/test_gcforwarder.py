@@ -266,3 +266,54 @@ def test_cli_fix_layout_rebuilds_moved_channels(gc_env, capsys, monkeypatch):
     # and when the game goes back to where the channel looks, nothing needs rebuilding
     capsys.readouterr()
     assert not __import__("rewii.core.channels", fromlist=["x"]).find_moved_gamecube_channels(lay)
+
+
+def test_gc_channel_gets_the_case_and_disc_art_for_its_tile(gc_env, monkeypatch):
+    """The tile's case comes from GameTDB's full cover and its disc from the disc art,
+    fetched (or taken from the cache) along with the front cover."""
+    import io
+
+    from PIL import Image
+
+    from rewii.core import channels as CH
+
+    def png(color, size=(160, 224)):
+        buf = io.BytesIO()
+        Image.new("RGB", size, color).save(buf, "PNG")
+        return buf.getvalue()
+
+    asked, seen = [], {}
+    monkeypatch.setattr(CH, "cover_for_channel", lambda gid, lang="EN": png((200, 30, 40)))
+    monkeypatch.setattr(CH, "art_for_channel", lambda gid, kind, lang="EN": asked.append(kind) or png((9, 9, 9)))
+    real = GC.make_gc_channel
+
+    def spy(*a, **k):
+        seen.update(k)
+        return real(*a, **k)
+
+    monkeypatch.setattr(GC, "make_gc_channel", spy)
+    s, lay, game = gc_env
+    build_channel(game, s, layout=lay)
+    assert asked == ["coverfullHQ", "disc"] and seen["full_png"] and seen["disc_png"]
+
+
+def test_art_for_channel_uses_the_cache_then_gametdb(monkeypatch, tmp_path):
+    from rewii.core import channels as CH
+    from rewii.core import covers
+
+    monkeypatch.setattr(covers, "cache_path", lambda gid, kind: tmp_path / kind / f"{gid}.png")
+    monkeypatch.setattr(
+        covers,
+        "cached_cover_path",
+        lambda gid, kind: covers.cache_path(gid, kind) if covers.cache_path(gid, kind).is_file() else None,
+    )
+    calls = []
+    monkeypatch.setattr(covers, "download_cover", lambda gid, kind, lang="EN": calls.append(kind) or (b"PNG", "US"))
+    assert CH.art_for_channel("GTST01", "disc") == b"PNG" and calls == ["disc"]
+    assert CH.art_for_channel("GTST01", "disc") == b"PNG" and calls == ["disc"]  # cached now
+
+    def offline(*a, **k):
+        raise OSError("offline")
+
+    monkeypatch.setattr(covers, "download_cover", offline)
+    assert CH.art_for_channel("GTST01", "coverfullHQ") is None  # a tile without it, not a failure

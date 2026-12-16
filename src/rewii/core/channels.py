@@ -175,18 +175,27 @@ def cached_channel_cover(game_id: str) -> Optional[Path]:
 def cover_for_channel(game_id: str, lang: str = "EN") -> bytes | None:
     """Front cover art for the "cover" launch style: the cache first, then GameTDB
     (network). None when there is no cover or it can't be fetched."""
-    from . import covers
-
     p = cached_channel_cover(game_id)
     if p is not None:
         return p.read_bytes()
+    return art_for_channel(game_id, "cover", lang)
+
+
+def art_for_channel(game_id: str, kind: str, lang: str = "EN") -> bytes | None:
+    """GameTDB art of ``kind`` (see :data:`covers.COVER_KINDS`): the cache first, then
+    GameTDB (network, and cached). None when there is none or it can't be fetched."""
+    from . import covers
+
+    p = covers.cached_cover_path(game_id, kind)
+    if p is not None:
+        return p.read_bytes()
     try:
-        data, _region = covers.download_cover(game_id, "cover", lang)
+        data, _region = covers.download_cover(game_id, kind, lang)
     except Exception:  # noqa: BLE001 - a channel without cover art is still a channel
         return None
     if data:
         with contextlib.suppress(OSError):
-            write_atomic(covers.cache_path(game_id, "cover"), data)
+            write_atomic(covers.cache_path(game_id, kind), data)
     return data
 
 
@@ -314,6 +323,10 @@ def build_channel(
     cov = cover_for_channel(di.game_id, settings.cover_lang)  # without it, the disc's own picture
     if cov is None and settings.forwarder_style == "cover":
         raise ForwarderError(NO_COVER)
+    full = disc = None
+    if cov is not None:  # the Wii Menu tile's case and disc
+        full = art_for_channel(di.game_id, "coverfullHQ", settings.cover_lang)
+        disc = art_for_channel(di.game_id, "disc", settings.cover_lang)
     publisher = getattr(info, "publisher", "") or ""
     year = str(getattr(info, "year", "") or "")
     synopsis = getattr(info, "synopsis", "") or ""
@@ -333,6 +346,8 @@ def build_channel(
             channel_id=cid,
             style=settings.forwarder_style,
             cover_png=cov,
+            full_png=full,
+            disc_png=disc,
         )
     )
 
