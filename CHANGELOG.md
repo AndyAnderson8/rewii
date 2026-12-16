@@ -6,8 +6,11 @@ while the version is 0.x, releases are marked as pre-releases.
 ## [Unreleased]
 
 ### Added
-- GameCube channels show the game's box art on the Wii Menu, on the tile and on the screen
-  you see after clicking it. The tile no longer fades to a "homebrew" logo.
+- GameCube channels show the game's box art on the Wii Menu. The tile is the game's case
+  in 3D, made from its full cover, swaying gently. Every few seconds it turns to its spine
+  and the game's disc turns in and spins, then the case comes back. The screen you see
+  after clicking the tile shows the box art too, and the tile no longer fades to a
+  "homebrew" logo.
 - GameCube channels get a loading screen too. "Cover art and title" is the very picture a
   Wii channel shows, with none of Nintendont's progress lines over it (its errors still
   show, in white). Black is black, also without the lines. Loader default keeps
