@@ -28,6 +28,7 @@ or more isn't played at all (420 is), so the loop is 7 seconds at 60 frames a se
 
 from __future__ import annotations
 
+import functools
 import io
 import math
 import struct
@@ -303,7 +304,9 @@ def _rgb(v: int) -> tuple[int, int, int]:
 
 def _palette(c0: int, c1: int) -> list[tuple[int, int, int]]:
     a, b = _rgb(c0), _rgb(c1)
-    return [a, b, tuple((2 * x + y) // 3 for x, y in zip(a, b)), tuple((x + 2 * y) // 3 for x, y in zip(a, b))]
+    c = ((2 * a[0] + b[0]) // 3, (2 * a[1] + b[1]) // 3, (2 * a[2] + b[2]) // 3)
+    d = ((a[0] + 2 * b[0]) // 3, (a[1] + 2 * b[1]) // 3, (a[2] + 2 * b[2]) // 3)
+    return [a, b, c, d]
 
 
 def _cmpr_block(px: list[tuple[int, int, int]]) -> bytes:
@@ -321,7 +324,7 @@ def _cmpr_block(px: list[tuple[int, int, int]]) -> bytes:
     norm = math.sqrt(sum(x * x for x in axis)) or 1.0
     axis = [x / norm for x in axis]
     proj = [sum(v[i] * axis[i] for i in range(3)) for v in d]
-    best = None
+    best: Optional[tuple[int, int, int, list[int]]] = None
     for inset in (0.0, 1 / 16, 1 / 8):
         lo, hi = min(proj), max(proj)
         lo, hi = lo + (hi - lo) * inset, hi - (hi - lo) * inset
@@ -366,6 +369,7 @@ def _cmpr_block(px: list[tuple[int, int, int]]) -> bytes:
                         err2 += e
                     if err2 < best[0]:
                         best = (err2, r0, r1, idx2)
+    assert best is not None
     _err, c0, c1, idx = best
     rows = bytes(idx[r * 4] << 6 | idx[r * 4 + 1] << 4 | idx[r * 4 + 2] << 2 | idx[r * 4 + 3] for r in range(4))
     return struct.pack(">HH", c0, c1) + rows
@@ -687,6 +691,7 @@ def sheen(n: int):
 
     out = Image.new("LA", (n, n))
     px = out.load()
+    assert px is not None
     c = n / 2
     for y in range(n):
         for x in range(n):
@@ -776,7 +781,7 @@ def tile(cover_png: bytes, full_png: Optional[bytes] = None, disc_png: Optional[
     def case_fit(fn: Callable[[float], float], tol: float) -> Keys:
         return fit(lambda t: fn(angle(t)), tol)
 
-    def face_tracks(pose: Callable[[float], Face]) -> list[Track]:
+    def face_tracks(pose: Callable[[float], Face]) -> list[Track]:  # pose of the angle
         return [
             Track(b"RLPA", TX, case_fit(lambda a: pose(a).x, 0.03)),
             Track(b"RLPA", SX, case_fit(lambda a: pose(a).sx, 0.002)),
@@ -791,7 +796,7 @@ def tile(cover_png: bytes, full_png: Optional[bytes] = None, disc_png: Optional[
         ],
     }
     for i in range(STRIPS):
-        panes[f"P_front{i}"] = face_tracks(lambda a, i=i: front_strip(i, a))
+        panes[f"P_front{i}"] = face_tracks(functools.partial(front_strip, i))
     shade_f = case_fit(lambda a: 255 * front_shade(a), 0.6)
     shade_s = case_fit(lambda a: 255 * spine_shade(a), 0.6)
     materials: dict[str, list[Track]] = {
