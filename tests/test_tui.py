@@ -1418,11 +1418,14 @@ async def test_clicking_a_header_sorts_and_clicking_again_reverses(tmp_path):
         titles = lambda: [pane.rows[k].title for k in items(t)]
         # sorted by title from the start
         assert titles() == ["Alpha", "Beta", "Gamma"] and "▲" in str(list(t.columns.values())[1].label)
+        # (waits for the new order: a slow runner can take longer than a fixed pause)
         await pilot.click(t, offset=(x, 0))
+        await until(pilot, lambda: titles() == ["Gamma", "Beta", "Alpha"], "the reversed order")
         await settle(pilot)
         assert titles() == ["Gamma", "Beta", "Alpha"] and "▼" in str(list(t.columns.values())[1].label)
         assert t.row_keys()[0] == t.GROUP_PREFIX + "0"  # the heading stays on top
         await pilot.click(t, offset=(x, 0))
+        await until(pilot, lambda: titles() == ["Alpha", "Beta", "Gamma"], "the order back")
         await settle(pilot)
         assert titles() == ["Alpha", "Beta", "Gamma"] and "▲" in str(list(t.columns.values())[1].label)
 
