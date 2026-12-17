@@ -8,10 +8,10 @@ How it works (all self-contained in the WAD):
   * the TMD grants AHB access (Nintendont needs it) and asks for IOS58.
   * content 0 (the Wii Menu banner) is built from USB Loader GX's GameCube banner
     template: the game's box art (else its own disc banner picture) becomes the
-    channel picture and the Wii Menu tile, and the title / publisher / year /
-    description fill the template's fixed-size text slots in place. The layout is
-    only changed in place (picture sizes, one pane hidden, one fade held), so its
-    structure stays the template's.
+    channel picture, and the title / publisher / year / description fill the
+    template's fixed-size text slots in place. The Wii Menu tile is made from scratch
+    with box art (the case and disc in 3D, see gctile); without it, it is the
+    template's, with the disc's banner picture (one pane hidden, one fade held).
 
 Loading screen styles (Nintendont's background while it starts the game):
   * ``original`` - Nintendont's own light grey, with the box art and the title in a band
@@ -694,10 +694,14 @@ def build_gc_banner(
     game_id: str = "",
     synopsis: str = "",
     cover_png: bytes | None = None,
+    full_png: bytes | None = None,
+    disc_png: bytes | None = None,
 ) -> bytes:
     """Channel banner (content 0) for a GameCube game. With ``cover_png`` (the box art) the
-    banner and the Wii Menu tile show it, each picture 4:3; else the disc's own banner
-    picture (else the template's own picture) in the template's sizes."""
+    banner shows it, 4:3, and the Wii Menu tile is the game's case and disc in 3D
+    (:mod:`gctile`: the case from ``full_png``, GameTDB's full cover, the disc from
+    ``disc_png``). Without it, both show the disc's own banner picture (else the
+    template's own picture) in the template's sizes."""
     from PIL import Image
 
     tpl = bytearray(asset("gc_banner_template.bnr"))
@@ -742,31 +746,40 @@ def build_gc_banner(
     }
     for pane, text in texts.items():
         _set_text(raw, files, "banner.brlyt", pane, text)
-    new_banner = _imd5_wrap(bytes(raw))
+    banner_raw = bytes(raw)
 
     # --- icon.bin: the Wii Menu tile
-    raw = bytearray(_imd5_unwrap(part("icon.bin")))
+    if cover_png is not None:
+        from .gctile import tile
+
+        icon_raw = tile(cover_png, full_png, disc_png)
+    else:
+        icon_raw = _template_icon(part("icon.bin"), pic)
+
+    # --- IMET: names, and the sizes of the parts unpacked
+    name = _utf16(title, 80)
+    for lang in range(10):
+        a = 0x5C + lang * 84
+        imet[a : a + 84] = name + bytes(84 - len(name))
+    struct.pack_into(">II", imet, 0x4C, len(icon_raw), len(banner_raw))
+    imet[0x5F0:0x600] = bytes(16)
+    imet[0x5F0:0x600] = hashlib.md5(bytes(imet)).digest()
+    parts = {"banner.bin": _imd5_wrap(banner_raw), "icon.bin": _imd5_wrap(icon_raw)}
+    return bytes(head) + bytes(imet) + _u8_replace(bytes(body), parts)
+
+
+def _template_icon(icon_bin: bytes, pic) -> bytes:
+    """The template's tile (unpacked) with the disc's own banner picture (or its own) on it."""
+    raw = bytearray(_imd5_unwrap(icon_bin))
     files = _u8_files(bytes(raw))
     # the template's tile fades between the picture and a "homebrew" logo: the logo goes
     # and the picture stays
     _hide_pane(raw, files, "icon.brlyt", "P_HBLogo")
     if not _hold_alpha(raw, files, "icon.brlan", "P_Iconpng"):
         raise ForwarderError("banner template: the tile's fade wasn't found")
-    if cover_png is not None:
-        _set_pane_size(raw, files, "icon.brlyt", "P_Iconpng", 128, 96)  # the whole tile
-        _set_tpl(raw, files, "Iconpng.tpl", box_art(cover_png, 128, 96))
-    elif pic is not None:
+    if pic is not None:
         _set_tpl(raw, files, "Iconpng.tpl", _image_on_black(pic, 128, 96))
-    new_icon = _imd5_wrap(bytes(raw))
-
-    # --- IMET names (sizes are of the uncompressed parts and don't change)
-    name = _utf16(title, 80)
-    for lang in range(10):
-        a = 0x5C + lang * 84
-        imet[a : a + 84] = name + bytes(84 - len(name))
-    imet[0x5F0:0x600] = bytes(16)
-    imet[0x5F0:0x600] = hashlib.md5(bytes(imet)).digest()
-    return bytes(head) + bytes(imet) + _u8_replace(bytes(body), {"banner.bin": new_banner, "icon.bin": new_icon})
+    return bytes(raw)
 
 
 # --------------------------------------------------------------------------- WAD
@@ -784,11 +797,15 @@ def make_gc_channel(
     channel_id: str | None = None,
     style: str = "original",
     cover_png: bytes | None = None,
+    full_png: bytes | None = None,
+    disc_png: bytes | None = None,
 ) -> ChannelInfo:
     """Build a channel for a GameCube game that is already on the drive at ``game_path``.
 
     ``cover_png`` is the game's box art, for the banner, the Wii Menu tile and the loading
-    screen (``style``, see the module's docstring).
+    screen (``style``, see the module's docstring). ``full_png`` (the full cover: back,
+    spine and front) and ``disc_png`` (the disc's label) make the tile's case and disc;
+    without them the case has a plain spine and the tile shows no disc.
 
     ``channel_id``: the 4-character title ID to use (default: the usual 'G' + ID
     characters 2-4; ``channels.build_channel`` passes a unique registered one).
@@ -839,7 +856,15 @@ def make_gc_channel(
             nintendont = set_nintendont_screen(nintendont, *screen, quiet=style != "original")
     dol = build_gc_dol(nintendont, rel, gid, base_cfg, f"/{layout.codes.name}/{gid}.gct" if gct.is_file() else None)
     banner = build_gc_banner(
-        title, gb, publisher=publisher, year=year, game_id=gid, synopsis=synopsis, cover_png=cover_png
+        title,
+        gb,
+        publisher=publisher,
+        year=year,
+        game_id=gid,
+        synopsis=synopsis,
+        cover_png=cover_png,
+        full_png=full_png,
+        disc_png=disc_png,
     )
     chan = channel_id or default_channel_id(gid, "gc")
     wad = build_wad(

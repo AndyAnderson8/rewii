@@ -112,7 +112,23 @@ def check_gc_channel(tmp: Path) -> str:
     _need(ok, f"the GameCube channel failed verification: {why}")
     _need(forwarder.channel_game_id(ci.path) == "GSLF01", "the GameCube channel boots the wrong game")
     _need(ci.channel_id == "GSLF", "wrong channel ID")
-    return f"GameCube channel WAD built and verified ({ci.size} B, banner from the template)"
+    # with box art: the Wii Menu tile is the case and disc in 3D (gctile)
+    from PIL import Image
+
+    full, disc = io.BytesIO(), io.BytesIO()
+    Image.new("RGB", (1024, 680), (20, 90, 200)).save(full, "PNG")
+    Image.new("RGBA", (160, 160), (200, 200, 40, 255)).save(disc, "PNG")
+    banner = gcforwarder.build_gc_banner(
+        "SELFTEST GC", None, cover_png=_cover_png(), full_png=full.getvalue(), disc_png=disc.getvalue()
+    )
+    body = banner[0x640:]
+    o, n = gcforwarder._u8_files(body)["icon.bin"]
+    icon = gcforwarder._imd5_unwrap(body[o : o + n])
+    _need(b"P_front0" in icon, "the 3D tile wasn't made")
+    from .gctile import MAX_TILE
+
+    _need(len(icon) <= MAX_TILE, "the 3D tile is too big for the Wii Menu")
+    return f"GameCube channel WAD built and verified ({ci.size} B; 3D tile {len(icon)} B)"
 
 
 def run(report: Callable[[str], None] = print) -> bool:

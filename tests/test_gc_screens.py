@@ -265,17 +265,12 @@ def test_box_art_banner_and_tile():
     _doff, w, h, _fmt = GC._tpl_image(raw, files, "HBPic.tpl")
     assert (w, h) == (128, 96)
 
+    # the tile is the case in 3D (test_gc_tile), its front the cover
     icon = _part(banner, "icon.bin")
     files = GC._u8_files(bytes(icon))
-    assert not icon[GC._lyt_pane(icon, files, "icon.brlyt", "P_HBLogo") + 8] & 1  # the homebrew logo is hidden
-    p = GC._lyt_pane(icon, files, "icon.brlyt", "P_Iconpng")
-    assert icon[p + 8] & 1 and struct.unpack_from(">2f", icon, p + 0x44) == (128, 96)
-    assert set(_alphas(icon, files, "P_Iconpng")) == {255.0}  # the box art never fades out
-    doff, w, h, _fmt = GC._tpl_image(icon, files, "Iconpng.tpl")
-    mid = GC.rgb5a3_decode(bytes(icon[doff : doff + w * h * 2]), w, h)
-    x, y = w // 2, h // 2
-    i = 4 * (y * w + x)
-    assert all(abs(a - b) <= 8 for a, b in zip(mid[i : i + 3], (200, 30, 40)))
+    assert "P_HBLogo" not in icon.decode("latin-1") and "icon.brlan" in files
+    o, _n = files["front.tpl"]
+    assert icon[o + 0x40 : o + 0x42] == bytes((255, 200))  # RGBA8: the first pixel's alpha, red
 
 
 def test_banner_without_cover_still_drops_the_homebrew_logo():
