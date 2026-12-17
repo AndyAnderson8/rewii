@@ -5,6 +5,16 @@ while the version is 0.x, releases are marked as pre-releases.
 
 ## [Unreleased]
 
+### Added
+- GameCube channels show the game's box art on the Wii Menu, on the tile and on the screen
+  you see after clicking it. The tile no longer fades to a "homebrew" logo.
+- GameCube channels get a loading screen too. "Cover art and title" is the very picture a
+  Wii channel shows, with none of Nintendont's progress lines over it (its errors still
+  show, in white). Black is black, also without the lines. Loader default keeps
+  Nintendont's light grey and its lines, with the box art, title and details in a band
+  along the bottom. Create channels offers the styles and a preview for GameCube games
+  as well.
+
 ### Fixed
 - Wii channels stopped with "Custom IOS 222 could not be loaded" on a Wii set up with
   today's guide. The loader in them now always uses d2x cIOS in slot 249.

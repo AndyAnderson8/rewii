@@ -202,12 +202,22 @@ NO_COVER = (
 )
 
 
-def loading_screen_preview(game_id: str, title: str, settings: Settings, info: Any = None) -> bytes:
-    """The "cover" loading screen a Wii game's channel would get, as a PNG (fetches the
-    cover art the same way building the channel does)."""
+def loading_screen_preview(
+    game_id: str, title: str, settings: Settings, info: Any = None, platform: str = "wii", style: str = "cover"
+) -> bytes:
+    """The loading screen a game's channel would get with ``style``, as a PNG (fetches the
+    cover art the same way building the channel does). GameCube channels show theirs in
+    Nintendont, so they have one for each style."""
     from .forwarder import splash_png
 
     cov = cover_for_channel(game_id, settings.cover_lang)
+    if platform == "gc":
+        from .gcforwarder import nintendont_screen
+
+        screen = nintendont_screen(style, cov, 1 << 24, title=title, details=_details(info))
+        if screen is None:
+            raise ForwarderError(NO_COVER)
+        return screen[0]
     if cov is None:
         raise ForwarderError(NO_COVER)
     return splash_png(cov, title=title, details=_details(info))
@@ -245,7 +255,8 @@ def build_channel(
     ``gcforwarder`` only work on the bytes they are given:
 
     1. Nintendo's certificate chain (cached; from NUS the first time),
-    2. Wii games with the "cover" style: the cover art (cache, else GameTDB),
+    2. the cover art (cache, else GameTDB): for Wii games with the "cover" style, and for
+       every GameCube game (its banner, Wii Menu tile and loading screen show the box art),
     3. GameCube games: Nintendont's boot.dol (Open Shop Channel, else the drive's copy).
 
     Pass ``cert_chain`` / ``nintendont`` to skip a fetch (e.g. when building many).
@@ -299,6 +310,10 @@ def build_channel(
     if nintendont is None:
         rep.note("Getting Nintendont")
         nintendont = get_nintendont_dol(layout)
+    rep.note("Getting the cover art")
+    cov = cover_for_channel(di.game_id, settings.cover_lang)  # without it, the disc's own picture
+    if cov is None and settings.forwarder_style == "cover":
+        raise ForwarderError(NO_COVER)
     publisher = getattr(info, "publisher", "") or ""
     year = str(getattr(info, "year", "") or "")
     synopsis = getattr(info, "synopsis", "") or ""
@@ -316,6 +331,8 @@ def build_channel(
             nintendont=nintendont,
             cert_chain=cert_chain,
             channel_id=cid,
+            style=settings.forwarder_style,
+            cover_png=cov,
         )
     )
 

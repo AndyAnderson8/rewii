@@ -393,6 +393,33 @@ def _wrap(draw, text: str, font, width: int, max_lines: int) -> list[str]:
     return lines
 
 
+def fit_png(canvas, budget: int, keep: Sequence[tuple[int, int, int]] = ()) -> bytes:
+    """``canvas`` as a full-colour PNG (the Wii loaders' PNG decoders refuse palette
+    PNGs) of at most ``budget`` bytes: as it is if it fits, else with fewer colours (still
+    saved as full colour, which compresses better). The colours in ``keep`` (a background,
+    text shades) stay exact."""
+    from PIL import Image
+
+    def save(img) -> bytes:
+        buf = io.BytesIO()
+        img.save(buf, "PNG", optimize=True)
+        return buf.getvalue()
+
+    data = save(canvas)
+    for colors in (192, 96, 48, 24, 12):
+        if len(data) <= budget:
+            return data
+        fixed = list(dict.fromkeys(keep))[:64]
+        q = canvas.quantize(colors=colors, method=Image.Quantize.MAXCOVERAGE, dither=Image.Dither.NONE)
+        pal = (q.getpalette() or [])[: 3 * colors] + [v for c in fixed for v in c]
+        pal_img = Image.new("P", (1, 1))
+        pal_img.putpalette(pal + [0] * (768 - len(pal)))
+        data = save(canvas.quantize(palette=pal_img, dither=Image.Dither.NONE).convert("RGB"))
+    if len(data) <= budget:
+        return data
+    raise ForwarderError("cover image too big to embed")
+
+
 def _splash(cover_png: bytes | None, title: str, details: str, scale: int):
     """The loading screen drawn at ``scale`` times 640x480 (drawn big and then made
     smaller, the text and the cover's edges come out sharper)."""
@@ -429,10 +456,14 @@ def _splash(cover_png: bytes | None, title: str, details: str, scale: int):
     return canvas, back
 
 
-def _png(img) -> bytes:
-    buf = io.BytesIO()
-    img.save(buf, "PNG", optimize=True)
-    return buf.getvalue()
+def splash_images(cover_png: bytes | None, *, title: str = "", details: str = ""):
+    """The 4:3 and 16:9 pictures of :func:`splash_pngs`, and their background colour."""
+    from PIL import Image
+
+    big, back = _splash(cover_png, " ".join(title.split()), details, 2)
+    wide = Image.new("RGB", (640, 480), back)
+    wide.paste(big.resize((SPLASH_WIDE_WIDTH, 480), Image.Resampling.LANCZOS), ((640 - SPLASH_WIDE_WIDTH) // 2, 0))
+    return big.resize((640, 480), Image.Resampling.LANCZOS), wide, back
 
 
 def splash_pngs(cover_png: bytes | None, *, title: str = "", details: str = "") -> tuple[bytes, bytes]:
@@ -446,20 +477,20 @@ def splash_pngs(cover_png: bytes | None, *, title: str = "", details: str = "") 
     has no progress bar that could only ever look stuck. Without a title, the cover is
     shown on its own, centred. Every cover gets the same size
     (:data:`SPLASH_COVER_HEIGHT`), so all channels look alike."""
-    from PIL import Image
-
-    big, back = _splash(cover_png, " ".join(title.split()), details, 2)
-    wide = Image.new("RGB", (640, 480), back)
-    wide.paste(big.resize((SPLASH_WIDE_WIDTH, 480), Image.Resampling.LANCZOS), ((640 - SPLASH_WIDE_WIDTH) // 2, 0))
-    return _png(big.resize((640, 480), Image.Resampling.LANCZOS)), _png(wide)
+    narrow, wide, _back = splash_images(cover_png, title=title, details=details)
+    return fit_png(narrow, 1 << 30), fit_png(wide, 1 << 30)
 
 
 def splash_png(cover_png: bytes | None, budget: int = SPLASH_MAX, *, title: str = "", details: str = "") -> bytes:
-    """The 4:3 loading screen of :func:`splash_pngs`, at most ``budget`` bytes."""
-    data = splash_pngs(cover_png, title=title, details=details)[0]
-    if len(data) > budget:  # a 640x480 picture can't really get this big
-        raise ForwarderError("cover image too big to embed")
-    return data
+    """The 4:3 loading screen of :func:`splash_pngs`, at most ``budget`` bytes (with
+    fewer colours if it has to be: the background and the text's shades stay exact)."""
+    narrow, _wide, back = splash_images(cover_png, title=title, details=details)
+    shades = [
+        tuple(round(b + (i - b) * k / 7) for b, i in zip(back, ink))
+        for ink in (SPLASH_TEXT, SPLASH_DIM, SPLASH_LINE)
+        for k in range(8)
+    ]
+    return fit_png(narrow, budget, shades)  # type: ignore[arg-type]
 
 
 def build_loader_dol(
