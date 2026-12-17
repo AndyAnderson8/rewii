@@ -10,9 +10,16 @@ while the version is 0.x, releases are marked as pre-releases.
   today's guide. The loader in them now always uses d2x cIOS in slot 249.
 - Wii channels with the "Cover art and title" loading screen showed black and white
   stripes on a real Wii. The loader inside a channel can't read palette PNGs, which is
-  what ReWii put in it. The style is no longer offered until it works (a full-colour cover
-  screen doesn't fit in the loader), and "Loader default" is the default.
+  what ReWii put in it. The cover screen is now full colour, with the cover's real
+  colours, and too big for the loader's own picture slot, so ReWii gives it a place of its
+  own in the loader. "Loader default" is the default until it's been tried on a Wii.
 - The "Black" style had the same flaw in its backgrounds. They are full colour now.
+- On a Wii set to 16:9, the cover loading screen was stretched sideways. A channel now
+  carries a 16:9 copy as well, and the loader picks the one that matches the Wii's
+  setting, so the cover keeps its shape on any TV.
+- The loader printed its version and IOS in the corner of the cover loading screen. It
+  now prints nothing over it except errors, and the cover and title sit in the middle of
+  the screen.
 
 ### Changed
 - When the drive check finds nothing, "Everything looks good" shows in the box where

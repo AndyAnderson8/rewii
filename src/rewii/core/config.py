@@ -15,9 +15,8 @@ from .fileops import user_path, write_atomic
 
 APP = "ReWii"
 
-#: The loading screens offered. "cover" is left out until it works on a real Wii: the loader
-#: only reads full-colour PNGs, and a full-colour cover screen doesn't fit its 32 KB slot.
-FORWARDER_STYLES = ("original", "black")
+#: The loading screens offered
+FORWARDER_STYLES = ("cover", "original", "black")
 #: How each loading screen style is named in the app
 FORWARDER_STYLE_LABELS = {"cover": "Cover art and title", "black": "Black", "original": "Loader default"}
 ONLINE_SERVERS = ("wiimmfi", "altwfc", "off")
